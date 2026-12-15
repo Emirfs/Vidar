@@ -406,7 +406,13 @@ export class Machines implements MachineEngines {
       ...(run.resume === undefined ? {} : { resume: true }),
     });
     return {
-      send: (text) => send({ type: "run_send", runId, text }),
+      send: (text, _controls, _queue, attachments) =>
+        send({
+          type: "run_send",
+          runId,
+          text,
+          ...(attachments?.length ? { attachments: [...attachments] } : {}),
+        }),
       answer: (approvalId, decision) =>
         send({
           type: "run_answer",

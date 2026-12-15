@@ -91,9 +91,24 @@ const APPROVAL_MODES: { id: ApprovalMode; label: string; hint: string; icon: Rea
     hint: msg("Reads and plans; nothing changes until you approve the plan"),
     icon: <ListIcon />,
   },
-  { id: "always-ask", label: msg("Always ask"), hint: msg("Reads run; every change and command asks") },
-  { id: "write", label: msg("Write"), hint: msg("File changes run; commands, devices and Jira ask") },
-  { id: "yolo", label: "YOLO", hint: msg("Everything runs without asking") },
+  {
+    id: "always-ask",
+    label: msg("Always ask"),
+    hint: msg("Reads run; every change and command asks"),
+    icon: <AskIcon />,
+  },
+  {
+    id: "write",
+    label: msg("Write files"),
+    hint: msg("File changes run; commands, devices and Jira ask"),
+    icon: <PenIcon />,
+  },
+  {
+    id: "yolo",
+    label: msg("Without asking"),
+    hint: msg("Everything runs without asking"),
+    icon: <BoltIcon />,
+  },
 ];
 
 interface ModelChoice {
@@ -250,21 +265,41 @@ interface Row {
   pick: () => void;
 }
 
-/** A chat's keep-warm choice on one line of the ⋯ menu; what it does is its tooltip. */
-function KeepWarmRow({ minutes, set }: { minutes: number; set: (minutes: number) => Request }) {
-  const { request } = useStore();
-  return (
-    <label className="composer-keep-warm" title={t(KEEP_WARM_HINT)}>
-      <span>{t("Keep the cache warm")}</span>
-      <select value={minutes} onChange={(event) => void request(set(Number(event.target.value)))}>
-        {KEEP_WARM.map(([value, label]) => (
-          <option key={value} value={value}>
-            {t(label)}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
+/** A composer list: rows under their group headings; `selected` is the row the keyboard is on. */
+function Rows({ rows, selected }: { rows: readonly Row[]; selected?: number }) {
+  return rows.map((row, index) => (
+    <div key={row.key} className="composer-rows-item">
+      {row.group !== undefined && row.group !== rows[index - 1]?.group && (
+        <div className="composer-pop-group">{row.group}</div>
+      )}
+      <button
+        type="button"
+        className="composer-pop-row"
+        data-selected={index === selected || undefined}
+        data-on={row.on || undefined}
+        data-detail={row.detail !== undefined || undefined}
+        disabled={row.disabled}
+        // The text keeps the focus, so typing goes on after a pick.
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={row.pick}
+      >
+        {row.icon}
+        {row.detail === undefined ? (
+          <span className={row.mono ? "composer-pop-label mono" : "composer-pop-label"}>{row.label}</span>
+        ) : (
+          <span className="composer-pop-text">
+            <span className="composer-pop-label">{row.label}</span>
+            <span className="composer-pop-detail">{row.detail}</span>
+          </span>
+        )}
+        {(row.hint !== undefined || row.on) && (
+          <span className="composer-pop-hint">
+            {row.on && row.hint === undefined ? <CheckIcon /> : row.hint}
+          </span>
+        )}
+      </button>
+    </div>
+  ));
 }
 
 type MenuName = "add" | "mode" | "model";
@@ -433,7 +468,7 @@ export function Composer({
   const outgoing = [...mentions, text.trim()].filter(Boolean).join(" ");
   const attachments = chips.flatMap((chip) => (chip.attachment ? [chip.attachment] : []));
   const send = useAction(
-    (mode: QueueMode | undefined) => request(onSend(text.trim(), model, accountId, controls, mode)),
+    (mode: QueueMode | undefined) => request(onSend(outgoing, model, accountId, controls, mode, attachments)),
     (ack) => {
       setText((draft) => (draft === text ? "" : draft));
       const sent = new Set(chips.map((chip) => chip.id));
@@ -553,7 +588,7 @@ export function Composer({
     }
     if (canSend) void send.trigger(busy ? mode : undefined);
   };
-  const error = send.error ?? halt.error ?? unqueue.error ?? command.error ?? recorder.error;
+  const error = attachError ?? send.error ?? halt.error ?? unqueue.error ?? command.error ?? recorder.error;
   // One try: when the turn is busy or no model is chosen yet, the text stays in the box to send by hand.
   // biome-ignore lint/correctness/useExhaustiveDependencies: fires when a quick action asks to be sent.
   useEffect(() => {
@@ -561,19 +596,363 @@ export function Composer({
     setSendSoon(false);
     submit();
   }, [sendSoon]);
-  const quickActions = workspace?.quickActions ?? [];
-  // The bar shows the folder, the model, the microphone and Send; everything else sits behind one ⋯
-  // button, so it stays one quiet row. Its menu has two groups, what you do (each command also works
-  // typed: /compact, /clear, /new) and how the next turns run, then this conversation's context. The plan
-  // windows are left to the status bar, so the menu fits a laptop screen without scrolling.
-  const hasMenu =
-    withModel ||
-    withControls ||
-    profileFolder !== undefined ||
-    quickActions.length > 0 ||
-    commands !== undefined ||
-    onCall !== undefined ||
-    usage !== undefined;
+
+  const addChip = (chip: Omit<Chip, "id">) => {
+    setChips((now) => [...now, { ...chip, id: crypto.randomUUID() }]);
+    setAttachError(undefined);
+  };
+  /** Turns picked, pasted or captured files into chips; a file that cannot be attached says why. */
+  const attachFiles = async (files: readonly File[], look?: Chip["look"]) => {
+    for (const file of files) {
+      try {
+        const attachment = await fileAttachment(file);
+        addChip({
+          name: attachment.name,
+          look: look ?? (attachment.kind === "image" ? "image" : "note"),
+          attachment,
+        });
+      } catch (failure) {
+        setAttachError(failure instanceof Error ? failure.message : String(failure));
+      }
+    }
+  };
+  const takeScreenshot = async () => {
+    try {
+      const image = await clipboardImage();
+      if (image) addChip({ name: image.name, look: "screen", attachment: image });
+      else
+        setAttachError(
+          t(
+            "The clipboard holds no picture. Take a screenshot (Win+Shift+S), then pick this again or paste it.",
+          ),
+        );
+    } catch {
+      setAttachError(t("The clipboard could not be read; paste the screenshot into the box instead."));
+    }
+  };
+  const devices = workspace?.devices.list ?? [];
+  const serialBoxes = devices.filter((device) => device.port);
+  const takeSerialLog = async (deviceId: string, label: string) => {
+    const ack = await request({ type: "device_serial_read", deviceId, lines: 300 });
+    if (!ack.ok) setAttachError(ack.error ?? t("The request failed."));
+    else if (!ack.serialLines?.length) setAttachError(t("{box} has no serial lines yet.", { box: label }));
+    else {
+      const attachment = serialLogAttachment(label, ack.serialLines);
+      addChip({ name: attachment.name, look: "log", attachment });
+    }
+  };
+
+  // The @ or / list the text before the cursor asks for.
+  const match = TRIGGER.exec(text.slice(0, caret));
+  const triggerAt = match ? caret - (match[3]?.length ?? 0) - 1 : -1;
+  const trigger =
+    match && focused && dismissed !== `${triggerAt}:${match[0]}` && (match[2] === "@" || triggerAt === 0)
+      ? { kind: match[2] as "@" | "/", query: match[3] ?? "", key: `${triggerAt}:${match[0]}` }
+      : undefined;
+  const fileQuery = trigger?.kind === "@" && cwd !== undefined ? trigger.query : undefined;
+  const [files, setFiles] = useState<{ query: string; list: string[] }>();
+  useEffect(() => {
+    if (fileQuery === undefined || cwd === undefined) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void request({ type: "files_suggest", cwd: cwd.trim() || "~", query: fileQuery }).then((ack) => {
+        if (live) setFiles({ query: fileQuery, list: ack.ok ? (ack.files ?? []) : [] });
+      });
+    }, FILES_DELAY_MS);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [fileQuery, cwd, request]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new trigger starts at its first row.
+  useEffect(() => setSelected(0), [trigger?.key]);
+
+  /** Takes the trigger's text out of the box; `put` goes in its place. */
+  const consume = (put = "") => {
+    if (triggerAt < 0) return;
+    const next = `${text.slice(0, triggerAt)}${put}${text.slice(caret)}`;
+    setText(next);
+    const at = triggerAt + put.length;
+    setCaret(at);
+    window.requestAnimationFrame(() => textRef.current?.setSelectionRange(at, at));
+  };
+  const triggerRows = (): Row[] => {
+    if (!trigger) return [];
+    const query = trigger.query;
+    if (trigger.kind === "/") {
+      const rows: Row[] = [];
+      const builtIn = (name: string, hint: string, run: () => void) => {
+        if (matchesQuery(`${name} ${hint}`, query))
+          rows.push({
+            key: name,
+            group: t("Commands"),
+            icon: <SlashIcon />,
+            label: name,
+            hint,
+            mono: true,
+            pick: run,
+          });
+      };
+      if (withControls)
+        builtIn("/plan", t("Plan first, then build"), () => {
+          consume();
+          setApprovals("plan");
+        });
+      if (commands) {
+        builtIn("/compact", t("Summarise the conversation to free context"), () => {
+          consume();
+          runCommand("compact", false);
+        });
+        builtIn("/clear", t("The agent starts fresh; the messages stay"), () => {
+          consume();
+          runCommand("clear", false);
+        });
+        builtIn("/new", t("New conversation in this folder"), () => {
+          consume();
+          runCommand("new", false);
+        });
+      }
+      for (const action of workspace?.quickActions ?? []) {
+        if (!matchesQuery(`${action.title} ${action.text}`, query)) continue;
+        rows.push({
+          key: `quick:${action.id}`,
+          group: t("Quick actions"),
+          icon: <SparkIcon />,
+          label: action.title,
+          hint: action.text.slice(0, 40),
+          pick: () => consume(action.text),
+        });
+      }
+      return rows;
+    }
+    const rows: Row[] = [];
+    const fileList = files && files.query === fileQuery ? files.list : [];
+    for (const path of fileList.slice(0, AT_SHOWN))
+      rows.push({
+        key: `file:${path}`,
+        group: t("Files"),
+        icon: <NoteIcon />,
+        label: path,
+        mono: true,
+        pick: () => {
+          consume();
+          addChip({ name: path, look: "file", ref: path });
+        },
+      });
+    const bots = (workspace?.bots ?? []).filter((bot) => matchesQuery(`${bot.name} ${bot.handle}`, query));
+    for (const bot of bots.slice(0, AT_SHOWN)) {
+      const face = { hue: botHue(bot, devices), mood: moodOf(bot.state) };
+      rows.push({
+        key: `bot:${bot.id}`,
+        group: t("Bots"),
+        icon: <Face hue={face.hue} mood={face.mood} size="small" />,
+        label: bot.name,
+        hint: t(STATE_WORD[bot.state]),
+        pick: () => {
+          consume();
+          addChip({ name: `@${bot.handle}`, look: "bot", ref: bot.handle, face });
+        },
+      });
+    }
+    const boxes = devices.filter((device) =>
+      matchesQuery(`${device.label} ${device.aliases.join(" ")}`, query),
+    );
+    for (const device of boxes.slice(0, AT_SHOWN))
+      rows.push({
+        key: `box:${device.id}`,
+        group: t("Boxes"),
+        icon: <BoxIcon />,
+        label: device.label,
+        hint: [device.online ? t("online") : t("offline"), device.port].filter(Boolean).join(" · "),
+        pick: () => {
+          consume();
+          addChip({ name: device.label, look: "box", ref: device.label });
+        },
+      });
+    return rows;
+  };
+  const rows = triggerRows();
+  const shownSelected = Math.min(selected, Math.max(0, rows.length - 1));
+
+  const toggleMenu = (name: MenuName, button: HTMLElement) => {
+    setModelQuery("");
+    setMenu((now) => (now?.name === name ? undefined : { name, left: button.offsetLeft }));
+  };
+  const pickAndClose = (run: () => void) => () => {
+    run();
+    setMenu(undefined);
+  };
+
+  const addRows: Row[] = attach
+    ? [
+        {
+          key: "file",
+          icon: <ClipIcon />,
+          label: t("Add a file"),
+          pick: pickAndClose(() => fileInput.current?.click()),
+        },
+        {
+          key: "image",
+          icon: <ImageIcon />,
+          label: t("Picture"),
+          pick: pickAndClose(() => imageInput.current?.click()),
+        },
+        {
+          key: "screen",
+          icon: <ScreenIcon />,
+          label: t("Screenshot"),
+          hint: t("from the clipboard"),
+          pick: pickAndClose(() => void takeScreenshot()),
+        },
+        ...serialBoxes.map((device) => ({
+          key: `log:${device.id}`,
+          icon: <BoxIcon />,
+          label: serialBoxes.length > 1 ? t("Log from {box}", { box: device.label }) : t("Log from the box"),
+          hint: device.port,
+          pick: pickAndClose(() => void takeSerialLog(device.id, device.label)),
+        })),
+      ]
+    : [];
+  if (onCall)
+    addRows.push({ key: "call", icon: <PhoneIcon />, label: t("Voice call"), pick: pickAndClose(onCall) });
+
+  const owner = (workspace?.team.me.role ?? "owner") === "owner";
+  const modeRows: Row[] = APPROVAL_MODES.map((mode) => ({
+    key: mode.id,
+    icon: mode.icon,
+    label: t(mode.label),
+    detail: t(mode.hint),
+    on: mode.id === approvals,
+    pick: pickAndClose(() => {
+      setApprovals(mode.id);
+      rememberApprovals(mode.id);
+    }),
+  }));
+  if (profileFolder !== undefined) {
+    const known = (listed?.profiles ?? []).some((p) => p.name === profile);
+    modeRows.push({
+      key: "profile:none",
+      group: t("Profile"),
+      label: t("None"),
+      hint: t("The agent as it is"),
+      on: profile === undefined,
+      pick: pickAndClose(() => pickProfile(undefined)),
+    });
+    for (const p of listed?.profiles ?? [])
+      modeRows.push({
+        key: `profile:${p.name}`,
+        group: t("Profile"),
+        label: p.name,
+        hint: p.description ?? (p.source === "project" ? t("This folder's") : t("Yours")),
+        on: p.name === profile,
+        pick: pickAndClose(() => pickProfile(p)),
+      });
+    if (profile !== undefined && !known)
+      modeRows.push({
+        key: `profile:${profile}`,
+        group: t("Profile"),
+        label: profile,
+        hint: t("Not in this folder"),
+        on: true,
+        disabled: true,
+        pick: () => undefined,
+      });
+    for (const problem of listed?.problems ?? [])
+      modeRows.push({
+        key: `problem:${problem.path}`,
+        group: t("Profile"),
+        label: problem.path.split(/[\\/]/).at(-1) ?? problem.path,
+        hint: problem.error,
+        disabled: true,
+        pick: () => undefined,
+      });
+    if (owner)
+      modeRows.push({
+        key: "profile:manage",
+        group: t("Profile"),
+        label: t("Manage profiles…"),
+        hint: t("Settings › Agent › Behaviour"),
+        pick: pickAndClose(() => open({ page: "workspace" }, "here")),
+      });
+  }
+
+  const providerName = (id: string) => workspace?.providers.find((p) => p.id === id)?.name ?? id;
+  const now = new Date().toISOString();
+  const accounts = workspace?.accounts ?? [];
+  const accountState = (id: string) => {
+    const account = accounts.find((a) => a.id === id);
+    if (!account) return "";
+    return account.needsLogin
+      ? t("Needs login")
+      : account.limitedUntil && account.limitedUntil > now
+        ? t("Rate-limited")
+        : "";
+  };
+  /** Why none of a provider's accounts can answer now: all logged out or all rate-limited. */
+  const held = (provider: string) => {
+    const list = accounts.filter((a) => a.provider === provider);
+    if (list.length && list.every((a) => a.needsLogin)) return t("Needs login");
+    return list.length && list.every((a) => accountState(a.id)) ? t("Rate-limited") : "";
+  };
+  const provider = selectedModel?.provider ?? model.split("/")[0] ?? "";
+  const modelRows: Row[] = [];
+  if (model && !selectedModel)
+    modelRows.push({
+      key: `missing:${model}`,
+      label: model,
+      hint: t("Unavailable"),
+      on: true,
+      disabled: true,
+      pick: () => undefined,
+    });
+  for (const m of models) {
+    if (!matchesQuery(`${m.name} ${m.id} ${providerName(m.provider)}`, modelQuery)) continue;
+    const hint = held(m.provider);
+    modelRows.push({
+      key: m.ref,
+      group: providerName(m.provider),
+      label: m.name,
+      ...(hint ? { hint } : {}),
+      on: m.ref === model,
+      pick: pickAndClose(() =>
+        // A model of another provider drops the chosen account: accounts are per provider.
+        setChoice({ model: m.ref, accountId: m.provider === provider ? accountId : "" }),
+      ),
+    });
+  }
+  const providerAccounts = accounts.filter((a) => a.provider === provider);
+  const accountRows: Row[] =
+    withModel && providerAccounts.length > 0
+      ? [
+          {
+            key: "account:auto",
+            group: t("Account"),
+            label: t("Automatic"),
+            hint: t("Use provider rotation"),
+            on: accountId === "",
+            pick: pickAndClose(() => setChoice({ model, accountId: "" })),
+          },
+          ...providerAccounts.map((a) => ({
+            key: `account:${a.id}`,
+            group: t("Account"),
+            label: a.label,
+            // Its status, else how much of its plan windows is used.
+            hint: accountState(a.id) || quotaSummary(a.quota, Date.now()),
+            on: a.id === accountId,
+            pick: pickAndClose(() => setChoice({ model, accountId: a.id })),
+          })),
+        ]
+      : [];
+  const pickThinking = (next: ThinkingEffort | undefined) => {
+    setThinkingChoice(next ?? "");
+    rememberThinking(next);
+  };
+  const thinkingWord = (thinking ? t(THINKING_LABEL[thinking]) : t("Auto")).toLocaleLowerCase(locale());
+  const showModelChip = withModel || (withControls && levels.length > 0);
+  const modelLabel = withModel
+    ? (selectedModel?.name ?? (model ? t("{model} (unavailable)", { model }) : t("Choose a model")))
+    : undefined;
+
   const usageProps = usage && {
     model: withModel ? model : usage.model,
     ...(usage.provider === undefined ? {} : { provider: usage.provider }),
@@ -607,17 +986,50 @@ export function Composer({
         textRef.current?.focus();
       }}
     >
-      {queue && queue.items.length > 0 && (
-        <ul className="composer-queue" aria-label={t("Waiting for the agent")}>
-          {queue.items.map((item) => (
-            <li key={item.id} className="composer-queue-item">
-              <span
-                className="composer-queue-mode muted"
-                title={
-                  item.mode === "steer"
-                    ? t("Reaches the agent once its running tool call finishes")
-                    : t("Starts the next turn once this one ends")
-                }
+      {queue && next && (
+        <div
+          className="composer-queue-line"
+          title={
+            next.mode === "steer"
+              ? t("Reaches the agent once its running tool call finishes")
+              : t("Starts the next turn once this one ends")
+          }
+        >
+          <ClockIcon />
+          <b>{plural(queue.items.length, "{count} message queued", "{count} messages queued")}</b>
+          <span className="composer-queue-text">
+            {next.text}
+            {next.attachments && ` · ${next.attachments.map((a) => a.name).join(", ")}`}
+          </span>
+          <button
+            type="button"
+            className="composer-x"
+            aria-label={t("Remove from the queue")}
+            title={t("Remove from the queue")}
+            disabled={unqueue.busy}
+            onClick={() => void unqueue.trigger(queue.drop(next.id))}
+          >
+            <CloseIcon />
+          </button>
+        </div>
+      )}
+      {plan && <div className="composer-plan">{plan}</div>}
+      {chips.length > 0 && (
+        <div className="composer-chips">
+          {chips.map((chip) => (
+            <span key={chip.id} className="composer-chip" data-look={chip.look}>
+              {chip.face ? (
+                <Face hue={chip.face.hue} mood={chip.face.mood} size="small" />
+              ) : (
+                CHIP_ICON[chip.look as Exclude<Chip["look"], "bot">]
+              )}
+              <span className="composer-chip-name">{chip.name}</span>
+              <button
+                type="button"
+                className="composer-x"
+                aria-label={t("Take {name} out of the message", { name: chip.name })}
+                title={t("Remove")}
+                onClick={() => setChips((now) => now.filter((c) => c.id !== chip.id))}
               >
                 <CloseIcon />
               </button>
@@ -724,15 +1136,83 @@ export function Composer({
             </span>
           )}
         </div>
-        <div className="composer-side composer-actions">
-          {/* The ring only once something nears its limit; the ⋯ menu always has the numbers. */}
-          {usageProps && <UsageIndicator {...usageProps} quiet />}
-          {withModel && <ModelPicker model={model} accountId={accountId} onChange={setChoice} />}
-          <IconButton
-            label={recorder.state === "recording" ? t("Stop recording") : t("Speak instead of typing")}
-            tipSide="above"
-            className={recorder.state === "recording" ? "mic-button mic-recording" : "mic-button"}
-            pressed={recorder.state === "recording"}
+      )}
+      <div className="composer-row">
+        {addRows.length > 0 && (
+          <button
+            type="button"
+            className="composer-o composer-icon"
+            aria-label={t("Add")}
+            title={t("Add a file, a picture, a screenshot or a log")}
+            aria-expanded={menu?.name === "add"}
+            onClick={(event) => toggleMenu("add", event.currentTarget)}
+          >
+            <PlusIcon />
+          </button>
+        )}
+        {leading}
+        {withControls && mode && (
+          <button
+            type="button"
+            className="composer-o"
+            data-mode={approvals}
+            title={t(mode.hint)}
+            aria-expanded={menu?.name === "mode"}
+            onClick={(event) => toggleMenu("mode", event.currentTarget)}
+          >
+            {mode.icon}
+            <span className="composer-o-value">{t(mode.label)}</span>
+            {chosenProfile && <span className="composer-o-extra">· {chosenProfile}</span>}
+          </button>
+        )}
+        {showModelChip && (
+          <button
+            type="button"
+            className="composer-o composer-model"
+            title={
+              selectedModel ? `${providerName(selectedModel.provider)} · ${selectedModel.name}` : undefined
+            }
+            aria-expanded={menu?.name === "model"}
+            onClick={(event) => toggleMenu("model", event.currentTarget)}
+          >
+            {modelLabel && <span className="composer-o-value">{modelLabel}</span>}
+            {levels.length > 0 && (
+              <span className="composer-o-extra">
+                {modelLabel ? "· " : ""}
+                {thinkingWord}
+              </span>
+            )}
+          </button>
+        )}
+        <span className="composer-row-gap" />
+        {usageProps && (
+          <ContextRing {...usageProps}>
+            {/* The default for new chats is in Settings › Agent › Behaviour; a chat that keeps its cache warm
+                says so here, where it can be changed for this chat alone. */}
+            {usage?.keepWarm && usage.keepWarm.minutes > 0 && (
+              <KeepWarmRow minutes={usage.keepWarm.minutes} set={usage.keepWarm.set} />
+            )}
+          </ContextRing>
+        )}
+        <IconButton
+          label={recorder.state === "recording" ? t("Stop recording") : t("Speak instead of typing")}
+          tipSide="above"
+          className={recorder.state === "recording" ? "mic-button mic-recording" : "mic-button"}
+          pressed={recorder.state === "recording"}
+          onClick={() => {
+            if (recorder.state === "recording") recorder.stop();
+            else if (recorder.state === "idle") void recorder.start();
+          }}
+        >
+          {recorder.state === "recording" ? <StopIcon /> : <MicIcon />}
+        </IconButton>
+        {busy && stop && !(queue && outgoing) ? (
+          <button
+            type="button"
+            className="send-button composer-stop"
+            aria-label={t("Stop the agent's turn")}
+            title={t("Stop the agent's turn")}
+            disabled={halt.busy}
             onClick={() => {
               dropped.current = queue?.items.map((item) => item.text) ?? [];
               void halt.trigger(stop);
@@ -750,21 +1230,41 @@ export function Composer({
                 : t("Send (Enter) · Shift+Enter for a new line")
             }
           >
-            {recorder.state === "recording" ? <StopIcon /> : <MicIcon />}
-          </IconButton>
-          {busy && stop && (
-            <IconButton
-              label={t("Stop the agent's turn")}
-              tipSide="above"
-              className="stop-button"
-              disabled={halt.busy}
-              onClick={() => {
-                dropped.current = queue?.items.map((item) => item.text) ?? [];
-                void halt.trigger(stop);
-              }}
-            >
-              <StopIcon />
-            </IconButton>
+            <ArrowUpIcon />
+          </button>
+        )}
+      </div>
+      {menu?.name === "add" && (
+        <div className="composer-pop" style={{ left: menu.left }} role="menu" aria-label={t("Add")}>
+          <Rows rows={addRows} />
+        </div>
+      )}
+      {menu?.name === "mode" && (
+        <div
+          className="composer-pop composer-pop-wide"
+          style={{ left: menu.left }}
+          role="menu"
+          aria-label={t("Approvals")}
+        >
+          <Rows rows={modeRows} />
+        </div>
+      )}
+      {menu?.name === "model" && (
+        <div
+          className="composer-pop composer-pop-wide"
+          style={{ left: menu.left }}
+          role="menu"
+          aria-label={t("Model")}
+        >
+          {withModel && models.length > 8 && (
+            <input
+              className="composer-pop-search"
+              // biome-ignore lint/a11y/noAutofocus: the menu opened for this search.
+              autoFocus
+              value={modelQuery}
+              placeholder={t("Search models and providers")}
+              onChange={(event) => setModelQuery(event.target.value)}
+            />
           )}
           {withModel && <Rows rows={modelRows} />}
           {withModel && models.length === 0 && (
@@ -789,7 +1289,37 @@ export function Composer({
           )}
           <Rows rows={accountRows} />
         </div>
-      </div>
+      )}
+      {trigger && rows.length > 0 && (
+        <div
+          className="composer-pop composer-at"
+          role="listbox"
+          aria-label={trigger.kind === "@" ? t("Add") : t("Commands")}
+        >
+          <Rows rows={rows} selected={shownSelected} />
+        </div>
+      )}
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        hidden
+        onChange={(event) => {
+          void attachFiles([...(event.target.files ?? [])]);
+          event.target.value = "";
+        }}
+      />
+      <input
+        ref={imageInput}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(event) => {
+          void attachFiles([...(event.target.files ?? [])]);
+          event.target.value = "";
+        }}
+      />
     </form>
   );
 }

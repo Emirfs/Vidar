@@ -391,7 +391,12 @@ export class RunManager {
     for (const message of loaded.queue) {
       if (message.handed) continue;
       message.handed = true;
-      loaded.handle.send(message.text, message.controls, { id: message.id, mode: message.mode });
+      loaded.handle.send(
+        message.text,
+        message.controls,
+        { id: message.id, mode: message.mode },
+        message.files,
+      );
     }
   }
 

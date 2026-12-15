@@ -82,6 +82,7 @@ import { DeviceManager, type DeviceManagerOptions, deviceEventText } from "./esp
 import { BY_USER, FieldManager } from "./field.ts";
 import { FieldOps } from "./field-ops.ts";
 import { FieldScanner } from "./field-scan.ts";
+import { suggestFiles } from "./files-suggest.ts";
 import { FINDING_PATH, type Finding, Findings } from "./findings.ts";
 import { Gates } from "./gates.ts";
 import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";

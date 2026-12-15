@@ -1422,6 +1422,22 @@ export function UserMessage({ text, attachments }: { text: string; attachments?:
   return (
     <li className="chat-msg chat-msg-user">
       <div className="chat-bubble">{text}</div>
+      {/* What the message carried, by name; the model got the pictures and files themselves. */}
+      {attachments && attachments.length > 0 && (
+        <ul className="chat-attachments" aria-label={t("Attached")}>
+          {attachments.map((attachment, index) => (
+            <li
+              // biome-ignore lint/suspicious/noArrayIndexKey: two attachments may share a name.
+              key={index}
+              className="composer-chip"
+              data-look={attachment.kind === "image" ? "image" : "note"}
+            >
+              {attachment.kind === "image" ? <ImageIcon /> : <NoteIcon />}
+              <span className="composer-chip-name">{attachment.name}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </li>
   );
 }
@@ -1595,7 +1611,11 @@ function RunThread({
         switch (event.kind) {
           case "message":
             return event.role === "user" ? (
-              <UserMessage key={seq} text={event.text} />
+              <UserMessage
+                key={seq}
+                text={event.text}
+                {...(event.attachments ? { attachments: event.attachments } : {})}
+              />
             ) : event.text === "" ? null : (
               <AgentMessage key={seq} id={String(seq)} text={event.text} speaker={speaker} />
             );

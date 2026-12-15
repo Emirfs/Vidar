@@ -1511,7 +1511,9 @@ export function openDatabase(path: string): ServiceDatabase {
       attachments: string | null;
     },
     [string]
-  >("SELECT seq, at, role, text, model, payload, event FROM chat_messages WHERE chat_id = ? ORDER BY seq");
+  >(
+    "SELECT seq, at, role, text, model, payload, event, attachments FROM chat_messages WHERE chat_id = ? ORDER BY seq",
+  );
   const listChatMessagesTail = db.query<
     {
       seq: number;

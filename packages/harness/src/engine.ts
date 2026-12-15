@@ -284,7 +284,7 @@ export interface AgentHandle extends Required<RunHandle> {
    * model message's remaining calls are skipped) and the turn goes on; otherwise after the turn ends.
    * `attachments` follow the text in the same user message (`userContent`).
    */
-  send(text: string, controls?: TurnControls, queue?: Queueing): void;
+  send(text: string, controls?: TurnControls, queue?: Queueing, attachments?: readonly Attachment[]): void;
   /**
    * Ends the current turn but keeps the session: open approvals and questions are denied, tools and the
    * model call stop, the part of the answer already written is kept, and the session goes back to idle.
