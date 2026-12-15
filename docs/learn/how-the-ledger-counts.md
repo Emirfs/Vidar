@@ -35,6 +35,15 @@ warns (status bar, Usage page). At 100% it does what you chose:
 Budgets check before each call, so a call that is already running finishes. They cannot stop Claude Code
 or omp, only count them.
 
+## Why the first runs and chats once showed millions of tokens
+A run or chat keeps its own totals beside the ledger: its input (cache reads included) and, since schema
+47, the part of it read back from the prompt cache, so its new tokens are input minus cache reads. Runs
+and chats from before schema 47 had no cache reads stored, so every cache read counted as new input: one
+run of 1 December showed 35.8M tokens for 1.1M new ones. The ledger kept each call's cache reads all along,
+so migration 59 (`CACHE_READ_REPAIR_MIGRATION` in `db.ts`) gives each run (`vidar:<run>:…`, `cockpit:<run>:…`)
+and chat (`chat:<chat>:…`) the ledger's sum of its cache reads where it stored less, never more than its
+input. The ledger itself, and so the Usage page's days and breakdown, was right and is not changed.
+
 ## Try it
 Open **Usage** (sidebar, or the status bar). Pick 7, 30 or 90 days, group by model, engine, account or
 folder, and add a budget at the bottom. How the plan cards on top are forecast:

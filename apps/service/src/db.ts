@@ -90,6 +90,23 @@ const ENGINE_DOCUMENTS: readonly (readonly [table: string, column: string])[] = 
   ["bots", "bot"],
 ];
 
+/**
+ * Schema 59: a run's or chat's cache reads, from the ledger. Before schema 47 neither stored them, so the
+ * token totals of the first days counted every cache read as new input. The ledger's records of a run
+ * (`vidar:<run>:…`, `cockpit:<run>:…` from before the rename) and of a chat (`chat:<chat>:…`) kept them all
+ * along. A total only ever grows to the ledger's sum, and never past the input it is part of.
+ */
+export const CACHE_READ_REPAIR_MIGRATION = (["runs", "chats"] as const)
+  .map(
+    (table) => `UPDATE ${table} SET cache_read_tokens = min(${table}.input_tokens, ledger.cache_read)
+  FROM (SELECT substr(rest, 1, instr(rest, ':') - 1) AS owner_id, sum(cache_read_tokens) AS cache_read
+        FROM (SELECT substr(id, instr(id, ':') + 1) AS rest, cache_read_tokens FROM usage
+              WHERE source = '${table === "runs" ? "vidar" : "chat"}')
+        GROUP BY owner_id) AS ledger
+  WHERE ledger.owner_id = ${table}.id AND ${table}.cache_read_tokens < min(${table}.input_tokens, ledger.cache_read);`,
+  )
+  .join("\n");
+
 /** Schema 45: the engine id and ledger source `cockpit` become `vidar` (ADR 0030). */
 export const LEGACY_ENGINE_MIGRATION = [
   `UPDATE runs SET engine = 'vidar' WHERE engine = 'cockpit';`,
@@ -678,6 +695,9 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
   addColumns("chat_messages", { attachments: "TEXT" }),
   // 58: a chat kept on top of the sidebar's list, under Pinned.
   addColumns("chats", { pinned: "INTEGER NOT NULL DEFAULT 0" }),
+  // 59: runs and chats from before migration 47 counted their cache reads as new input, so their token totals
+  // were many times too large; the ledger kept each call's cache reads apart all along.
+  CACHE_READ_REPAIR_MIGRATION,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */

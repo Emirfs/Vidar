@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   applyMigration,
   BRAND_PALETTE_MIGRATION,
+  CACHE_READ_REPAIR_MIGRATION,
   LEGACY_ENGINE_MIGRATION,
   MIGRATIONS,
   openDatabase,
@@ -299,5 +300,44 @@ test("saved appearances move to the Bone palette once, keeping everything else",
     JSON.parse((after.query("SELECT value FROM ui_state WHERE key = ?").get(key) as { value: string }).value);
   expect(value("preferences:owner")).toEqual({ ...saved, palette: "bone", accent: "auto" });
   expect(value("layout:owner")).toEqual({ palette: "slate" });
+  after.close();
+});
+
+test("runs and chats from before cache reads were kept apart get theirs from the ledger", () => {
+  const path = tempDbPath();
+  openDatabase(path).close();
+  const raw = new Database(path);
+  raw.run(
+    `INSERT INTO runs (id, workspace_id, cwd, engine, title, status, created_at, updated_at, input_tokens, output_tokens, cache_read_tokens)
+     VALUES ('r1', 'personal', 'C:/w', 'vidar', 't', 'idle', '2026-11-27', '2026-11-27', 1000, 10, 0),
+            ('r2', 'personal', 'C:/w', 'vidar', 't', 'idle', '2026-12-09', '2026-12-09', 500, 10, 400)`,
+  );
+  raw.run(
+    `INSERT INTO chats (id, workspace_id, title, model, created_at, updated_at, input_tokens, output_tokens, cache_read_tokens)
+     VALUES ('c1', 'personal', 't', 'm', '2026-12-01', '2026-12-01', 300, 5, 0)`,
+  );
+  const usage = (id: string, source: string, cacheRead: number) =>
+    raw.run(
+      `INSERT INTO usage (id, workspace_id, at, day, source, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_is_estimate)
+       VALUES (?, 'personal', '2026-11-27', '2026-11-27', ?, 'm', 1, 1, ?, 0, 1)`,
+      [id, source, cacheRead],
+    );
+  // From before the rename, from after it, and a ledger sum above the stored input.
+  usage("cockpit:r1:a", "vidar", 600);
+  usage("vidar:r1:b", "vidar", 300);
+  usage("vidar:r2:a", "vidar", 400);
+  usage("chat:c1:a", "chat", 900);
+  // Claude Code's records name no run of Vidar's.
+  usage("claude-code:msg:req", "claude-code", 5000);
+  raw.run(`PRAGMA user_version = ${MIGRATIONS.indexOf(CACHE_READ_REPAIR_MIGRATION)}`);
+  raw.close();
+
+  openDatabase(path).close();
+  const after = new Database(path);
+  expect(after.query("SELECT id, cache_read_tokens AS cached FROM runs ORDER BY id").all()).toEqual([
+    { id: "r1", cached: 900 },
+    { id: "r2", cached: 400 },
+  ]);
+  expect(after.query("SELECT cache_read_tokens AS cached FROM chats").get()).toEqual({ cached: 300 });
   after.close();
 });
