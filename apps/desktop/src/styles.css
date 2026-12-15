@@ -3264,7 +3264,12 @@ h1 {
 }
 
 .status-version[data-update="ready"] {
-  color: var(--accent, var(--text));
+  color: var(--attention);
+  font-weight: 500;
+}
+
+.status-version[data-update="failed"] {
+  color: var(--error);
 }
 
 .status-hints kbd {

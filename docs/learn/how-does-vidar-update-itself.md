@@ -36,9 +36,11 @@ matching public key, in `tauri.conf.json`.
 ## 3. The app finds it and downloads it
 
 `apps/desktop/src/updater.ts` asks the Tauri updater plugin for
-`releases/latest/download/latest.json`. It does this 20 seconds after the app starts, every hour, and when
-the owner clicks the line under App on the Overview (the version in the status bar opens it). If the version there is newer than the app's own, the
-plugin downloads the installer in the background and checks its signature. Nothing else happens yet.
+`releases/latest/download/latest.json`. It does this 3 seconds after the app starts, every 5 minutes, when
+the window comes back into focus (at most once a minute), and when the owner clicks the version at the
+bottom right of the status bar. If the version there is newer than the app's own, the plugin downloads the
+installer in the background and checks its signature. The status bar then says "0.3.2 ready · Restart",
+and that click is Restart now.
 
 ## 4. Restart moves the service, then the app
 
