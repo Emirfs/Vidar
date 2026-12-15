@@ -66,10 +66,10 @@ test("private model selection requires a current route and account grant, sends 
     expect(JSON.stringify(model.calls[0]?.context)).not.toContain("Owner-only");
     expect(JSON.stringify(model.calls[0]?.context)).not.toContain("Private review");
     expect(model.calls[0]?.accountId).toBe(route.accountId);
-    expect(db.ledgerRows("2000-01-01", "2100-01-01", "reader")).toMatchObject([
+    expect(db.ledgerRows("2000-01-01T00:00:00.000Z", "reader")).toMatchObject([
       { source: "memory", userId: "reader", model: "selector" },
     ]);
-    expect(db.ledgerRows("2000-01-01", "2100-01-01", "owner")).toEqual([]);
+    expect(db.ledgerRows("2000-01-01T00:00:00.000Z", "owner")).toEqual([]);
     db.setAccountShared(route.accountId, false);
     await expect(selector.digest("reader", route, "release")).rejects.toThrow("authorized");
     selector.configure("reader", null);

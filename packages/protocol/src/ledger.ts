@@ -1,4 +1,4 @@
-/** The ledger: what every model call cost, by day, engine, model, account and folder; and daily budgets. */
+/** The ledger: what every model call cost, by hour, engine, model, account, folder, bot and chat; and daily budgets. */
 import { z } from "zod";
 
 /** Where usage was counted: Vidar's own engine, a chat, memory selection, answering another computer's consultation, or another engine's session logs. */
@@ -46,8 +46,10 @@ export const BudgetView = z.object({
 });
 export type BudgetView = z.infer<typeof BudgetView>;
 
-/** One group of usage: the same source, provider, model, account and folder. */
+/** One group of usage: the same hour, source, provider, model, account, folder, user, bot and conversation. */
 export const LedgerRow = z.object({
+  /** Start of the hour the calls finished in (UTC). */
+  hour: z.iso.datetime(),
   source: LedgerSource,
   provider: z.string().optional(),
   model: z.string(),
@@ -56,6 +58,10 @@ export const LedgerRow = z.object({
   cwd: z.string().optional(),
   /** Whose run or chat made the calls; absent for calls read from other engines' logs (the owner's). */
   userId: z.string().optional(),
+  /** The bot whose chat made the calls (its memory distillation too); absent for everything else. */
+  botId: z.string().optional(),
+  /** The chat or run that made the calls; absent for other engines' logs. */
+  sessionId: z.string().optional(),
   calls: z.number().int().nonnegative(),
   inputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),
@@ -70,22 +76,20 @@ export const LedgerRow = z.object({
 });
 export type LedgerRow = z.infer<typeof LedgerRow>;
 
-export const LedgerDay = z.object({
-  /** Local date, `YYYY-MM-DD`. */
-  day: z.string(),
-  billedUsd: z.number().nonnegative(),
-  estimatedUsd: z.number().nonnegative(),
-  tokens: z.number().int().nonnegative(),
+/** A chat or run named in the rows, by its title, while it still exists. */
+export const LedgerSession = z.object({
+  id: z.string(),
+  kind: z.enum(["chat", "run"]),
+  title: z.string(),
 });
-export type LedgerDay = z.infer<typeof LedgerDay>;
+export type LedgerSession = z.infer<typeof LedgerSession>;
 
 export const LedgerReport = z.object({
-  /** First and last local day covered by `rows`, inclusive. */
-  from: z.string(),
-  to: z.string(),
-  /** Every day of the chart range, oldest first, including days without usage. */
-  days: z.array(LedgerDay),
+  /** The rows cover the calls from the start of this hour on. */
+  from: z.iso.datetime(),
+  /** Oldest hour first. */
   rows: z.array(LedgerRow),
+  sessions: z.array(LedgerSession),
   /** When the other engines' logs were last read. */
   importedAt: z.iso.datetime().optional(),
 });

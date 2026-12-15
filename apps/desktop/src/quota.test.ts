@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AccountView } from "@vidar/protocol";
 import { setLanguage } from "./i18n.tsx";
-import { forecastLine, forecastWindow, mostUrgent, planLabel, urgentLine } from "./quota.ts";
-import { perDay, periods } from "./usagePeriods.ts";
+import { forecastLine, forecastWindow, mostUrgent, paceForecast, planLabel, urgentLine } from "./quota.ts";
 
 const HOUR = 3_600_000;
 const WEEK = 168 * HOUR;
@@ -125,22 +124,28 @@ test("the headline and the status line read as the owner says them", () => {
   expect(forecastLine("Claude", f, NOW)).toBe("Claude will finish the week at 94%");
 });
 
-test("periods: today, the week from Monday, the month and its linear end", () => {
-  const day = (d: string, tokens: number, billedUsd = 0) => ({ day: d, tokens, billedUsd, estimatedUsd: 0 });
-  const days = [
-    day("2026-11-30", 1000, 1),
-    day("2026-12-01", 100, 1),
-    day("2026-12-13", 10, 1),
-    day("2026-12-14", 20, 1),
-    day("2026-12-15", 30, 1),
-  ];
-  // Tuesday 15 December at noon: the week began on Monday the 14th; 14.5 days of the month have passed.
-  const now = new Date(2026, 11, 15, 12);
-  const sums = periods(days, now);
-  expect(sums.today.tokens).toBe(30);
-  expect(sums.week.tokens).toBe(50);
-  expect(sums.month).toEqual({ tokens: 160, billedUsd: 4, estimatedUsd: 0 });
-  expect(sums.monthEnd?.billedUsd).toBeCloseTo((4 * 31) / 14.5);
-  expect(periods(days, new Date(2026, 11, 1, 6)).monthEnd).toBeUndefined();
-  expect(perDay(days)).toEqual({ tokens: 232, billedUsd: 1, estimatedUsd: 0 });
+test("the week's forecast follows the last 24 hours, and the mean pace on its first day", () => {
+  // Four days in, 40% used, a quarter of it in the last day: 10% a day for the three days left.
+  const week = quota([{ minutes: 10_080, usedPercent: 40, resetAt: NOW + 72 * HOUR }]);
+  const window = week.windows[0] as PlanQuota["windows"][number];
+  const recent = paceForecast(week, window, 0.25, NOW);
+  expect(recent).toMatchObject({ recent: 10, perDay: 10, risk: "fine" });
+  expect(recent.projected).toBeCloseTo(70);
+  expect(recent.fullAt).toBeUndefined();
+  // A busier last day runs out before the reset: 20% a day reaches 100% in three days.
+  const busy = paceForecast(week, window, 0.5, NOW);
+  expect(busy.risk).toBe("out");
+  expect(busy.fullAt).toBe(NOW + 72 * HOUR);
+  // Without the ledger's word, the mean since the reset: 40% in four days.
+  const mean = paceForecast(week, window, undefined, NOW);
+  expect(mean.recent).toBeUndefined();
+  expect(mean.perDay).toBeCloseTo(10);
+  expect(mean.projected).toBeCloseTo(70);
+
+  // Twelve hours into the week the last day is the whole week: its mean pace, whatever the ledger says.
+  const young = quota([{ minutes: 10_080, usedPercent: 5, resetAt: NOW + WEEK - 12 * HOUR }]);
+  const early = paceForecast(young, young.windows[0] as PlanQuota["windows"][number], 0.9, NOW);
+  expect(early.recent).toBeUndefined();
+  expect(early.perDay).toBeCloseTo(10);
+  expect(early.projected).toBeCloseTo(70);
 });

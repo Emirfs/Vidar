@@ -1222,23 +1222,29 @@ test("the reader gets a document's text at its canonical path and its images as 
 test("chat calls are counted in the ledger, and full budgets block or fall back", async () => {
   const client = await connect();
   client.send(hello);
-  const today = new Date().toLocaleDateString("sv");
-  const chatId = (await client.request({ type: "chat_create", model: "fake/echo-1", text: "one" })).createdId;
+  const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+  const chatId = (await client.request({ type: "chat_create", model: "fake/echo-1", text: "one" }))
+    .createdId as string;
   await client.next("state", (s) => s.state.spendToday.billedUsd > 0);
 
-  client.send({ type: "ledger_query", id: "q", from: today, to: today });
+  client.send({ type: "ledger_query", id: "q", from: hourAgo });
   const { report } = await client.next("ledger_report");
   expect(report.rows).toEqual([
     expect.objectContaining({
       source: "chat",
       provider: "fake",
       model: "echo-1",
+      sessionId: chatId,
       calls: 1,
       inputTokens: 10,
       billedUsd: 0.01,
     }),
   ]);
-  expect(report.days).toEqual([{ day: today, billedUsd: 0.01, estimatedUsd: 0, tokens: 15 }]);
+  expect(Date.parse(report.rows[0]?.hour ?? "")).toBeGreaterThanOrEqual(Date.parse(report.from));
+  expect(report.sessions).toEqual([{ id: chatId, kind: "chat", title: "one" }]);
+  // Calls before the asked hour are left out.
+  client.send({ type: "ledger_query", id: "q2", from: new Date(Date.now() + 3_600_000).toISOString() });
+  expect((await client.next("ledger_report")).report.rows).toEqual([]);
 
   // A budget of one cent for the provider is used up: the next call is refused before any account is tried.
   const budget = { id: "b1", scope: { kind: "provider", provider: "fake" }, dailyUsd: 0.01, action: "block" };
@@ -1302,8 +1308,7 @@ test("Claude Code and omp logs are read into the ledger once, however often they
 
   const client = await connect();
   client.send(hello);
-  const today = new Date().toLocaleDateString("sv");
-  client.send({ type: "ledger_query", id: "q", from: today, to: today });
+  client.send({ type: "ledger_query", id: "q", from: new Date(Date.now() - 3_600_000).toISOString() });
   const { report } = await client.next("ledger_report");
   expect(
     report.rows.map((r) => [

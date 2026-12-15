@@ -9,6 +9,7 @@ import { AccountsPage } from "./AccountsPage.tsx";
 import { ArtifactsPage } from "./Artifacts.tsx";
 import { BoardPage } from "./BoardPage.tsx";
 import { DeviceFace } from "./BoxFace.tsx";
+import { money } from "./Budgets.tsx";
 import { DesignPane } from "./CadPanel.tsx";
 import { ClaudeImportPage } from "./ClaudeImportPage.tsx";
 import { ConnectionsPage } from "./ConnectionsPage.tsx";
@@ -90,13 +91,13 @@ import { RemotePage } from "./RemotePage.tsx";
 import { RunView } from "./RunView.tsx";
 import { SchedulesPage } from "./SchedulesPage.tsx";
 import { SettingsFrame, type SettingsPage } from "./Settings.tsx";
-import { money, SpendPage } from "./SpendPage.tsx";
 import { isUnseen, type SeenState, useSeen } from "./seen.ts";
 import { IN_TAURI, useShortcut } from "./shortcuts.ts";
 import { type Connection, useStore } from "./store.tsx";
 import { TaskPage } from "./TaskPage.tsx";
 import { TeamPage } from "./TeamPage.tsx";
 import { useRestartToUpdate } from "./UpdatePrompt.tsx";
+import { UsageFreshness, UsagePage } from "./UsagePage.tsx";
 import {
   Elapsed,
   ENGINE_LABEL,
@@ -421,7 +422,7 @@ function PaneBody({
     case "spend":
       return (
         <Page>
-          <SpendPage />
+          <UsagePage />
         </Page>
       );
     case "chat":
@@ -598,7 +599,9 @@ function Pane({
   // still reads once the page scrolls). A chosen bot keeps its own name.
   const family = familyOf(leaf.view.page);
   const namesItself = PLACES[leaf.view.page] !== undefined;
-  const titled = !namesItself || (!family && !lone);
+  // The Usage page keeps its name in the header, beside how fresh its plan readings are.
+  const usage = leaf.view.page === "spend";
+  const titled = !namesItself || (!family && !lone) || usage;
   // Which run's raw output is open: switching the pane to another run closes it.
   const [rawRunId, setRawRunId] = useState<string>();
   const runId = leaf.view.page === "run" ? leaf.view.runId : undefined;
@@ -823,6 +826,7 @@ function Pane({
             )}
           </span>
         )}
+        {usage && <UsageFreshness />}
         <div className="pane-actions">
           {runId !== undefined && (
             <IconButton

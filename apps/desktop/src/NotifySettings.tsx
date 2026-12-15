@@ -15,10 +15,14 @@ import {
   sendTestNotification,
 } from "./notify.ts";
 
-const EVENT_LABEL: Record<NoticeEvent, string> = {
+/** Each event in words; the Usage page's "Tell me" switches use the plan events' too. */
+export const EVENT_LABEL: Record<NoticeEvent, string> = {
   waiting: msg("A conversation waits for an approval or an answer"),
   finished: msg("A conversation finishes its turn"),
   failed: msg("A conversation fails"),
+  planHigh: msg("A plan passes 80% of its week"),
+  planWindow: msg("30 minutes before a 5-hour window fills"),
+  planPace: msg("At this pace a week runs out before its reset"),
 };
 
 const PERMISSION_HINT: Record<Exclude<NotifyPermission, "granted">, string> = {
@@ -91,7 +95,7 @@ export function NotifySettings() {
         ))}
         <span className="field-hint">
           {t(
-            "Only your own conversations, and only while this window is hidden or not focused. Clicking a notification opens its conversation where the system reports the click.",
+            "Only your own conversations and plans, and only while this window is hidden or not focused. Clicking a notification opens what it is about where the system reports the click.",
           )}
         </span>
       </fieldset>

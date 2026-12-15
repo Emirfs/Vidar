@@ -1,23 +1,27 @@
 /**
  * Where each subscription's week is heading, one row per plan login (Claude, ChatGPT) with a weekly window:
  * the use so far, coloured by the folders it went to (Vidar's ledger, when it can tell this login's use
- * apart), the hatched part the mean pace since the reset adds by the next one (`forecastWindow`), a tick
- * where an even pace would be by now, the reset time, and the 5-hour window and model windows (Opus) under
- * it. A window past its reset shows as started over, never its old use. Home shows the rows at the foot of
- * its board and, compact, at the foot of the side panel, each on its own solid sheet. Styled in
- * `styles/usage-bars.css`.
+ * apart), the hatched part the recent pace adds by the reset (`paceForecast`), a tick where an even pace
+ * would be by now, the reset time, and the 5-hour window and model windows (Opus) under it. A window past
+ * its reset shows as started over, never its old use. Home shows the rows at the foot of its board and,
+ * compact, at the foot of the side panel, each on its own solid sheet. Styled in `styles/usage-bars.css`.
  */
-import type { AccountView, LedgerReport, LedgerRow } from "@vidar/protocol";
-import { useEffect, useState } from "react";
 import { locale, percent, t } from "./i18n.tsx";
-import { forecastWindow, planLabel, type WindowForecast, whenLabel, windowLabel } from "./quota.ts";
+import { planLabel, type WindowForecast, whenLabel, windowLabel } from "./quota.ts";
 import { useStore } from "./store.tsx";
 import { folderLabel, timeAgo, useAction, useNow } from "./ui.tsx";
-import { dayOf } from "./usagePeriods.ts";
+import {
+  DAY_MS,
+  type Plan,
+  planLogins,
+  plansOf,
+  TONE,
+  useWeekLedger,
+  WEEK_MINUTES,
+  weightOf,
+} from "./usagePlans.ts";
 
-const WEEK_MINUTES = 10_080;
 const WEEK_MS = WEEK_MINUTES * 60_000;
-const DAY_MS = 86_400_000;
 /** Folders shown as parts of their own; the rest share one. */
 const PARTS = 4;
 /** A part this wide (percent of the bar) or wider has its name written in it on the board. */
@@ -32,57 +36,12 @@ interface Part {
   width: number;
 }
 
-interface Plan {
-  account: AccountView;
-  quota: NonNullable<AccountView["quota"]>;
-  week: WindowForecast;
-  short?: WindowForecast;
-  models: { model: string; forecast: WindowForecast }[];
-}
-
-const TONE: Record<string, string> = { anthropic: "claude", openai: "codex" };
-
-function plansOf(accounts: readonly AccountView[], now: number): Plan[] {
-  const plans: Plan[] = [];
-  for (const account of accounts) {
-    const quota = account.quota;
-    const week = quota?.windows.find((w) => w.minutes === WEEK_MINUTES);
-    if (account.kind !== "oauth" || !quota || !week) continue;
-    const short = quota.windows.find((w) => w.minutes < WEEK_MINUTES);
-    plans.push({
-      account,
-      quota,
-      week: forecastWindow(quota, week, now),
-      ...(short ? { short: forecastWindow(quota, short, now) } : {}),
-      models: (quota.modelWindows ?? []).map((w) => ({
-        model: w.model,
-        forecast: forecastWindow(quota, w, now),
-      })),
-    });
-  }
-  // Claude first, then ChatGPT; each provider's logins in their rotation order.
-  return plans.sort(
-    (a, b) =>
-      (TONE[a.account.provider] ?? "~").localeCompare(TONE[b.account.provider] ?? "~") ||
-      a.account.order - b.account.order,
-  );
-}
-
 /** Where the week's use went, by folder, as parts of the bar. Empty when the ledger cannot tell. */
-function partsOf(plan: Plan, rows: readonly LedgerRow[], sole: boolean, homeDir: string | undefined): Part[] {
+function partsOf(plan: Plan, homeDir: string | undefined): Part[] {
   const used = plan.week.risk === "unknown" ? 0 : Math.min(100, plan.week.used);
   if (used <= 0) return [];
-  // Calls read from other engines' logs name no login: they are this plan's only when it is its provider's one.
-  const mine = rows.filter(
-    (r) =>
-      r.provider === plan.account.provider && (r.accountId === plan.account.id || (sole && !r.accountId)),
-  );
   const weights = new Map<string, number>();
-  for (const row of mine) {
-    const cost = row.billedUsd + row.estimatedUsd;
-    const weight = cost > 0 ? cost : (row.inputTokens + row.outputTokens + row.cacheWriteTokens) / 1e6;
-    weights.set(row.cwd ?? "", (weights.get(row.cwd ?? "") ?? 0) + weight);
-  }
+  for (const row of plan.rows) weights.set(row.cwd ?? "", (weights.get(row.cwd ?? "") ?? 0) + weightOf(row));
   const total = [...weights.values()].reduce((sum, w) => sum + w, 0);
   if (total <= 0) return [];
   const sorted = [...weights].sort((a, b) => b[1] - a[1]);
@@ -96,31 +55,7 @@ function partsOf(plan: Plan, rows: readonly LedgerRow[], sole: boolean, homeDir:
   return parts;
 }
 
-/** The ledger of the days the shown weeks span, asked for again with each new plan reading. */
-function useWeekLedger(plans: readonly Plan[], now: number): LedgerReport | undefined {
-  const { ledger, request } = useStore();
-  const start = Math.min(
-    now - WEEK_MS,
-    ...plans.map((p) => (p.week.resetAt !== undefined ? p.week.resetAt - WEEK_MS : now - WEEK_MS)),
-  );
-  const from = dayOf(new Date(start));
-  const to = dayOf(new Date(now));
-  const read =
-    plans
-      .map((p) => p.quota.observedAt)
-      .sort()
-      .at(-1) ?? "";
-  const [report, setReport] = useState<LedgerReport>();
-  useEffect(() => {
-    if (ledger && ledger.from === from && ledger.to === to) setReport(ledger);
-  }, [ledger, from, to]);
-  useEffect(() => {
-    if (plans.length > 0 && read) void request({ type: "ledger_query", from, to });
-  }, [request, from, to, read, plans.length]);
-  return report && report.from === from && report.to === to ? report : undefined;
-}
-
-function value(forecast: WindowForecast): string {
+export function value(forecast: WindowForecast): string {
   if (forecast.risk === "unknown") return "–";
   return `${forecast.stale ? "~" : ""}${percent(Math.round(forecast.used))}`;
 }
@@ -148,7 +83,7 @@ function brief(forecast: WindowForecast, now: number): string | undefined {
   return undefined;
 }
 
-function resetLine(forecast: WindowForecast, now: number): string | undefined {
+export function resetLine(forecast: WindowForecast, now: number): string | undefined {
   if (forecast.resetAt === undefined) return undefined;
   return forecast.resetAt > now
     ? t("resets {when}", { when: whenLabel(forecast.resetAt, now) })
@@ -281,8 +216,8 @@ export function UsageBars({ variant }: { variant: Variant }) {
   const { workspace, request } = useStore();
   // The pace tick and the reset times move by the minute.
   const now = useNow(60_000);
-  const plans = plansOf(workspace?.accounts ?? [], now);
-  const report = useWeekLedger(plans, now);
+  const logins = planLogins(workspace?.accounts ?? [], now);
+  const plans = plansOf(logins, useWeekLedger(logins, now), now);
   const refresh = useAction(() => request({ type: "quota_refresh" }));
   if (plans.length === 0) return null;
   const oldest = plans.map((p) => p.quota.observedAt).sort()[0] ?? "";
@@ -293,12 +228,7 @@ export function UsageBars({ variant }: { variant: Variant }) {
           <PlanRow
             key={plan.account.id}
             plan={plan}
-            parts={partsOf(
-              plan,
-              report?.rows ?? [],
-              plans.filter((p) => p.account.provider === plan.account.provider).length === 1,
-              workspace?.homeDir,
-            )}
+            parts={partsOf(plan, workspace?.homeDir)}
             variant={variant}
             now={now}
           />
