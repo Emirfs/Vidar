@@ -30,6 +30,7 @@ import {
   type RunStatus,
   type WakeTrigger,
 } from "@vidar/protocol";
+import { logFailure } from "./log.ts";
 
 type PlanQuota = NonNullable<AccountView["quota"]>;
 
@@ -536,7 +537,15 @@ export class AgentWaker {
     const at = new Date(now).toISOString();
     clearTimeout(this.#retryTimers.get(id));
     clearTimeout(this.#goalTimers.get(id));
-    if (!RETRIED.has(kind) || attempts > MAX_ATTEMPTS) {
+    const gaveUp = !RETRIED.has(kind) || attempts > MAX_ATTEMPTS;
+    logFailure({
+      kind: "bot",
+      id,
+      class: kind,
+      message,
+      note: `attempt=${attempts}${gaveUp ? " gave-up" : ""}`,
+    });
+    if (gaveUp) {
       const failure: BotFailure = { kind, message, at, attempts, gaveUp: true };
       this.#failures.set(id, failure);
       this.#retryTimers.delete(id);

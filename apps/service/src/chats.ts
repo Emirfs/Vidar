@@ -19,6 +19,7 @@ import {
   type ChatStatus,
   type ChatSummary,
   type ContextBreakdown,
+  classifyFailure,
   OWNER_USER_ID,
   type PendingApproval,
   type PendingQuestion,
@@ -31,6 +32,7 @@ import {
 import { databaseArchive } from "./archive.ts";
 import type { ChatMessageRow, ChatRow, ServiceDatabase } from "./db.ts";
 import { HelperTracker } from "./helpers.ts";
+import { logFailure } from "./log.ts";
 import { chatTurnControls } from "./profiles.ts";
 import { pathKey, resolveFolder } from "./projects.ts";
 import { RequestError } from "./runs.ts";
@@ -850,6 +852,14 @@ export class ChatManager {
         return;
       case "error":
         this.#append(session, "error", event.message);
+        logFailure({
+          kind: "chat",
+          id: row.id,
+          engine: "vidar",
+          model: session.model ?? row.model,
+          class: classifyFailure(event.message),
+          message: event.message,
+        });
         return;
       case "approval":
         session.pending.set(event.approvalId, {

@@ -225,6 +225,10 @@ _Avoid_: subagent (in the UI), worker (a worker is a second PC)
 Why a turn failed, grouped by how the user fixes it: auth, limit, timeout, provider, runtime, agent or other. Timeout and provider failures get one automatic retry.
 _Avoid_: error type, error code
 
+**Failure line**:
+The one line a failed chat turn, run turn, bot turn or model call writes to the service log: time, kind, id, engine, provider, model, failure class and the masked message, never the prompt.
+_Avoid_: error log, crash log
+
 **Quick action**:
 A saved prompt offered in the composer and the command palette; personal, or shared with the team.
 _Avoid_: snippet, template (a template is a layout)

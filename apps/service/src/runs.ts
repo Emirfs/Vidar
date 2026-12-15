@@ -18,6 +18,7 @@ import {
 } from "@vidar/protocol";
 import type { RunRow, ServiceDatabase } from "./db.ts";
 import { HelperTracker } from "./helpers.ts";
+import { logFailure } from "./log.ts";
 import { projectFor, resolveFolder } from "./projects.ts";
 
 /** How many runs the workspace state lists: the newest ones up to this count. */
@@ -769,6 +770,15 @@ export class RunManager {
       TRANSIENT_FAILURES[failureClass] && loaded.retries < MAX_RETRIES && row.machineId === undefined;
     if (retry) loaded.retries++;
     this.#failures.set(row.id, { class: failureClass, message, retries: loaded.retries });
+    logFailure({
+      kind: "run",
+      id: row.id,
+      engine: row.engine,
+      model: row.model ?? row.requestedModel,
+      class: failureClass,
+      message,
+      ...(retry ? { note: "retrying" } : {}),
+    });
     if (!retry) {
       this.#record(loaded, event);
       return;
@@ -807,10 +817,16 @@ export class RunManager {
       // A timer has no caller to tell: the turn ends failed with the reason the retry could not start.
       if (this.#loaded.get(loaded.row.id) !== loaded) return;
       const detail = error instanceof Error ? error.message : String(error);
-      this.#failures.set(loaded.row.id, {
-        class: classifyFailure(detail),
+      const failureClass = classifyFailure(detail);
+      this.#failures.set(loaded.row.id, { class: failureClass, message: detail, retries: loaded.retries });
+      logFailure({
+        kind: "run",
+        id: loaded.row.id,
+        engine: loaded.row.engine,
+        model: loaded.row.model ?? loaded.row.requestedModel,
+        class: failureClass,
         message: detail,
-        retries: loaded.retries,
+        note: "retry-failed",
       });
       this.#record(loaded, { kind: "status", status: "failed", detail });
     }
