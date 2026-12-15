@@ -1,0 +1,708 @@
+/* ==========================================================================================================
+ * The shell (ADR 0045, amended 2026-12-15), after the approved Birleşik design: an icon rail always on the
+ * left with the list of conversations beside it (`look.sidebar`: full, rail or none; a drawer on a phone),
+ * the tab strip of open chats on top, and the right panel with Home beside the panes. `App.tsx` sets
+ * `data-side` on `.shell`; `RightPanel.tsx` draws `.right-panel`. Imported after styles.css and before
+ * look.css, so the glass look still re-points the tokens used here.
+ * ======================================================================================================== */
+
+.shell[data-side="none"] {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+
+/* ---------- Sidebar: the rail and the list ---------- */
+.side {
+  display: flex;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  background: var(--side);
+}
+
+.shell[data-side="none"] .side {
+  visibility: hidden;
+  overflow: hidden;
+  border: 0;
+}
+
+.side-rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 56px;
+  min-height: 0;
+  padding: 10px 0 12px;
+  overflow-y: auto;
+  background: rgb(0 0 0 / 0.16);
+  scrollbar-width: none;
+}
+
+.side-logo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-bottom: 10px;
+  border-radius: 9px;
+  background: linear-gradient(
+    140deg,
+    var(--signal),
+    color-mix(in srgb, var(--signal) 45%, var(--w2, #2d2a5a))
+  );
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--signal) 30%, transparent);
+  color: var(--on-primary, #fff);
+}
+
+.side-rail .icon-button {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  color: var(--muted);
+}
+
+.side-rail .icon-button > svg {
+  width: 18px;
+  height: 18px;
+}
+
+.side-rail .icon-button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.side-rail .icon-button[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.side-badge,
+.tabbar-badge {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--attention);
+  color: #17130a;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.side-badge {
+  top: 4px;
+  right: 3px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  font-size: 10px;
+}
+
+.side-rail hr {
+  flex: none;
+  width: 22px;
+  margin: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--edge);
+}
+
+.side-gap {
+  flex: 1;
+  align-self: stretch;
+}
+
+.side-bots {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+.side-rail .side-bot {
+  height: 34px;
+}
+
+.side-list {
+  display: flex;
+  flex-direction: column;
+  width: 244px;
+  min-height: 0;
+  padding: 12px 10px;
+}
+
+.side-list-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  margin-bottom: 8px;
+  padding: 0 2px 0 8px;
+}
+
+.side-list-head > svg:first-child,
+.side-list-head > :first-child {
+  margin-right: auto;
+}
+
+.side-list-head .icon-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--meta);
+}
+
+.side-list-head .icon-button:hover,
+.side-list-head .icon-button[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.side-new {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  margin-bottom: 6px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.side-new:hover {
+  background: var(--hover);
+}
+
+.side-new svg {
+  color: var(--muted);
+}
+
+.side-list .conversation-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.side-list .chat-groups {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-left: 4px;
+  margin-left: -4px;
+  scrollbar-width: thin;
+}
+
+.side-list .chat-search-row[hidden] {
+  display: none;
+}
+
+.chat-group-plain {
+  margin: 0;
+  padding: 14px 8px 4px;
+  color: var(--meta);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 400;
+}
+
+.chat-group:first-child .chat-group-plain {
+  padding-top: 4px;
+}
+
+/* A row is one line: face, title, and when it moved (or how long it works, or "question"). */
+.side-list .chat-item {
+  flex-wrap: wrap;
+  border-radius: 8px;
+}
+
+.side-list .chat-item:hover,
+.side-list .chat-item:focus-within {
+  background: var(--hover);
+}
+
+.side-list .chat-item[aria-current="page"] {
+  background: var(--active);
+}
+
+.side-list .chat-item-main {
+  gap: 9px;
+  height: 32px;
+  min-height: 0;
+  padding: 0 8px;
+  color: var(--text-2, var(--muted));
+  white-space: nowrap;
+}
+
+.side-list .chat-item-title {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  line-height: 1.3;
+}
+
+.side-list .chat-item[aria-current="page"] .chat-item-title,
+.side-list .chat-item-title[data-unseen] {
+  color: var(--text);
+}
+
+.side-list .chat-item-title[data-unseen] {
+  font-weight: 600;
+}
+
+.chat-item-when {
+  flex: none;
+  color: var(--meta);
+  font-size: calc(11.5px * var(--text-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+/* The row's buttons take the time's place while the pointer is on it. */
+.side-list .chat-item:hover .chat-item-when,
+.side-list .chat-item:focus-within .chat-item-when {
+  display: none;
+}
+
+.side-list .chat-item-actions {
+  height: 32px;
+}
+
+.chat-item[data-bar]::before {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -4px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--bar);
+  content: "";
+}
+
+.chat-item[data-bar="work"] {
+  --bar: var(--live);
+}
+
+.chat-item[data-bar="wait"] {
+  --bar: var(--attention);
+}
+
+/* ---------- The tab strip: one tab per open chat or page ---------- */
+.tabbar {
+  gap: 2px;
+  height: 46px;
+  padding: 0 12px 0 8px;
+}
+
+.tabbar .tabs {
+  flex: 0 1 auto;
+  align-items: stretch;
+  align-self: stretch;
+}
+
+.tabbar .tab {
+  position: relative;
+  flex: none;
+  gap: 8px;
+  min-width: 0;
+  max-width: 220px;
+  height: auto;
+  padding: 0 8px 0 12px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--meta);
+  font-size: calc(12.75px * var(--text-scale));
+}
+
+.tabbar .tab:hover {
+  background: none;
+  color: var(--text-2, var(--text));
+}
+
+.tabbar .tab[aria-selected="true"] {
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.tabbar .tab[aria-selected="true"]::after {
+  position: absolute;
+  right: 10px;
+  bottom: 6px;
+  left: 10px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--signal);
+  content: "";
+}
+
+.tabbar .tab-title {
+  font-size: inherit;
+}
+
+.tabbar .tab-close {
+  width: 18px;
+  height: 18px;
+}
+
+.tabbar .tab:not(:hover) .tab-close {
+  opacity: 0;
+}
+
+.tabbar > .icon-button {
+  align-self: center;
+}
+
+.state-glyph {
+  display: block;
+  flex: none;
+}
+
+.state-glyph[data-state="working"] {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: conic-gradient(var(--live), transparent 75%);
+  mask: radial-gradient(circle, transparent 3.5px, #000 4px);
+  animation: shell-spin 1s linear infinite;
+}
+
+.state-glyph[data-state="waiting"] {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--attention);
+}
+
+.state-glyph[data-state="done"] {
+  color: var(--done);
+  font-size: 11px;
+  line-height: 1;
+}
+
+@keyframes shell-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.tabbar .tabbar-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding-left: 10px;
+}
+
+.pane-count {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgb(0 0 0 / 0.22);
+}
+
+.pane-count button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 30px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--meta);
+  cursor: pointer;
+}
+
+.pane-count button i {
+  display: block;
+  width: 7px;
+  height: 12px;
+  border: 1.4px solid currentColor;
+  border-radius: 2px;
+}
+
+.pane-count button:first-child i {
+  width: 12px;
+}
+
+.pane-count button:hover {
+  color: var(--text-2, var(--text));
+}
+
+.pane-count button[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.tabbar-actions .icon-button[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.tabbar-badge {
+  top: 3px;
+  right: 2px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  font-size: 9.5px;
+}
+
+/* ---------- The panes and the right panel side by side ---------- */
+.workspace-row {
+  display: flex;
+  flex: 1;
+  gap: 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace-row > .tab-body {
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px 6px 10px;
+}
+
+.pane.right-panel {
+  flex: 0 0 360px;
+  margin: 0 10px 2px 4px;
+}
+
+.right-panel-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 46px;
+  padding: 0 6px 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.right-panel-tabs {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.right-panel-tab-group {
+  display: inline-flex;
+  align-items: center;
+}
+
+.right-panel-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--meta);
+  font: inherit;
+  font-size: calc(12.75px * var(--text-scale));
+  cursor: pointer;
+}
+
+.right-panel-tab svg {
+  width: 14px;
+  height: 14px;
+}
+
+.right-panel-tab:hover {
+  color: var(--text-2, var(--text));
+}
+
+.right-panel-tab[aria-selected="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.right-panel-tab-close {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-left: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--meta);
+  cursor: pointer;
+}
+
+.right-panel-tab-close svg {
+  width: 10px;
+  height: 10px;
+}
+
+.right-panel-head > .icon-button {
+  width: 28px;
+  height: 28px;
+  color: var(--meta);
+}
+
+.right-panel-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.right-panel-body > .hc-panel {
+  flex: 1;
+}
+
+/* Home widened over the panes: the board, its head with the way back. */
+.home-board {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 2px 10px 4px;
+  overflow: auto;
+}
+
+.home-board > .hc-board {
+  flex: 1;
+}
+
+.home-board-back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+}
+
+.home-board-back svg {
+  width: 14px;
+  height: 14px;
+}
+
+.home-board-key {
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--meta);
+  font: inherit;
+  font-size: 11px;
+}
+
+/* ---------- The pane header: face, title, folder, and how long its agent works ---------- */
+.pane-head .face {
+  margin-right: -2px;
+}
+
+.pane-meta svg {
+  width: 13px;
+  height: 13px;
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+
+.pane-head .pane-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0 9px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--live) 14%, transparent);
+  color: var(--live);
+  font-size: calc(12px * var(--text-scale));
+}
+
+.pane-head .pane-status[data-status="waiting"] {
+  background: color-mix(in srgb, var(--attention) 14%, transparent);
+  color: var(--attention);
+}
+
+.pane-head .pane-status[data-status="failed"] {
+  background: color-mix(in srgb, var(--error) 14%, transparent);
+  color: var(--error);
+}
+
+.pane-head .pane-status + .pane-actions {
+  margin-left: 6px;
+}
+
+/* ---------- Phone: the chat alone; the sidebar a drawer, Home a sheet over the chat ---------- */
+@media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
+  .shell[data-side] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .shell[data-side] .side {
+    display: none;
+  }
+
+  .shell[data-side] .side[data-open] {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    display: flex;
+    max-width: calc(100vw - 40px);
+    background: var(--ground);
+    box-shadow: 0 20px 60px rgb(0 0 0 / 0.5);
+  }
+
+  .side-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    padding: 0;
+    border: 0;
+    background: rgb(0 0 0 / 0.45);
+  }
+
+  .tabbar {
+    padding: 0 6px 0 2px;
+  }
+
+  .tabbar .tab {
+    max-width: 150px;
+    padding: 0 10px;
+  }
+
+  .tabbar .pane-count,
+  .tabbar .tabbar-look,
+  .tabbar .tabbar-new {
+    display: none;
+  }
+
+  .pane.right-panel {
+    position: fixed;
+    inset: 46px 6px 6px;
+    z-index: 20;
+    flex: none;
+    margin: 0;
+  }
+
+  .home-board {
+    padding: 0 6px 6px;
+  }
+}

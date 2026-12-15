@@ -5,6 +5,7 @@ import type {
   LayoutTab,
   PaneLeaf,
   PaneView,
+  Preferences,
   Schedule,
   Task,
   WorkspaceState,
@@ -28,7 +29,7 @@ import { requestAddDevice, requestOpenDevice, showDeviceError } from "./DevicesP
 import { OpenDocDialog, reloadDocs } from "./DocView.tsx";
 import { onOpenFiles } from "./desktop.ts";
 import { EscalationAlert } from "./EscalationAlert.tsx";
-import { boxState, deviceHue, Face } from "./Face.tsx";
+import { botHue, chatFace, Face, moodOf } from "./Face.tsx";
 import { FileDrop } from "./FileDrop.tsx";
 import { useWaitingCount } from "./Home.tsx";
 import { language, msg, plural, setLanguage, t } from "./i18n.tsx";
@@ -38,8 +39,6 @@ import {
   BoardIcon,
   BotIcon,
   BranchIcon,
-  ChatIcon,
-  ChevronIcon,
   ChipIcon,
   CloseIcon,
   CubeIcon,
@@ -48,14 +47,13 @@ import {
   HomeIcon,
   JiraIcon,
   MailIcon,
-  MenuIcon,
+  Mark,
   NotebookIcon,
   PlusIcon,
   SearchIcon,
   SettingsIcon,
   SidebarIcon,
   SpendIcon,
-  SunMoonIcon,
   TalkIcon,
   Wordmark,
 } from "./icons.tsx";
@@ -85,7 +83,7 @@ import {
   splitPane,
   toggleZoom,
 } from "./layout.ts";
-import { type MenuEntry, MenuProvider, useMenu } from "./menu.tsx";
+import { MenuProvider } from "./menu.tsx";
 import { NewRunDialog } from "./NewRunDialog.tsx";
 import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
 import { useNotifications } from "./notify.ts";
@@ -94,8 +92,10 @@ import { unique } from "./paletteMatch.ts";
 import { familyOf, PLACES } from "./places.ts";
 import { usePreferences } from "./preferences.ts";
 import { lookSocket } from "./pwa.ts";
+import { HomeBoard, RightPanel, useRightPanel } from "./RightPanel.tsx";
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
 import { isSettingsPage, settingsPages, settingsView } from "./Settings.tsx";
+import { markSeen } from "./seen.ts";
 import { combosFor, IN_TAURI, SHORTCUTS, type ShortcutId, shortcutCapture } from "./shortcuts.ts";
 import { ServiceProvider, useStore } from "./store.tsx";
 import { TaskDialog } from "./TaskDialog.tsx";
@@ -123,7 +123,6 @@ import { describeView, type PaneActions, StatusBar, TabBar, TabBody } from "./Wo
 const activeTabStore: Pick<Storage, "getItem" | "setItem"> =
   WINDOW_LABEL === MAIN_WINDOW ? localStorage : sessionStorage;
 const ACTIVE_TAB_KEY = "vidar.activeTab";
-const SIDEBAR_KEY = "vidar.sidebar";
 
 /** A narrow window, or a phone held sideways (short and touch); the stylesheet's narrow rules ask the same. */
 export const NARROW_QUERY = "(max-width: 860px), (pointer: coarse) and (max-height: 600px)";
@@ -268,9 +267,10 @@ function LanguageScope({ children }: { children: ReactNode }) {
 const inSettings = (page: PaneView["page"]) => isSettingsPage(page) && page !== "github" && page !== "mail";
 
 /**
- * Where a place sits in the sidebar (ADR 0045): `main` is a row under New chat (Home, Boxes, Jira, GitHub,
- * Usage), `boxes` a row under Boxes (Field, once the field has records), `tools` an icon in the Tools row at
- * the foot, `tabs` a page reached as a tab of its place (and from Ctrl+K), `settings` the row above you.
+ * Where a place sits on the sidebar's rail (ADR 0045, amended): `main` the places at its top (Home, Boxes,
+ * Jira, GitHub, Usage), `boxes` an icon under Boxes (Field, once the field has records), `tools` the icons
+ * under the divider (Mail, Notebook, Designs), `tabs` a page reached as a tab of its place (and from
+ * Ctrl+K), `settings` the gear at the foot.
  */
 type NavSpot = "main" | "boxes" | "tools" | "tabs" | "settings";
 
@@ -366,6 +366,15 @@ const NAV_ITEMS: {
     ownerOnly: true,
   },
   {
+    id: "notebook",
+    spot: "tools",
+    label: msg("Notebook"),
+    icon: <NotebookIcon />,
+    view: () => ({ page: "notebook" }),
+    // Memory and Artifacts are its tabs.
+    current: (view) => familyOf("notebook")?.includes(view.page) === true,
+  },
+  {
     id: "designs",
     spot: "tools",
     label: msg("Designs"),
@@ -375,23 +384,15 @@ const NAV_ITEMS: {
   },
   {
     id: "memory",
-    spot: "tools",
+    spot: "tabs",
     label: msg("Memory"),
     icon: <DocIcon />,
     view: () => ({ page: "memory" }),
     current: (view) => view.page === "memory",
   },
   {
-    id: "notebook",
-    spot: "tools",
-    label: msg("Notebook"),
-    icon: <NotebookIcon />,
-    view: () => ({ page: "notebook" }),
-    current: (view) => view.page === "notebook",
-  },
-  {
     id: "artifacts",
-    spot: "tools",
+    spot: "tabs",
     label: msg("Artifacts"),
     icon: <ArtifactIcon />,
     view: () => ({ page: "artifacts" }),
@@ -442,9 +443,6 @@ const NAV_ITEMS: {
   },
 ];
 
-/** How many boxes the sidebar lists under Boxes; the Boxes page shows every one. */
-const SIDEBAR_BOXES = 8;
-
 /** How many of the conversations that changed last the palette lists under Recent. */
 const RECENT_CONVERSATIONS = 5;
 
@@ -473,61 +471,12 @@ function viewTarget(view: PaneView): string | undefined {
 
 const isConversation = (view: PaneView) => view.page === "chat" || view.page === "run";
 
-/** A page of the boxes' place or its tabs (bots, the agent map): New chat leaves it in its tab. */
-const onDevicesPage = (view: PaneView) => familyOf("devices")?.includes(view.page) || view.page === "device";
-
 interface Binding {
   id: string;
   title: string;
   /** The first combo is the one shown; the others are alternatives (a browser keeps some for itself). */
   combos: readonly string[];
   run: () => void;
-}
-
-/** Up to two initials of a name, for the avatar in the sidebar's footer. */
-function initials(name: string): string {
-  const words = name.trim().split(/s+/).filter(Boolean);
-  const letters = words.length > 1 ? [words[0], words.at(-1)] : [words[0]];
-  return letters.map((word) => [...(word ?? "")][0]?.toLocaleUpperCase() ?? "").join("") || "?";
-}
-
-const ROLE_LABEL = { owner: msg("Owner"), member: msg("Member"), viewer: msg("Viewer") } as const;
-
-/** The sidebar's footer, like Claude's: who you are, and a menu with settings and the theme. */
-function ProfileButton({
-  name,
-  role,
-  settingsCurrent,
-  entries,
-}: {
-  name: string;
-  role: keyof typeof ROLE_LABEL;
-  settingsCurrent: boolean;
-  entries: MenuEntry[];
-}) {
-  const menu = useMenu();
-  return (
-    <button
-      type="button"
-      className="profile-button"
-      title={`${name} · ${t(ROLE_LABEL[role])}`}
-      aria-haspopup="menu"
-      aria-current={settingsCurrent ? "page" : undefined}
-      onClick={(event) => {
-        const box = event.currentTarget.getBoundingClientRect();
-        menu.at({ x: box.left, y: box.top - 4 }, entries);
-      }}
-    >
-      <span className="avatar" aria-hidden="true">
-        {initials(name)}
-      </span>
-      <span className="profile-text sidebar-label">
-        <span className="profile-name">{name}</span>
-        <span className="profile-role">{t(ROLE_LABEL[role])}</span>
-      </span>
-      <ChevronIcon />
-    </button>
-  );
 }
 
 function Shell() {
@@ -560,8 +509,12 @@ function Shell() {
   });
   const owner = (workspace?.team.me.role ?? "owner") === "owner";
   const [activeTabId, setActiveTabId] = useState(() => activeTabStore.getItem(ACTIVE_TAB_KEY) ?? "");
-  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem(SIDEBAR_KEY) !== "closed");
+  /** On a phone: the sidebar's drawer is open over the chat. */
   const [menuOpen, setMenuOpen] = useState(false);
+  /** The filter field above the conversations, opened by the list's search button. */
+  const [searchOpen, setSearchOpen] = useState(false);
+  const panel = useRightPanel(narrow);
+  const { setBoard } = panel;
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [newRunFor, setNewRunFor] = useState<{ cwd?: string }>();
   /** The account dialog: `{}` adds an account, `{ relogin }` logs in again to one. */
@@ -574,11 +527,15 @@ function Shell() {
   const [taskDialog, setTaskDialog] = useState<{ task?: Task; status?: Task["status"] }>();
   const [docDialog, setDocDialog] = useState(false);
 
-  const selectTab = useCallback((tabId: string) => {
-    activeTabStore.setItem(ACTIVE_TAB_KEY, tabId);
-    setActiveTabId(tabId);
-    setMenuOpen(false);
-  }, []);
+  const selectTab = useCallback(
+    (tabId: string) => {
+      activeTabStore.setItem(ACTIVE_TAB_KEY, tabId);
+      setActiveTabId(tabId);
+      setMenuOpen(false);
+      setBoard(false);
+    },
+    [setBoard],
+  );
 
   // This window's tabs: a tab torn off into a window of its own shows there and not here (`tabWindows.ts`).
   const connected = workspace !== undefined;
@@ -591,23 +548,18 @@ function Shell() {
   const focused = panes.find((leaf) => leaf.id === activeTab.focus) ?? (panes[0] as PaneLeaf);
   const tabIndex = mine.indexOf(activeTab);
 
-  const toggleSidebar = useCallback(() => {
-    setSidebarOpen((open) => {
-      localStorage.setItem(SIDEBAR_KEY, open ? "closed" : "open");
-      return !open;
-    });
-  }, []);
-  // A new sidebar choice in the look (full, rail, none) opens or collapses it; Ctrl+B still toggles it, and
-  // in "none" the collapsed sidebar takes no room at all (styles/look.css).
+  // The sidebar is the look's (`look.sidebar`): the rail and the list, the rail alone, or nothing. Ctrl+B goes
+  // round the three; on a phone it opens and closes the drawer instead.
   const sidebarMode = preferences.look.sidebar;
-  const lastSidebarMode = useRef(sidebarMode);
-  useEffect(() => {
-    if (lastSidebarMode.current === sidebarMode) return;
-    lastSidebarMode.current = sidebarMode;
-    const open = sidebarMode === "full";
-    localStorage.setItem(SIDEBAR_KEY, open ? "open" : "closed");
-    setSidebarOpen(open);
-  }, [sidebarMode]);
+  const setSidebarMode = useCallback(
+    (sidebar: Preferences["look"]["sidebar"]) =>
+      void savePreferences({ ...preferences, look: { ...preferences.look, sidebar } }),
+    [preferences, savePreferences],
+  );
+  const cycleSidebar = useCallback(() => {
+    if (narrow) setMenuOpen((open) => !open);
+    else setSidebarMode(sidebarMode === "full" ? "rail" : sidebarMode === "rail" ? "none" : "full");
+  }, [narrow, sidebarMode, setSidebarMode]);
 
   /** Shows a tab: here, or in the window of the app that shows it. */
   const showTab = useCallback(
@@ -724,7 +676,6 @@ function Shell() {
         update((current) => mergeTab(current, fromTabId, tab.id, targetId, edge));
         selectTab(tab.id);
       },
-      openMenu: () => setMenuOpen(true),
     }),
     [navFor, update, selectTab],
   );
@@ -733,10 +684,8 @@ function Shell() {
   const here = useMemo(() => ({ tabId: activeTab.id, paneId: focused.id }), [activeTab.id, focused.id]);
 
   /**
-   * New chat: an empty new conversation already open is focused. Otherwise it takes the focused pane's
-   * place, like a link in a browser, except on a Devices page (the list, a watched board, a camera, its
-   * bots): a board being watched stays in its tab and the new chat opens in a tab beside it (Ctrl+Tab goes
-   * back). Ctrl or Shift with the click pick a tab or a split, as everywhere else.
+   * New chat: an empty new conversation already open is focused. Otherwise it opens in a tab of its own, one
+   * chat per tab as in the tab strip. Ctrl or Shift with the click pick a tab or a split, as everywhere else.
    */
   const startNewChat = useCallback(
     (event?: OpenModifiers) => {
@@ -754,9 +703,9 @@ function Shell() {
         );
         return;
       }
-      openView({ page: "new" }, here, onDevicesPage(focused.view) ? "tab" : "here");
+      openView({ page: "new" }, here, "tab");
     },
-    [layout, here, focused.view, openView, update, selectTab],
+    [layout, here, openView, update, selectTab],
   );
 
   const runs = workspace?.runs ?? [];
@@ -770,7 +719,11 @@ function Shell() {
     document.title = waitingCount > 0 ? `(${waitingCount}) Vidar` : "Vidar";
   }, [waitingCount]);
 
-  useNotifications((target) => openView(target, here), WINDOW_LABEL === MAIN_WINDOW);
+  // Home lives in the right panel: a notification about what waits opens it there.
+  useNotifications(
+    (target) => (target.page === "home" ? panel.show("home") : openView(target, here)),
+    WINDOW_LABEL === MAIN_WINDOW,
+  );
 
   const visibleIds = useMemo(
     () =>
@@ -781,6 +734,10 @@ function Shell() {
       ),
     [panes],
   );
+  // What is on screen is seen, including what arrives while it is open.
+  useEffect(() => {
+    for (const item of [...chats, ...runs]) if (visibleIds.has(item.id)) markSeen(item.id, item.updatedAt);
+  }, [chats, runs, visibleIds]);
   const focusedConversation =
     focused.view.page === "chat"
       ? focused.view.chatId
@@ -818,12 +775,12 @@ function Shell() {
       "focus-down": () => moveFocus("down"),
       "next-tab": () => cycleTab(1),
       "prev-tab": () => cycleTab(-1),
-      sidebar: toggleSidebar,
+      sidebar: cycleSidebar,
+      "right-panel": panel.toggle,
       "new-run": () => setNewRunFor({}),
     };
     const titles: Partial<Record<ShortcutId, string>> = {
       zoom: activeTab.zoomed ? msg("Restore panes") : msg("Zoom pane"),
-      sidebar: sidebarOpen ? msg("Hide sidebar") : msg("Show sidebar"),
     };
     const list: Binding[] = SHORTCUTS.map(({ id, title }) => ({
       id,
@@ -851,8 +808,8 @@ function Shell() {
     cycleTab,
     openTab,
     selectTab,
-    sidebarOpen,
-    toggleSidebar,
+    cycleSidebar,
+    panel.toggle,
     preferences.shortcuts,
   ]);
 
@@ -1429,7 +1386,7 @@ function Shell() {
       return;
     }
     if (WINDOW_LABEL === MAIN_WINDOW) {
-      update((current) => addTab(current, newTab({ page: "home" })));
+      update((current) => addTab(current, newTab()));
       return;
     }
     const close = () => (IN_TAURI ? void getCurrentWindow().close() : window.close());
@@ -1468,10 +1425,11 @@ function Shell() {
   }, []);
 
   /**
-   * What a click in the sidebar opens takes the focused pane's place, like a link in a browser: tabs pile up
-   * only when asked for. A page or conversation already open anywhere is shown where it is (in another window
-   * too). Ctrl/⌘ with the click opens a new tab and Shift a pane to the right, as everywhere else; a narrow
-   * window (the phone) keeps one tab and shows it there.
+   * What a click in the sidebar (or on a Home card) opens. The focused pane, when it is an empty new chat
+   * (a fresh tab, the second pane of the 1/2 toggle), takes it, moving it there if it is open elsewhere.
+   * Otherwise a page or conversation already open anywhere is shown where it is (in another window too), and
+   * anything else gets a tab of its own, one chat per tab as the strip shows them. Ctrl/⌘ with the click
+   * opens a new tab and Shift a pane to the right, as everywhere else.
    */
   const openFromSidebar = useCallback(
     (
@@ -1481,25 +1439,26 @@ function Shell() {
     ) => {
       const modified =
         typeof how === "string" || (how !== undefined && (how.ctrlKey || how.metaKey || how.shiftKey));
-      if (modified || narrow) {
+      setBoard(false);
+      if (modified) {
         openView(view, here, how);
         return;
       }
       setMenuOpen(false);
+      // A tab another window holds is not this window's to change.
+      if (mine.includes(activeTab) && focused.view.page === "new") {
+        openView(view, here, "here");
+        return;
+      }
       const existing = findView(layout, matches);
       if (existing) {
         update((current) => focusPane(current, existing.tabId, existing.paneId));
         showTab(existing.tabId);
         return;
       }
-      // A tab another window holds is not this window's to change: the view gets a tab of its own here.
-      if (!mine.includes(activeTab)) {
-        openTab(view);
-        return;
-      }
-      update((current) => setView(current, activeTab.id, focused.id, view));
+      openTab(view);
     },
-    [narrow, openView, here, layout, update, showTab, focused, mine, activeTab, openTab],
+    [setBoard, openView, here, layout, update, showTab, focused, mine, activeTab, openTab],
   );
   /** The sidebar's own navigation: the conversation list opens through it. */
   const sidebarNav = useMemo<Nav>(
@@ -1507,238 +1466,136 @@ function Shell() {
     [focusedNav, openFromSidebar],
   );
 
+  const closeBoard = useCallback(() => setBoard(false), [setBoard]);
+  /** Home on the rail: Home lives in the right panel, so it opens the panel there, or closes it. */
+  const toggleHome = useCallback(() => {
+    setMenuOpen(false);
+    if (panel.board) setBoard(false);
+    else if (panel.open && panel.tab === "home") panel.close();
+    else panel.show("home");
+  }, [panel, setBoard]);
+
   const navItems = NAV_ITEMS.filter((nav) => (owner || !nav.ownerOnly) && (nav.shown?.(workspace) ?? true));
   const inSpot = (spot: NavSpot) => navItems.filter((item) => item.spot === spot);
-  const badge = (count: number, label: string | undefined) =>
-    count > 0 && (
-      <span className="nav-badge nav-badge-quiet">
-        {count}
-        {label && <span className="visually-hidden"> {t(label)}</span>}
-      </span>
-    );
-  const navButton = (item: (typeof NAV_ITEMS)[number]) => {
+  /** A place on the rail: its icon, its name and hint in the tooltip, its count as a badge. */
+  const railButton = (item: (typeof NAV_ITEMS)[number]) => {
     const place = PLACES[item.view(owner).page];
     const label = t(item.label);
+    const home = item.id === "home";
+    const count = item.badge?.(workspace, waitingCount) ?? 0;
     return (
-      <button
+      <IconButton
         key={item.id}
-        type="button"
-        className="nav-item"
-        title={place?.hint ? `${label}: ${t(place.hint)}` : label}
-        aria-current={item.current(focused.view) ? "page" : undefined}
-        onClick={(event) => openFromSidebar(item.view(owner), event, item.current)}
+        label={place?.hint ? `${label}: ${t(place.hint)}` : label}
+        className="side-place"
+        tipSide="right"
+        pressed={home ? panel.open || panel.board : item.current(focused.view)}
+        onClick={(event) => (home ? toggleHome() : openFromSidebar(item.view(owner), event, item.current))}
       >
         {item.icon}
-        <span className="sidebar-label">{label}</span>
-        {badge(item.badge?.(workspace, waitingCount) ?? 0, item.badgeLabel)}
-      </button>
+        {count > 0 && (
+          <span className="side-badge num">
+            {count}
+            {item.badgeLabel && <span className="visually-hidden"> {t(item.badgeLabel)}</span>}
+          </span>
+        )}
+      </IconButton>
     );
   };
-  // Each box with its face and its state in a word, like a teammate; the rail shows the faces alone.
-  const devices = owner ? (workspace?.devices.list ?? []) : [];
-  const boxRows = devices.slice(0, SIDEBAR_BOXES).map((device) => {
-    const view: PaneView = { page: "device", deviceId: device.id };
-    const state = boxState(device);
-    return (
-      <button
-        key={device.id}
-        type="button"
-        className="nav-item nav-box"
-        title={`${device.label} · ${t(state.word)}`}
-        aria-current={sameView(focused.view, view) ? "page" : undefined}
-        onClick={(event) => openFromSidebar(view, event)}
-      >
-        <Face hue={deviceHue(devices, device.id)} mood={state.mood} size="small" />
-        <span className="nav-box-text sidebar-label">
-          <span className="nav-box-name">{device.label}</span>
-          <span className="nav-box-state" data-mood={state.mood}>
-            {t(state.word)}
-          </span>
-        </span>
-      </button>
-    );
-  });
-  /**
-   * Home, Boxes with each box and Field under it, Jira, GitHub and Usage. On the rail, Chats follows Home:
-   * the conversations live in the open sidebar, so it opens it.
-   */
-  const places = (rail: boolean) =>
-    inSpot("main").map((item) => (
-      <Fragment key={item.id}>
-        {navButton(item)}
-        {item.id === "home" && rail && (
-          <button type="button" className="nav-item" title={t("Chats")} onClick={toggleSidebar}>
-            <ChatIcon />
-          </button>
-        )}
-        {item.id === "devices" && (boxRows.length > 0 || inSpot("boxes").length > 0) && (
-          <div className="nav-boxes">
-            {boxRows}
-            {inSpot("boxes").map(navButton)}
-          </div>
-        )}
-      </Fragment>
-    ));
-  /** Mail, Designs, Memory, Notebook and Artifacts: one row of icons at the foot, a column on the rail. */
-  const tools = (
-    <div className="sidebar-tools">
-      <span className="sidebar-tools-label sidebar-label">{t("Tools")}</span>
-      {inSpot("tools").map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          className="icon-button tool-button"
-          aria-label={t(item.label)}
-          aria-current={item.current(focused.view) ? "page" : undefined}
-          onClick={(event) => openFromSidebar(item.view(owner), event, item.current)}
-        >
-          {item.icon}
-          <span className="tip" data-side="above" role="tooltip">
-            {t(item.label)}
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-  const settingsRows = inSpot("settings").map(navButton);
-  const profile = (
-    <ProfileButton
-      name={workspace?.team.me.name ?? t("You")}
-      role={workspace?.team.me.role ?? "owner"}
-      settingsCurrent={inSettings(focused.view.page)}
-      entries={[
-        {
-          label: t("Settings"),
-          icon: <SettingsIcon />,
-          run: () => openFromSidebar(settingsView(owner), undefined, (open) => inSettings(open.page)),
-        },
-        {
-          label: theme === "dark" ? t("Light theme") : t("Dark theme"),
-          icon: <SunMoonIcon />,
-          run: () => setTheme(theme === "dark" ? "light" : "dark"),
-        },
-        null,
-        {
-          label: t("Keyboard shortcuts and commands"),
-          icon: <SearchIcon />,
-          combo: combosFor("palette", preferences.shortcuts)[0],
-          run: () => setPaletteOpen(true),
-        },
-      ]}
-    />
-  );
+  // With the rail alone the bots are on it as their faces; a click opens the bot's chat.
+  const devices = workspace?.devices.list ?? [];
+  const botFaces =
+    sidebarMode === "rail" && !narrow
+      ? (workspace?.bots ?? []).map((bot) => {
+          const chat = bot.chatId ? chats.find((c) => c.id === bot.chatId) : undefined;
+          const face =
+            chat && workspace
+              ? chatFace(chat, workspace)
+              : { hue: botHue(bot, devices), mood: moodOf(bot.state), seed: bot.id };
+          const view: PaneView = chat ? { page: "chat", chatId: chat.id } : { page: "bots", botId: bot.id };
+          return (
+            <IconButton
+              key={bot.id}
+              label={bot.name}
+              className="side-bot"
+              tipSide="right"
+              pressed={sameView(focused.view, view)}
+              onClick={(event) => openFromSidebar(view, event)}
+            >
+              <Face {...face} size="small" />
+            </IconButton>
+          );
+        })
+      : [];
 
   return (
     <NavContext.Provider value={focusedNav}>
-      <div className="shell" data-sidebar={sidebarOpen ? "open" : "closed"}>
-        <header className="topbar">
-          <div className="product">
-            <LiveWordmark height={16} />
-          </div>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("Menu")}
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            <MenuIcon />
-          </button>
-        </header>
-
+      <div className="shell" data-side={narrow ? "drawer" : sidebarMode}>
         <NavContext.Provider value={sidebarNav}>
-          <nav className="sidebar" data-open={menuOpen} aria-label={t("Main")}>
-            {/* The rail, while the sidebar is collapsed: every place as an icon, each box as its face. Its empty space drags the window. */}
-            <div className="sidebar-rail" data-tauri-drag-region>
-              <IconButton
-                label={sidebarOpen ? t("Collapse sidebar") : t("Expand sidebar")}
-                combo={combosFor("sidebar", preferences.shortcuts)[0]}
-                onClick={toggleSidebar}
-                className="rail-toggle"
-                tipSide="right"
-              >
-                <SidebarIcon />
-              </IconButton>
-              <IconButton
-                label={t("New chat")}
-                onClick={(event) => startNewChat(event)}
-                className="rail-new"
-                tipSide="right"
-              >
-                <PlusIcon />
-              </IconButton>
-              <IconButton
-                label={t("Search and commands")}
-                combo={combosFor("palette", preferences.shortcuts)[0]}
-                onClick={() => setPaletteOpen(true)}
-                className="rail-search"
-                tipSide="right"
-              >
-                <SearchIcon />
-              </IconButton>
-              <div className="sidebar-pages">{places(true)}</div>
-              {tools}
-              {settingsRows}
-              {profile}
+          {/* The rail of places, always there, and the list of conversations beside it (ADR 0045). On a phone both
+              are a drawer over the chat. */}
+          <nav className="side" data-open={menuOpen || undefined} aria-label={t("Main")}>
+            <div className="side-rail" data-tauri-drag-region>
+              <span className="side-logo" title="Vidar">
+                <Mark size={16} />
+              </span>
+              {inSpot("main").flatMap((item) => [
+                railButton(item),
+                ...(item.id === "devices" ? inSpot("boxes").map(railButton) : []),
+              ])}
+              <hr />
+              {inSpot("tools").map(railButton)}
+              {botFaces.length > 0 && <div className="side-bots">{botFaces}</div>}
+              <span className="side-gap" data-tauri-drag-region />
+              {inSpot("settings").map(railButton)}
             </div>
-            {/* The open sidebar: search, New chat, the places with their names, the conversations, the tools, you. */}
-            <div className="sidebar-panel">
-              <div className="sidebar-panel-head" data-tauri-drag-region>
-                <LiveWordmark height={15} />
-                <IconButton
-                  label={t("Search and commands")}
-                  combo={combosFor("palette", preferences.shortcuts)[0]}
-                  onClick={() => setPaletteOpen(true)}
-                  className="panel-search"
-                >
-                  <SearchIcon />
-                </IconButton>
-                {/* On a phone the menu covers the screen, and this closes it. */}
-                {narrow ? (
+            {(sidebarMode === "full" || narrow) && (
+              <div className="side-list">
+                <div className="side-list-head" data-tauri-drag-region>
+                  <LiveWordmark height={14} />
                   <IconButton
-                    label={t("Close menu")}
-                    onClick={() => setMenuOpen(false)}
-                    className="panel-collapse"
+                    label={t("Filter conversations")}
+                    pressed={searchOpen}
+                    onClick={() => setSearchOpen((open) => !open)}
                   >
-                    <CloseIcon />
+                    <SearchIcon />
                   </IconButton>
-                ) : (
-                  <IconButton
-                    label={t("Collapse sidebar")}
-                    combo={combosFor("sidebar", preferences.shortcuts)[0]}
-                    onClick={toggleSidebar}
-                    className="panel-collapse"
-                  >
-                    <SidebarIcon />
-                  </IconButton>
-                )}
-              </div>
-              <button
-                type="button"
-                className="new-button"
-                title={t("New chat")}
-                onClick={(event) => startNewChat(event)}
-              >
-                <span className="new-plus">
+                  {narrow ? (
+                    <IconButton label={t("Close menu")} onClick={() => setMenuOpen(false)}>
+                      <CloseIcon />
+                    </IconButton>
+                  ) : (
+                    <IconButton
+                      label={t("Collapse sidebar")}
+                      combo={combosFor("sidebar", preferences.shortcuts)[0]}
+                      onClick={() => setSidebarMode("rail")}
+                    >
+                      <SidebarIcon />
+                    </IconButton>
+                  )}
+                </div>
+                <button type="button" className="side-new" onClick={(event) => startNewChat(event)}>
                   <PlusIcon />
-                </span>
-                <span className="sidebar-label">{t("New chat")}</span>
-              </button>
-              <div className="sidebar-places">{places(false)}</div>
-              <h2 className="sidebar-group-head sidebar-chats-head">{t("Chats")}</h2>
-              <ConversationList
-                visibleIds={visibleIds}
-                focusedId={focusedConversation}
-                renamingId={renamingChat}
-                onRenameDone={() => setRenamingChat(undefined)}
-              />
-              <div className="sidebar-foot">
-                {tools}
-                {settingsRows}
+                  {t("New chat")}
+                </button>
+                <ConversationList
+                  visibleIds={visibleIds}
+                  focusedId={focusedConversation}
+                  renamingId={renamingChat}
+                  onRenameDone={() => setRenamingChat(undefined)}
+                  searching={searchOpen}
+                />
               </div>
-              {profile}
-            </div>
+            )}
           </nav>
+          {narrow && menuOpen && (
+            <button
+              type="button"
+              className="side-scrim"
+              aria-label={t("Close menu")}
+              onClick={() => setMenuOpen(false)}
+            />
+          )}
         </NavContext.Provider>
 
         <main className="workspace">
@@ -1754,7 +1611,14 @@ function Shell() {
             }}
             onNew={openTab}
             onMove={dropTab}
-            onSplit={(dir) => actions.split(activeTab, focused.id, dir)}
+            panes={panes.length}
+            onPanes={(count) => {
+              if (count === 2 && panes.length === 1) actions.split(activeTab, focused.id, "row");
+              if (count === 1)
+                for (const leaf of panes) if (leaf.id !== focused.id) actions.close(activeTab, leaf.id);
+            }}
+            onSidebar={cycleSidebar}
+            panel={{ open: panel.open, waiting: waitingCount, onToggle: panel.toggle }}
             onPaneOut={(paneId) => actions.toTab(activeTab, paneId)}
             onPin={(tabId, pinned) => update((current) => pinTab(current, tabId, pinned))}
             onNewWindow={narrow ? undefined : tearOff}
@@ -1763,9 +1627,22 @@ function Shell() {
             onDragOut={dragOut}
           />
           <EscalationAlert />
-          <TabBody tab={activeTab} actions={actions} narrow={narrow} />
+          <div className="workspace-row">
+            {panel.board ? (
+              <NavContext.Provider value={sidebarNav}>
+                <HomeBoard onBack={closeBoard} />
+              </NavContext.Provider>
+            ) : (
+              <>
+                <TabBody tab={activeTab} actions={actions} narrow={narrow} />
+                <NavContext.Provider value={sidebarNav}>
+                  <RightPanel state={panel} />
+                </NavContext.Provider>
+              </>
+            )}
+          </div>
           <StatusBar
-            onOpenHome={() => openFromSidebar({ page: "home" })}
+            onOpenHome={() => panel.show("home")}
             onOpenSpend={() => openFromSidebar({ page: "spend" })}
           />
         </main>

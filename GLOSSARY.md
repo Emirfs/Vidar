@@ -103,8 +103,16 @@ Anything in the conversation list: a chat or a run. Not a stored entity of its o
 _Avoid_: session, thread
 
 **Tab**:
-One page of the workspace, holding one or more panes. The tab bar names a tab after its focused pane.
+One page of the workspace, holding one or more panes. The tab strip at the top names a tab after its focused pane and marks its state: a spinner while its agent works, an amber dot while it waits on you, ✓ when it finished while you were not looking. A chat opened from the sidebar gets a tab of its own, or its tab is shown when it has one.
 _Avoid_: window, workspace
+
+**Right panel**:
+The column at the right of the panes, one per window (`RightPanel.tsx`): Home's compact cards with the usage bars at their foot, ⤢ to widen Home into the board over the panes, ✕ or Ctrl+. to close it. Later tabs (a conversation's changes, its document) join Home there. On a phone it is a sheet over the chat.
+_Avoid_: side column (a conversation's own column), inspector, drawer
+
+**Pinned chat**:
+A chat kept on top of the sidebar's list under Pinned (`ChatSummary.pinned`, `chat_pin`), from its row's menu. Stored with the chat, so every window and device shows it there.
+_Avoid_: favourite, starred; a pinned tab is the tab strip's
 
 **Pinned tab**:
 A tab kept at the left of the tab bar, shown as its icon only. The pin is part of the layout, so it comes back after a restart; "Close other tabs" leaves it open.
@@ -877,7 +885,7 @@ Places that show each other as tabs at the top of the pane (`PLACE_FAMILIES`): J
 _Avoid_: sub-page, group
 
 **Home**:
-The page the app starts on (`{page: "home"}`, `Home.tsx`, ADR 0045): cards in three lanes, Waiting for you (every thing waiting for the owner, with its buttons in place), Working and Done, as a board of columns (`HomeCards` `board`), with the owner's day in one line folded over its flow. The side panel shows the same cards compact (`panel`). Its waiting count is the sidebar badge and the status bar's "need you".
+What waits for the owner and what the agents do (`Home.tsx`, ADR 0045): cards in three lanes, Waiting for you (every thing waiting for the owner, with its buttons in place), Working and Done. The right panel shows them compact (`HomeCards` `panel`); widened, and on the Home page (`{page: "home"}`), they are a board of columns (`board`) with the owner's day in one line folded over its flow. Its waiting count is the badge on the rail's Home and on the right panel's toggle, and the status bar's "need you".
 _Avoid_: dashboard, overview, inbox (the inbox is the service's stored list)
 
 **Live turn**:
@@ -912,9 +920,9 @@ _Avoid_: step fold, tool log
 A changed file under an agent turn's answer, from its checkpoint: the name and its line counts (`mqtt_link.c +9 −3`). A click shows the file as it is now in peek.
 _Avoid_: attachment, file badge
 
-**Tools row**:
-The row of icons at the foot of the sidebar: Mail accounts, Designs, Memory, Notebook, Artifacts.
-_Avoid_: More, other pages
+**Rail**:
+The sidebar's column of icons, always shown unless the sidebar is hidden: Home (opens the right panel), Boxes (and Field once it has records), Jira, GitHub, Usage, then Mail accounts, Notebook (with Memory and Artifacts as its tabs) and Designs, the bots as faces when the list is hidden, and Settings at the foot. The list of conversations sits beside it; Ctrl+B goes round full, rail and hidden (`Preferences.look.sidebar`).
+_Avoid_: dock, toolbar, Tools row
 
 **Day flow**:
 The fold under Home's day line ("Bugünün akışı", `DayFlow.tsx`): other days by arrow or date, the day summary in full with its button and daily time, and the timeline it is written from (prompts and answers, commits, box events, incidents, journals, Jira, the owner's pull requests, agents' messages, reports) with a filter per kind.
@@ -945,7 +953,7 @@ A quick look at something named in a conversation (today a file a tool read or e
 _Avoid_: preview (the UI preview pane), popup, modal
 
 **Chat topic**:
-What a chat is about, a heading in the sidebar inside its folder (`ChatSummary.topic`, `chat_topic`). The chat's agent names it once, early in the first turn, reusing a topic of that folder when one fits (`chat_topic` tool, `packages/harness/src/topic.ts`); the user moves a chat with "Move to topic…" or by dropping it on a heading. Folder and topic headings fold with a click, remembered on the device; a topic left open stays in sight when its folder folds. The list groups by project (the default), by status (working, waiting for you, new, idle) or by date, chosen beside the filter; the bots' and devices' own chats always sit in a Bots section at the end.
+What a chat is about, a heading in the sidebar inside its folder (`ChatSummary.topic`, `chat_topic`). The chat's agent names it once, early in the first turn, reusing a topic of that folder when one fits (`chat_topic` tool, `packages/harness/src/topic.ts`); the user moves a chat with "Move to topic…" or by dropping it on a heading. Folder and topic headings fold with a click, remembered on the device; a topic left open stays in sight when its folder folds. The list shows Pinned, then every other chat newest first under Chats (the default), or groups by project, by status (working, waiting for you, new, idle) or by date, chosen beside the filter; grouped, the bots' and devices' own chats sit in a Bots section at the end.
 _Avoid_: tag, label (a label belongs to a task), project (a project is a folder), device topic (Telegram)
 
 **Live text**:

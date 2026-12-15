@@ -2792,6 +2792,9 @@ export function startService({
       case "chat_topic":
         chats.setTopic(request.chatId, request.topic);
         return undefined;
+      case "chat_pin":
+        chats.setPinned(request.chatId, request.pinned);
+        return undefined;
       case "chat_forward":
         chats.setForward(request.chatId, request.forward);
         return undefined;

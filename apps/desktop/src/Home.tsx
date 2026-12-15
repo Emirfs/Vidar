@@ -36,7 +36,7 @@ import { budgetScopeLabel, money } from "./SpendPage.tsx";
 import { type Request, useStore, useStream } from "./store.tsx";
 import { useRestartToUpdate } from "./UpdatePrompt.tsx";
 import { UsageBars } from "./UsageBars.tsx";
-import { useAction, useNow } from "./ui.tsx";
+import { stopwatch, useAction, useNow } from "./ui.tsx";
 import { type UpdateState, useUpdate } from "./updater.ts";
 
 type Source = { source: "run"; item: RunSummary } | { source: "chat"; item: ChatSummary };
@@ -241,15 +241,6 @@ function whoOf({ source, item }: Conversation, workspace: WorkspaceState): Who {
     return { name: item.title, about: item.model.split("/").slice(1).join("/") || item.model };
   }
   return { name: item.title, about: item.model ?? item.engine };
-}
-
-/** "0:42", "12:05", "1:02:09": a turn's time so far, ticking. */
-function stopwatch(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor(seconds / 60) % 60;
-  return h > 0 ? `${h}:${pad(m)}:${pad(seconds % 60)}` : `${m}:${pad(seconds % 60)}`;
 }
 
 type Lane = "wait" | "work" | "done";
@@ -837,9 +828,18 @@ function LaneHead({ lane, count }: { lane: Lane; count: number }) {
 /**
  * Home's cards in three lanes, Waiting for you, Working and Done: `panel` stacks compact cards with the
  * usage bars at the foot (the side panel); `board` lays out the lanes as columns of full cards, with the
- * last steps, the live thinking and a line to each agent (the Home page).
+ * last steps, the live thinking and a line to each agent (the Home page, and Home widened over the panes,
+ * whose way back is the board head's `action`).
  */
-export function HomeCards({ variant, children }: { variant: HomeVariant; children?: ReactNode }) {
+export function HomeCards({
+  variant,
+  action,
+  children,
+}: {
+  variant: HomeVariant;
+  action?: ReactNode;
+  children?: ReactNode;
+}) {
   const { workspace } = useStore();
   const update = useUpdate();
   const now = useNow(1000);
@@ -916,6 +916,7 @@ export function HomeCards({ variant, children }: { variant: HomeVariant; childre
           })}
         </span>
         <UsageBars variant="board" />
+        {action}
       </header>
       {children}
       <div className="hc-lanes">

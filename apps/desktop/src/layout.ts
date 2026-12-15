@@ -17,8 +17,11 @@ export function newTab(view: PaneView = { page: "new" }): LayoutTab {
   return { id: newId(), root: pane, focus: pane.id };
 }
 
-/** A fresh workspace starts on Home (ADR 0045); a new tab is a new conversation, as in a browser. */
-export const defaultLayout = (): Layout => ({ tabs: [newTab({ page: "home" })] });
+/**
+ * A fresh workspace starts on a new conversation, with Home in the right panel beside it (ADR 0045); a new
+ * tab is a new conversation, as in a browser.
+ */
+export const defaultLayout = (): Layout => ({ tabs: [newTab()] });
 
 /** Every pane in reading order: left before right, top before bottom. */
 export function leaves(node: PaneNode): PaneLeaf[] {

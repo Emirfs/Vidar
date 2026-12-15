@@ -763,6 +763,19 @@ test("a chat keeps its prompt cache warm for the minutes the user set, and the s
   client.close();
 });
 
+test("a pinned chat says so in the state until it is unpinned", async () => {
+  const client = await connect();
+  client.send(hello);
+  const chatId = (await client.request({ type: "chat_create", model: "fake/echo-1", text: "one" }))
+    .createdId as string;
+  await client.next("state", (s) => s.state.chats[0]?.status === "idle");
+  expect(await client.request({ type: "chat_pin", chatId, pinned: true })).toMatchObject({ ok: true });
+  await client.next("state", (s) => s.state.chats[0]?.pinned === true);
+  expect(await client.request({ type: "chat_pin", chatId, pinned: false })).toMatchObject({ ok: true });
+  await client.next("state", (s) => s.state.chats[0] !== undefined && s.state.chats[0].pinned === undefined);
+  client.close();
+});
+
 test("a chat compacts and clears its agent's context on request, and its messages stay visible", async () => {
   const client = await connect();
   client.send(hello);

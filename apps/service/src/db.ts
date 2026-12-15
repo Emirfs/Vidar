@@ -676,6 +676,8 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
   NOTE_SEARCH_MIGRATION,
   // 57: what a user's chat message carried (images, text files), by kind and name (JSON).
   addColumns("chat_messages", { attachments: "TEXT" }),
+  // 58: a chat kept on top of the sidebar's list, under Pinned.
+  addColumns("chats", { pinned: "INTEGER NOT NULL DEFAULT 0" }),
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -870,6 +872,8 @@ export interface ChatRow {
   forward: boolean;
   /** What it is about, a sidebar heading inside its folder. */
   topic?: string;
+  /** Kept on top of the sidebar's list. */
+  pinned?: true;
 }
 
 /** One change to a user's memory cards (ADR 0028, M3), with the card as JSON before and after it. */
@@ -1406,6 +1410,7 @@ export function openDatabase(path: string): ServiceDatabase {
     cache_read_tokens: number;
     keep_warm_minutes: number;
     topic: string | null;
+    pinned: number;
   }
   const toChatRow = (c: ChatRecord): ChatRow => ({
     id: c.id,
@@ -1424,6 +1429,7 @@ export function openDatabase(path: string): ServiceDatabase {
     keepWarmMinutes: c.keep_warm_minutes,
     forward: c.forward === 1,
     ...(c.topic ? { topic: c.topic } : {}),
+    ...(c.pinned === 1 ? { pinned: true as const } : {}),
   });
   const chatParams = (chat: ChatRow) => ({
     ...chat,
@@ -1434,15 +1440,17 @@ export function openDatabase(path: string): ServiceDatabase {
     cacheReadTokens: chat.cacheReadTokens ?? 0,
     keepWarmMinutes: chat.keepWarmMinutes ?? 0,
     topic: chat.topic ?? null,
+    pinned: chat.pinned ? 1 : 0,
   });
   const insertChat = db.query(
-    `INSERT INTO chats (id, workspace_id, title, owner_user_id, model, account_id, cwd, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate, forward, cache_read_tokens, keep_warm_minutes, topic)
-     VALUES ($id, $workspace, $title, $ownerUserId, $model, $accountId, $cwd, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate, $forward, $cacheReadTokens, $keepWarmMinutes, $topic)`,
+    `INSERT INTO chats (id, workspace_id, title, owner_user_id, model, account_id, cwd, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate, forward, cache_read_tokens, keep_warm_minutes, topic, pinned)
+     VALUES ($id, $workspace, $title, $ownerUserId, $model, $accountId, $cwd, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate, $forward, $cacheReadTokens, $keepWarmMinutes, $topic, $pinned)`,
   );
   const updateChat = db.query(
     `UPDATE chats SET title = $title, model = $model, account_id = $accountId, cwd = $cwd, updated_at = $updatedAt,
        input_tokens = $inputTokens, output_tokens = $outputTokens, cost_usd = $costUsd, cost_is_estimate = $costIsEstimate,
-       forward = $forward, cache_read_tokens = $cacheReadTokens, keep_warm_minutes = $keepWarmMinutes, topic = $topic
+       forward = $forward, cache_read_tokens = $cacheReadTokens, keep_warm_minutes = $keepWarmMinutes, topic = $topic,
+       pinned = $pinned
      WHERE id = $id`,
   );
   const getChat = db.query<ChatRecord, [string]>("SELECT * FROM chats WHERE id = ?");

@@ -43,6 +43,7 @@ export function matchesCombo(event: KeyboardEvent, combo: string): boolean {
   if (/^[0-9]$/.test(key)) return event.code === `Digit${key}`;
   if (key === "\\") return event.code === "Backslash";
   if (key === "[" || key === "]") return event.code === (key === "[" ? "BracketLeft" : "BracketRight");
+  if (key === ".") return event.code === "Period";
   return event.key.toLowerCase() === key;
 }
 

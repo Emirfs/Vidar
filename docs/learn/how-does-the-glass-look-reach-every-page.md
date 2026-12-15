@@ -36,4 +36,4 @@ drops the thinking folds (hidden) or starts them open (open).
 **The controls.** `LookControls` (`LookPopover.tsx`) saves with `preferences_set`. A slider calls
 `applyLook` at once for a live preview and saves 250 ms after it stops, so dragging does not send a request
 per pixel; the draft is dropped when the service's copy changes. `LookPopover` floats the same controls over
-the app (the status bar's Look button for now), and Settings → Appearance shows them inline.
+the app (the tab strip's Look button), and Settings → Appearance shows them inline.

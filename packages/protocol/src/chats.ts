@@ -81,6 +81,8 @@ export const ChatSummary = z.object({
   cwd: z.string(),
   /** What the chat is about, a sidebar heading inside its folder: named by its agent or set by the user. */
   topic: z.string().optional(),
+  /** Kept on top of the sidebar's list, under Pinned (`chat_pin`); omitted: not pinned. */
+  pinned: z.literal(true).optional(),
   /** The user whose chat it is; nobody else sees it, except the owner. */
   ownerUserId: z.string(),
   /** Its answers are sent to the paired gateways (`chat_forward`); approvals and questions go either way. */

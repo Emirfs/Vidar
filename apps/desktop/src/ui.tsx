@@ -312,3 +312,18 @@ export function useNow(ms: number): number {
   }, [ms]);
   return now;
 }
+
+/** "0:42", "12:05", "1:02:09": a turn's time so far, ticking. */
+export function stopwatch(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor(seconds / 60) % 60;
+  return h > 0 ? `${h}:${pad(m)}:${pad(seconds % 60)}` : `${m}:${pad(seconds % 60)}`;
+}
+
+/** How long an agent's turn has gone on since `since`, ticking every second. */
+export function Elapsed({ since }: { since: string }) {
+  const now = useNow(1000);
+  return <span className="num">{stopwatch(now - Date.parse(since))}</span>;
+}

@@ -97,7 +97,7 @@ test("a dragged pane lands beside a target's edge or swaps in its centre", () =>
   // The centre swaps them: B | A.
   const swapped = movePane(layout, tab.id, b, a, "center");
   expect(leaves(firstTab(swapped).root).map((leaf) => leaf.id)).toEqual([b, a]);
-  expect(leaves(firstTab(swapped).root).map((leaf) => leaf.view.page)).toEqual(["board", "home"]);
+  expect(leaves(firstTab(swapped).root).map((leaf) => leaf.view.page)).toEqual(["board", "new"]);
 
   // On itself nothing changes.
   expect(movePane(layout, tab.id, b, b, "left")).toBe(layout);
