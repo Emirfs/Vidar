@@ -78,7 +78,7 @@ each card's origin.
 
 ## Consequences
 
-- Protocol 101: `memory_list.origin`, `MemoryOrigin`, `memoryOrigin`. No schema change.
+- Protocol 103: `memory_list.origin`, `MemoryOrigin`, `memoryOrigin`. No schema change.
 - The Import page says sessions are kept for search and become memory cards, and the switch reads "Follow
   Claude Code". Turning it on is what starts the distillation and the 30-day pass.
 - The first pass spends real money on the memory route's account, at most $5. A session older than 30 days

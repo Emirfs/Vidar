@@ -49,7 +49,7 @@ export {
   type GithubReviewInput,
   untrustedGithub,
 } from "./github.ts";
-export type { JiraAccess, JiraIssueForAgent } from "./jira.ts";
+export type { JiraAccess, JiraFieldEdit, JiraIssueForAgent, JiraTransitionForAgent } from "./jira.ts";
 export {
   MAIL_ACTIONS,
   MAIL_LIST_MAX,

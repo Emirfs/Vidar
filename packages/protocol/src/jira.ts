@@ -2,7 +2,9 @@
  * Jira Cloud on the board (ADR 0019). The owner connects one Jira site with an e-mail and an API token (the
  * token stays in the OS credential store, never in a frame); the service polls the issues assigned to them
  * and keeps one task per issue. Jira owns the issue's title, description and status; the task's folder,
- * engine, model and labels stay Vidar's.
+ * engine, model and labels stay Vidar's. Agents write to Jira (comments, transitions, the assignee, fields)
+ * without asking unless `JiraView.ask` is on; every write through Vidar is a `JiraAction` with an undo where
+ * Jira allows one. Nothing deletes or archives an issue.
  */
 import { z } from "zod";
 import { BotState } from "./bots.ts";
@@ -68,8 +70,32 @@ export const JiraView = z.object({
   projects: z.array(z.string()),
   /** Each project's statuses as Jira lists them (merged over its issue types, in Jira's order). */
   statuses: z.record(z.string(), z.array(JiraStatusInfo)),
+  /** "Ask before writing to Jira": an agent's comments, transitions, assignments and edits wait for approval. */
+  ask: z.boolean(),
 });
 export type JiraView = z.infer<typeof JiraView>;
+
+/**
+ * One write to Jira made through Vidar: a comment posted, a transition made, the assignee or fields changed.
+ * `by` is "you" (the app) or "agent"; an agent's names its conversation and the tool call (`callId`).
+ * `undoable` while Vidar can take it back: delete the comment, move the issue back, put the assignee or
+ * the old field values back.
+ */
+export const JiraAction = z.object({
+  id: z.number().int(),
+  at: z.iso.datetime(),
+  key: z.string(),
+  kind: z.enum(["comment", "move", "assign", "edit"]),
+  /** The comment, the status moved to, who it was assigned to, or the fields changed ("summary, labels"). */
+  text: z.string(),
+  by: z.enum(["you", "agent"]),
+  chatId: z.string().optional(),
+  runId: z.string().optional(),
+  callId: z.string().optional(),
+  undoable: z.boolean(),
+  undoneAt: z.iso.datetime().optional(),
+});
+export type JiraAction = z.infer<typeof JiraAction>;
 
 /**
  * The agent a Jira task was handed to, as the board shows it: a bot (woken with the issue's brief) or an
@@ -146,6 +172,8 @@ export const JiraIssueDetail = z.object({
   description: z.string(),
   /** Oldest first. */
   comments: z.array(JiraComment),
+  /** What was written to the issue through Vidar, newest first. */
+  actions: z.array(JiraAction),
 });
 export type JiraIssueDetail = z.infer<typeof JiraIssueDetail>;
 
@@ -233,6 +261,19 @@ export const JiraSync = request("jira_sync", {});
 export const JiraSetInterval = request("jira_set_interval", {
   intervalMinutes: z.number().int().min(1).max(1440),
 });
+/** Turns "Ask before writing to Jira" on or off (`JiraView.ask`). */
+export const JiraSetAsk = request("jira_set_ask", { ask: z.boolean() });
+/**
+ * Takes back one write to Jira (`JiraAction.undoable`): deletes the comment, moves the issue back to the
+ * status it left, assigns it back, or puts the old field values back. Named by the action's id (`actionId`), or by the
+ * agent's tool call (`callId` with its `chatId` or `runId`).
+ */
+export const JiraUndo = request("jira_undo", {
+  actionId: z.number().int().optional(),
+  callId: z.string().optional(),
+  chatId: z.string().optional(),
+  runId: z.string().optional(),
+});
 /**
  * A Jira project's default folder: its new tasks, and its tasks without a folder, work there. Without
  * `folder` the mapping is removed; tasks keep the folder they have.
@@ -286,7 +327,7 @@ export const JiraTransitionApply = request("jira_transition", {
 });
 /**
  * Starts a vidar-engine run in the task's folder that reads the issue, looks at the folder and posts a
- * short progress comment, which waits for the user's approval. The ack's `createdId` is the run.
+ * short progress comment (asking first only with `JiraView.ask` on). The ack's `createdId` is the run.
  */
 export const JiraDraftComment = request("jira_draft_comment", { taskId: z.string() });
 /**

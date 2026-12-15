@@ -39,7 +39,7 @@ export interface ChatStart {
   devices?: DeviceAccess;
   /** Other joined computers, for the peer_* tools; only the owner's chats get them. */
   peers?: PeerAccess;
-  /** The user's Jira issues, for jira_issue and jira_comment; only the owner's chats get them. */
+  /** The user's Jira issues, for the jira tools (read, comment, move, assign, edit); only the owner's chats get them. */
   jira?: JiraAccess;
   /** The mailboxes this chat may use (ADR 0033), for the mail_* tools; owner only, a bot only its own. */
   mail?: MailAccess;

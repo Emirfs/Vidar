@@ -241,6 +241,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   account_move: "owner",
   account_rename: "owner",
   account_share: "owner",
+  // Reads the plan windows of the accounts the caller sees; it changes no setting.
+  quota_refresh: "member",
   rotation_set: "owner",
   provider_fallback_set: "owner",
   open_external: "owner",
@@ -368,6 +370,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   jira_remove: "owner",
   jira_sync: "owner",
   jira_set_interval: "owner",
+  jira_set_ask: "owner",
+  jira_undo: "owner",
   jira_project_folder: "owner",
   jira_board: "owner",
   jira_backlog: "owner",

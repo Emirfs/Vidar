@@ -349,7 +349,12 @@ test("the task page reads the issue and posts comments as ADF", async () => {
   close();
 });
 
-test("the agent's jira_comment waits for approval, shows the exact text, and posts nothing when denied", async () => {
+test("an agent's Jira writes go straight to Jira, each logged with its undo; with Ask before writing on they wait", async () => {
+  const issue = jira.issues.get("ABC-1");
+  if (issue) {
+    issue.labels = ["login"];
+    issue.transitions?.push({ id: "41", name: "Reopen", to: "To Do", category: "new" });
+  }
   const { c, close } = await client();
   await connectJira(c);
   await synced(c, ["ABC-1"]);
@@ -357,39 +362,106 @@ test("the agent's jira_comment waits for approval, shows the exact text, and pos
 
   const text = "Progress: the **fix** is in review.";
   model.script.push(
-    scriptedAnswer(toolCallBlock("jira_comment", { key: "ABC-1", text }, { id: "j1" })),
-    scriptedAnswer("Posted."),
-    scriptedAnswer(toolCallBlock("jira_comment", { key: "ABC-1", text: "Second" }, { id: "j2" })),
-    scriptedAnswer("Not posted."),
-    scriptedAnswer(toolCallBlock("jira_comment", { key: "NOPE-9", text: "Elsewhere" }, { id: "j3" })),
-    scriptedAnswer("Out of scope."),
+    scriptedAnswer([
+      toolCallBlock("jira_comment", { key: "ABC-1", text }, { id: "j1" }),
+      toolCallBlock("jira_transition", { key: "ABC-1", to: "In Progress" }, { id: "j2" }),
+      toolCallBlock("jira_assign", { key: "ABC-1", assignee: "ayse@example.com" }, { id: "j3" }),
+      toolCallBlock(
+        "jira_edit",
+        { key: "ABC-1", priority: "Low", labels: ["login", "safari"] },
+        { id: "j4" },
+      ),
+    ]),
+    scriptedAnswer("Done."),
   );
-  const chatId = (await c.request({ type: "chat_create", model: "fake/echo-1", text: "Comment on ABC-1" }))
+  const chatId = (await c.request({ type: "chat_create", model: "fake/echo-1", text: "Work ABC-1" }))
     .createdId as string;
+  await c.next("chat_message", (m) => m.chatId === chatId && m.message.text === "Done.");
+  // Nothing waited for approval: the turn ended with every write made.
+  expect(comments()).toHaveLength(1);
+  expect(comments()[0]?.body?.body).toEqual(markdownToAdf(text));
+  expect(issue).toMatchObject({ status: "In Progress", otherAssignee: "Ayşe Kaya", priority: "Low" });
+  expect(issue?.labels).toEqual(["login", "safari"]);
+  expect(issue?.assigned).toBe(false);
+
+  // The issue's panel lists each write, newest first, with its chat and call.
+  const read = await c.request({ type: "jira_issue", key: "ABC-1" });
+  expect(
+    read.jiraIssue?.actions.map(({ kind, text, by, chatId: chat, callId, undoable }) => ({
+      kind,
+      text,
+      by,
+      chat,
+      callId,
+      undoable,
+    })),
+  ).toEqual([
+    {
+      kind: "edit",
+      text: "priority, labels",
+      by: "agent",
+      chat: chatId,
+      callId: "j4",
+      undoable: true,
+    },
+    { kind: "assign", text: "Ayşe Kaya", by: "agent", chat: chatId, callId: "j3", undoable: true },
+    { kind: "move", text: "In Progress", by: "agent", chat: chatId, callId: "j2", undoable: true },
+    { kind: "comment", text, by: "agent", chat: chatId, callId: "j1", undoable: true },
+  ]);
+
+  // Each comes back: from the chat by its call, or from the panel by its id.
+  expect(await c.request({ type: "jira_undo", callId: "j1", chatId })).toMatchObject({ ok: true });
+  expect(jira.requests.at(-1)).toMatchObject({
+    method: "DELETE",
+    path: "/rest/api/3/issue/ABC-1/comment/100",
+  });
+  expect(issue?.comments).toEqual([]);
+  for (const action of read.jiraIssue?.actions.slice(0, 3) ?? [])
+    expect(await c.request({ type: "jira_undo", actionId: action.id })).toMatchObject({ ok: true });
+  expect(issue).toMatchObject({ status: "To Do", assigned: true, priority: "High" });
+  expect(issue?.labels).toEqual(["login"]);
+  expect(await c.request({ type: "jira_undo", callId: "j1", chatId })).toMatchObject({
+    ok: false,
+    error: "This was already taken back.",
+  });
+  // What was taken back leaves the day's list too.
+  expect(activity()).toEqual([]);
+  // Nothing ever deleted or archived an issue: the only DELETE was the comment.
+  const deletes = jira.requests.filter((r) => r.method === "DELETE" || r.path.includes("archive"));
+  expect(deletes.map((r) => r.path)).toEqual(["/rest/api/3/issue/ABC-1/comment/100"]);
+
+  // Asking first: the comment waits and a denied one is not posted.
+  expect(await c.request({ type: "jira_set_ask", ask: true })).toMatchObject({ ok: true });
+  await c.next("state", (s) => s.state.jira.ask);
+  model.script.push(
+    scriptedAnswer(toolCallBlock("jira_comment", { key: "ABC-1", text: "Second" }, { id: "k1" })),
+    scriptedAnswer("Not posted."),
+  );
+  await c.request({ type: "chat_send", chatId, text: "Once more" });
   const approval = await c.next(
     "chat_message",
     (m) => m.chatId === chatId && m.message.event?.kind === "approval",
   );
   expect(approval.message.event).toMatchObject({
-    kind: "approval",
     tool: "jira_comment",
-    summary: `Comment on ABC-1:\n\n${text}`,
+    summary: "Comment on ABC-1:\n\nSecond",
   });
-  expect(comments()).toHaveLength(0);
-  await c.request({ type: "chat_answer", chatId, approvalId: "j1", allow: true });
-  await c.next("chat_message", (m) => m.chatId === chatId && m.message.text === "Posted.");
-  expect(comments()).toHaveLength(1);
-  expect(comments()[0]?.body?.body).toEqual(markdownToAdf(text));
-  expect(activity()).toEqual([expect.objectContaining({ key: "ABC-1", kind: "comment", text, by: "agent" })]);
-
-  await c.request({ type: "chat_send", chatId, text: "Once more" });
-  await c.next("chat_message", (m) => m.chatId === chatId && m.message.event?.kind === "approval");
-  await c.request({ type: "chat_answer", chatId, approvalId: "j2", allow: false });
+  await c.request({ type: "chat_answer", chatId, approvalId: "k1", allow: false });
   await c.next("chat_message", (m) => m.chatId === chatId && m.message.text === "Not posted.");
   expect(comments()).toHaveLength(1);
+  close();
+});
 
-  // An issue outside the synced scope is refused before anyone is asked.
-  await c.request({ type: "chat_send", chatId, text: "Elsewhere" });
+test("an agent writes only to the user's issues", async () => {
+  const { c, close } = await client();
+  await connectJira(c);
+  await synced(c, ["ABC-1"]);
+  model.script.push(
+    scriptedAnswer(toolCallBlock("jira_comment", { key: "NOPE-9", text: "Elsewhere" }, { id: "j3" })),
+    scriptedAnswer("Out of scope."),
+  );
+  const chatId = (await c.request({ type: "chat_create", model: "fake/echo-1", text: "Elsewhere" }))
+    .createdId as string;
   const refused = await c.next(
     "chat_message",
     (m) => m.chatId === chatId && m.message.event?.kind === "tool_result",
@@ -398,13 +470,12 @@ test("the agent's jira_comment waits for approval, shows the exact text, and pos
     ok: false,
     output: "NOPE-9 is not among the Jira issues assigned to the user, so it cannot be used here.",
   });
-  expect(comments()).toHaveLength(1);
-  // Denied and refused comments were never written, so the day does not list them.
-  expect(activity()).toHaveLength(1);
+  expect(jira.requests.filter((r) => r.method !== "GET" && !r.path.endsWith("/search/jql"))).toEqual([]);
+  expect(activity()).toHaveLength(0);
   close();
 });
 
-test("Draft a comment with AI runs Vidar's engine on the task's issue and leaves its column alone", async () => {
+test("Comment with AI runs Vidar's engine on the task's issue and leaves its column alone", async () => {
   const { c, close } = await client();
   // New Jira tasks take the engine and model of the newest local task.
   await c.request({
@@ -433,9 +504,6 @@ test("Draft a comment with AI runs Vidar's engine on the task's issue and leaves
   const read = await c.next("run_event", (m) => m.runId === runId && m.event.kind === "tool_result");
   expect(read.event).toMatchObject({ ok: true });
   expect(read.event.kind === "tool_result" && read.event.output).toContain("ABC-1: Fix the login");
-  const approval = await c.next("run_event", (m) => m.runId === runId && m.event.kind === "approval");
-  expect(approval.event).toMatchObject({ summary: "Comment on ABC-1:\n\nLogin fix started." });
-  await c.request({ type: "run_answer", runId, approvalId: "c1", allow: true });
   await c.next(
     "run_event",
     (m) => m.runId === runId && m.event.kind === "message" && m.event.text === "Drafted.",
@@ -842,7 +910,8 @@ test("an issue handed to a chat or a bot gets its brief, shows its agent and app
   const chatId = (await c.request({ type: "chat_create", model: "fake/echo-1", text: "Hello" }))
     .createdId as string;
   await c.next("chat_message", (m) => m.chatId === chatId && m.message.role === "assistant");
-  // The chat drafts a comment on the issue: it waits for the owner, listed with the card.
+  // With Ask before writing to Jira on, the chat's comment on the issue waits for the owner, listed with the card.
+  expect(await c.request({ type: "jira_set_ask", ask: true })).toMatchObject({ ok: true });
   model.script.push(
     scriptedAnswer(toolCallBlock("jira_comment", { key: "ABC-1", text: "Looking at it." }, { id: "d1" })),
     scriptedAnswer("Drafted."),
@@ -865,7 +934,7 @@ test("an issue handed to a chat or a bot gets its brief, shows its agent and app
       ?.context.messages.map((m) => JSON.stringify(m))
       .join("\n") ?? "";
   expect(sent).toContain("Jira issue ABC-1 is yours to work on: Fix the login");
-  expect(sent).toContain("propose a comment with jira_comment (key ABC-1)");
+  expect(sent).toContain("with jira_comment, jira_transition, jira_assign and jira_edit (key ABC-1)");
   await c.request({ type: "chat_answer", chatId, approvalId: "d1", allow: false });
   await c.next("chat_message", (m) => m.chatId === chatId && m.message.text === "Drafted.");
   expect(jiraWrites()).toHaveLength(0);

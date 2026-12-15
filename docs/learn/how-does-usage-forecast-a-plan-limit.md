@@ -1,10 +1,11 @@
 # How does Usage forecast a plan limit?
 
 A subscription (a Claude or ChatGPT login) has **plan windows**: a 5-hour one and a weekly one, each with
-the share used and when it resets. Vidar only learns them from the headers of an ordinary model call
-(see [where do the account limits come from](where-do-account-limits-come-from.md)). The **Usage** page
+the share used and when it resets. Vidar reads them from the plan's usage endpoint every five minutes and
+from the headers of each model call (see
+[where do the account limits come from](where-do-account-limits-come-from.md)). The **Usage** page, Home
 and the status bar turn the last reading into a forecast: will this window last until its reset? The
-arithmetic lives in `forecastWindow` in `apps/desktop/src/quota.ts`; nothing is asked of the provider.
+arithmetic lives in `forecastWindow` in `apps/desktop/src/quota.ts`.
 
 ## 1. The window's clock
 A window lasts `minutes` and ends at `resetAt`, so it opened `minutes` before the reset. From that:
@@ -27,7 +28,7 @@ Two guards keep it honest:
 - Before 5 % of a window has passed (15 minutes of a 5-hour window, about 8 hours of a week) one reading
   says too little, so only the share used is shown ("too early to tell").
 - A window whose reset passed after the reading **started over**: its new use is unknown, never 0 %. The
-  bar is empty and grey until the next call reports it.
+  bar is empty and grey until the next reading, 30 seconds after the reset.
 
 ## 3. Risk and colour
 Each window gets a risk: **fine** (green) under 80 % at the reset, **tight** (amber) from 80 %, **will run

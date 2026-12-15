@@ -3,7 +3,7 @@ import { weeklyPace } from "@vidar/protocol";
 import { useState } from "react";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
-import { isStale, windowLabel } from "./quota.ts";
+import { isStale, startedOver, windowLabel } from "./quota.ts";
 import { useStore } from "./store.tsx";
 import { useAction, useNow } from "./ui.tsx";
 
@@ -49,22 +49,26 @@ function Quota({ account, now }: { account: AccountView; now: number }) {
         {t("Provider quota · {time}", { time: new Date(snap.observedAt).toLocaleString(locale()) })}
       </summary>
       <ul>
-        {snap.windows.map((w) => (
-          <li key={`${w.minutes}:${w.resetAt ?? "unknown"}`}>
-            {t("{label}: {percent}% used", {
-              label: windowLabel(w.minutes),
-              percent: Number(w.usedPercent.toFixed(2)),
-            })}
-            {isStale(snap, w, now) ? t(" (stale)") : ""} ·{" "}
-            {w.resetAt
-              ? t("resets {time}", { time: new Date(w.resetAt).toLocaleString(locale()) })
-              : t("reset unknown")}
-          </li>
-        ))}
+        {[...snap.windows, ...(snap.modelWindows ?? [])].map((w) => {
+          const label = "model" in w ? `${windowLabel(w.minutes)} · ${w.model}` : windowLabel(w.minutes);
+          return (
+            <li key={`${label}:${w.resetAt ?? "unknown"}`}>
+              {startedOver(w, now)
+                ? t("{label}: started over; the new use shows within minutes", { label })
+                : t("{label}: {percent}% used", { label, percent: Number(w.usedPercent.toFixed(2)) })}
+              {!startedOver(w, now) && isStale(snap, w, now) ? t(" (stale)") : ""} ·{" "}
+              {w.resetAt
+                ? t("resets {time}", { time: new Date(w.resetAt).toLocaleString(locale()) })
+                : t("reset unknown")}
+            </li>
+          );
+        })}
       </ul>
       {!snap.windows.some((w) => w.minutes <= 300) && <small>{t("Short window not reported. ")}</small>}
       {!snap.windows.some((w) => w.minutes === 10080) && <small>{t("Weekly window not reported. ")}</small>}
-      <small>{t("Source: provider response headers; no background model calls.")}</small>
+      <small>
+        {t("Source: the plan's usage endpoint every 5 minutes, and each call's response headers.")}
+      </small>
       <p className="field-hint">
         {"reason" in pace
           ? t("Forecast unavailable: {reason}", { reason: pace.reason })

@@ -572,8 +572,8 @@ export class TodayManager {
         at: a.at,
         kind: "jira",
         action: a.kind,
-        title: a.kind === "move" ? `${a.key} → ${a.text}` : a.key,
-        ...(a.kind === "comment" ? { detail: a.text } : {}),
+        title: a.kind === "move" || a.kind === "assign" ? `${a.key} → ${a.text}` : a.key,
+        ...(a.kind === "comment" || a.kind === "edit" ? { detail: a.text } : {}),
         who: a.by,
       });
 

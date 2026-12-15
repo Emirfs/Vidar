@@ -29,7 +29,7 @@ told the agent to ask when unsure, so in YOLO it kept asking questions with its 
 reaches the prompt (`PromptContext.autonomous`, `autonomyRules` in `packages/harness/src/prompt.ts`): in YOLO
 the agent is told to pick the most reasonable option, say what it chose and go on, and to ask only before
 destroying data the request does not cover or reaching outside the computer. Calls that always ask (sending
-mail, posting a Jira comment) still ask.
+mail, approving a pull request) still ask; Jira writes never do unless "Ask before writing to Jira" is on.
 
 Two paths now carry the mode too. "Send pins" from the preview pane sends the window's approval mode with
 `ui_pin_send`, so the chat's turn is not always-ask. A message typed while the agent works (a steer) with

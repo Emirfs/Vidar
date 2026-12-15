@@ -19,6 +19,7 @@ export const SHORTCUTS = [
   { id: "split-right", title: msg("Split right"), combos: ["mod+d", "mod+\\"] },
   { id: "split-down", title: msg("Split down"), combos: ["mod+shift+d", "mod+shift+\\"] },
   { id: "zoom", title: msg("Zoom or restore pane"), combos: ["mod+shift+enter"] },
+  { id: "back", title: msg("Back to the previous page"), combos: ["mod+["] },
   { id: "focus-left", title: msg("Focus pane left"), combos: ["alt+arrowleft"] },
   { id: "focus-right", title: msg("Focus pane right"), combos: ["alt+arrowright"] },
   { id: "focus-up", title: msg("Focus pane above"), combos: ["alt+arrowup"] },

@@ -160,6 +160,13 @@ export interface Llm {
   /** Sets or clears `provider`'s fallback model; refuses a malformed reference or one of the same provider. */
   setFallbackModel(provider: string, model: string | undefined): void;
   fallbackModel(provider: string): string | undefined;
+  /**
+   * Reads a subscription login's plan windows from its provider's usage endpoint (`usage.ts`) and stores them
+   * as the account's quota. Resolves undefined for an account without one (an API key, a provider without an
+   * endpoint, a login that needs signing in again); rejects when the endpoint or the token refresh fails.
+   * Absent from scripted test models, which have no plans.
+   */
+  refreshQuota?(accountId: string, signal: AbortSignal): Promise<PlanQuota | undefined>;
   call(request: CallRequest): ModelCall;
   /** Catalog price of a call in dollars; undefined when the provider or model is unknown. */
   price(

@@ -91,6 +91,23 @@ const ENGINE_DOCUMENTS: readonly (readonly [table: string, column: string])[] = 
   ["bots", "bot"],
 ];
 
+/**
+ * Schema 60: a run's or chat's cache reads, from the ledger. Before schema 47 neither stored them, so the
+ * token totals of the first days counted every cache read as new input. The ledger's records of a run
+ * (`vidar:<run>:…`, `cockpit:<run>:…` from before the rename) and of a chat (`chat:<chat>:…`) kept them all
+ * along. A total only ever grows to the ledger's sum, and never past the input it is part of.
+ */
+export const CACHE_READ_REPAIR_MIGRATION = (["runs", "chats"] as const)
+  .map(
+    (table) => `UPDATE ${table} SET cache_read_tokens = min(${table}.input_tokens, ledger.cache_read)
+  FROM (SELECT substr(rest, 1, instr(rest, ':') - 1) AS owner_id, sum(cache_read_tokens) AS cache_read
+        FROM (SELECT substr(id, instr(id, ':') + 1) AS rest, cache_read_tokens FROM usage
+              WHERE source = '${table === "runs" ? "vidar" : "chat"}')
+        GROUP BY owner_id) AS ledger
+  WHERE ledger.owner_id = ${table}.id AND ${table}.cache_read_tokens < min(${table}.input_tokens, ledger.cache_read);`,
+  )
+  .join("\n");
+
 /** Schema 45: the engine id and ledger source `cockpit` become `vidar` (ADR 0030). */
 export const LEGACY_ENGINE_MIGRATION = [
   `UPDATE runs SET engine = 'vidar' WHERE engine = 'cockpit';`,
@@ -679,6 +696,20 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
   addColumns("chat_messages", { attachments: "TEXT" }),
   // 58: a chat kept on top of the sidebar's list, under Pinned.
   addColumns("chats", { pinned: "INTEGER NOT NULL DEFAULT 0" }),
+  // 59: each Jira write's conversation and tool call, how to take it back (JSON), and when it was.
+  (db: Database) => {
+    addColumns("jira_activity", {
+      chat_id: "TEXT",
+      run_id: "TEXT",
+      call_id: "TEXT",
+      undo: "TEXT",
+      undone_at: "TEXT",
+    })(db);
+    db.run("CREATE INDEX IF NOT EXISTS jira_activity_by_key ON jira_activity(key)");
+  },
+  // 60: runs and chats from before migration 47 counted their cache reads as new input, so their token totals
+  // were many times too large; the ledger kept each call's cache reads apart all along.
+  CACHE_READ_REPAIR_MIGRATION,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -3042,13 +3073,27 @@ export interface DayAgentMessageRow {
   text: string;
 }
 
-/** comment: a comment posted · move: a transition made; `by` is "you" or the agent's conversation. */
+/**
+ * A write to Jira through Vidar. comment: a comment posted · move: a transition made · assign: the assignee
+ * changed · edit: fields changed. `by` is "you" or "agent"; an agent's names its conversation and call.
+ */
 export interface JiraActivity {
   at: string;
   key: string;
-  kind: "comment" | "move";
+  kind: "comment" | "move" | "assign" | "edit";
   text: string;
-  by: string;
+  by: "you" | "agent";
+  chatId?: string;
+  runId?: string;
+  callId?: string;
+  /** How to take it back, `JiraUndo` in `jira.ts`; absent when Vidar cannot. */
+  undo?: unknown;
+}
+
+/** A stored write with its id and whether it was taken back. */
+export interface JiraActivityRow extends JiraActivity {
+  id: number;
+  undoneAt?: string;
 }
 
 /** What the Today page stores besides summaries: its settings, the last automatic day, the lead's open asks. */
@@ -3076,8 +3121,19 @@ export interface DayStore {
   /** Every box's events but heartbeats and samples, newest `limit`, oldest first. */
   deviceEvents(from: string, to: string, limit: number): DeviceEventRecord[];
   reports(from: string, to: string): Report[];
-  addJiraActivity(entry: JiraActivity): void;
+  /** Stores a write; returns its id. */
+  addJiraActivity(entry: JiraActivity): number;
+  /** The writes of a time range that were not taken back, oldest first. */
   jiraActivity(from: string, to: string): JiraActivity[];
+  /** An issue's writes, newest first. */
+  jiraActions(key: string, limit: number): JiraActivityRow[];
+  jiraAction(id: number): JiraActivityRow | undefined;
+  /** The write an agent's tool call made in a chat or run. */
+  jiraActionOfCall(
+    callId: string,
+    conversation: { chatId: string } | { runId: string },
+  ): JiraActivityRow | undefined;
+  markJiraUndone(id: number, at: string): void;
   summary(day: string): { day: string; text: string; madeAt: string; by: string } | undefined;
   saveSummary(summary: { day: string; text: string; madeAt: string; by: string }): void;
   /** Days with a summary, newest first. */
@@ -3135,12 +3191,53 @@ export function dayStore(db: Database): DayStore {
   const reports = db.query<{ report: string }, [string, string]>(
     "SELECT report FROM reports WHERE created_at >= ? AND created_at < ? ORDER BY created_at",
   );
-  const addJiraActivity = db.query(
-    "INSERT INTO jira_activity (at, key, kind, text, by) VALUES ($at, $key, $kind, $text, $by)",
+  const addJiraActivity = db.query<{ id: number }, Record<string, string | null>>(
+    `INSERT INTO jira_activity (at, key, kind, text, by, chat_id, run_id, call_id, undo)
+     VALUES ($at, $key, $kind, $text, $by, $chatId, $runId, $callId, $undo) RETURNING id`,
   );
   const jiraActivity = db.query<JiraActivity, [string, string]>(
-    "SELECT at, key, kind, text, by FROM jira_activity WHERE at >= ? AND at < ? ORDER BY at, id",
+    "SELECT at, key, kind, text, by FROM jira_activity WHERE at >= ? AND at < ? AND undone_at IS NULL ORDER BY at, id",
   );
+  type ActionRow = {
+    id: number;
+    at: string;
+    key: string;
+    kind: JiraActivity["kind"];
+    text: string;
+    by: JiraActivity["by"];
+    chat_id: string | null;
+    run_id: string | null;
+    call_id: string | null;
+    undo: string | null;
+    undone_at: string | null;
+  };
+  const jiraActions = db.query<ActionRow, [string, number]>(
+    "SELECT * FROM jira_activity WHERE key = ? ORDER BY id DESC LIMIT ?",
+  );
+  const jiraAction = db.query<ActionRow, [number]>("SELECT * FROM jira_activity WHERE id = ?");
+  const jiraActionOfChatCall = db.query<ActionRow, [string, string]>(
+    "SELECT * FROM jira_activity WHERE call_id = ? AND chat_id = ? ORDER BY id DESC LIMIT 1",
+  );
+  const jiraActionOfRunCall = db.query<ActionRow, [string, string]>(
+    "SELECT * FROM jira_activity WHERE call_id = ? AND run_id = ? ORDER BY id DESC LIMIT 1",
+  );
+  const markJiraUndone = db.query("UPDATE jira_activity SET undone_at = ? WHERE id = ?");
+  const action = (row: ActionRow | null): JiraActivityRow | undefined =>
+    row
+      ? {
+          id: row.id,
+          at: row.at,
+          key: row.key,
+          kind: row.kind,
+          text: row.text,
+          by: row.by,
+          ...(row.chat_id === null ? {} : { chatId: row.chat_id }),
+          ...(row.run_id === null ? {} : { runId: row.run_id }),
+          ...(row.call_id === null ? {} : { callId: row.call_id }),
+          ...(row.undo === null ? {} : { undo: JSON.parse(row.undo) as unknown }),
+          ...(row.undone_at === null ? {} : { undoneAt: row.undone_at }),
+        }
+      : undefined;
   const summary = db.query<{ day: string; text: string; made_at: string; by: string }, [string]>(
     "SELECT day, text, made_at, by FROM day_summaries WHERE day = ?",
   );
@@ -3162,8 +3259,33 @@ export function dayStore(db: Database): DayStore {
     deviceEvents: (from, to, limit) =>
       deviceEvents.all({ from, to, limit }).map((row) => DeviceEventRecord.parse(JSON.parse(row.record))),
     reports: (from, to) => reports.all(from, to).map((row) => Report.parse(JSON.parse(row.report))),
-    addJiraActivity: (entry) => addJiraActivity.run({ ...entry }),
+    addJiraActivity: (entry) => {
+      const added = addJiraActivity.get({
+        at: entry.at,
+        key: entry.key,
+        kind: entry.kind,
+        text: entry.text,
+        by: entry.by,
+        chatId: entry.chatId ?? null,
+        runId: entry.runId ?? null,
+        callId: entry.callId ?? null,
+        undo: entry.undo === undefined ? null : JSON.stringify(entry.undo),
+      });
+      if (!added) throw new Error("The Jira write was not stored.");
+      return added.id;
+    },
     jiraActivity: (from, to) => jiraActivity.all(from, to),
+    jiraActions: (key, limit) => jiraActions.all(key, limit).flatMap((row) => action(row) ?? []),
+    jiraAction: (id) => action(jiraAction.get(id)),
+    jiraActionOfCall: (callId, conversation) =>
+      action(
+        "chatId" in conversation
+          ? jiraActionOfChatCall.get(callId, conversation.chatId)
+          : jiraActionOfRunCall.get(callId, conversation.runId),
+      ),
+    markJiraUndone: (id, at) => {
+      markJiraUndone.run(at, id);
+    },
     summary: (day) => {
       const row = summary.get(day);
       return row ? { day: row.day, text: row.text, madeAt: row.made_at, by: row.by } : undefined;

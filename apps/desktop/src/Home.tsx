@@ -1,6 +1,6 @@
 /**
  * Home (ADR 0045): where the app starts, as cards in three lanes (`HomeCards`). Waiting for you: what a
- * conversation's agent asks with its buttons in place (approvals, questions, Jira comment drafts), goals in
+ * conversation's agent asks with its buttons in place (approvals, questions, Jira comments when you asked to approve them), goals in
  * review, held agent conversations, stopped bots, open incidents, box faults, budgets, a downloaded update.
  * Working: each conversation whose agent works now, with its live thinking, its last steps and its plan.
  * Done: those that answered lately. The side panel shows compact cards; the Home page the full board, with
@@ -144,8 +144,8 @@ const JIRA_DRAFT = /^Comment on ([A-Z][A-Z0-9]*-\d+):\s*([\s\S]*)$/;
 
 /** How long a finished conversation stays in the Done lane. */
 const DONE_FOR_MS = 12 * 3_600_000;
-/** How many finished conversations each variant shows, the latest first. */
-const DONE_SHOWN: Record<HomeVariant, number> = { panel: 3, board: 8 };
+/** How many finished conversations each variant shows, the latest first: the board shows every one. */
+const DONE_SHOWN: Record<HomeVariant, number> = { panel: 3, board: Number.POSITIVE_INFINITY };
 
 /** The side panel's compact cards, or the full board on the Home page. */
 export type HomeVariant = "panel" | "board";
@@ -828,18 +828,9 @@ function LaneHead({ lane, count }: { lane: Lane; count: number }) {
 /**
  * Home's cards in three lanes, Waiting for you, Working and Done: `panel` stacks compact cards with the
  * usage bars at the foot (the side panel); `board` lays out the lanes as columns of full cards, with the
- * last steps, the live thinking and a line to each agent (the Home page, and Home widened over the panes,
- * whose way back is the board head's `action`).
+ * last steps, the live thinking and a line to each agent (the Home page).
  */
-export function HomeCards({
-  variant,
-  action,
-  children,
-}: {
-  variant: HomeVariant;
-  action?: ReactNode;
-  children?: ReactNode;
-}) {
+export function HomeCards({ variant, children }: { variant: HomeVariant; children?: ReactNode }) {
   const { workspace } = useStore();
   const update = useUpdate();
   const now = useNow(1000);
@@ -915,8 +906,6 @@ export function HomeCards({
             working: cards.work.length,
           })}
         </span>
-        <UsageBars variant="board" />
-        {action}
       </header>
       {children}
       <div className="hc-lanes">
@@ -930,6 +919,7 @@ export function HomeCards({
           </section>
         ))}
       </div>
+      <UsageBars variant="board" />
     </div>
   );
 }

@@ -4878,10 +4878,6 @@ h1 {
   min-width: 0;
 }
 
-.jira-drawer-close {
-  margin-left: auto;
-}
-
 .jira-drawer-title {
   margin: 0;
   font-size: var(--fs-section);

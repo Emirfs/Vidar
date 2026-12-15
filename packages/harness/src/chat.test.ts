@@ -608,19 +608,40 @@ test("prewalk hands the turn to the cheaper model at the first file change, and 
   expect(models[1]?.kind === "model" ? models[1].reason : "").toContain("first file change");
 });
 
-test("yolo still asks before a Jira comment, and lets the agent update a board's firmware by itself", async () => {
+test("a Jira comment goes through unasked unless the user asks before Jira writes, and a board's firmware updates in yolo", async () => {
   const posted: string[] = [];
+  let ask = false;
   const jira: JiraAccess = {
     linkedKey: () => "ABC-1",
     inScope: () => true,
+    ask: () => ask,
     issue: async () => {
       throw new Error("not used");
     },
-    comment: async (key, text) => {
-      posted.push(`${key}: ${text}`);
-      return "https://jira.example/comment/1";
+    transitions: async () => [],
+    comment: async (key, text, callId) => {
+      posted.push(`${key}: ${text} (${callId})`);
+      return "Posted.";
     },
+    transition: async () => "",
+    assign: async () => "",
+    edit: async () => "",
   };
+  // Straight through even where every other change asks; the call's id goes with it for the undo.
+  const unasked = openChat(
+    [
+      scriptedAnswer(toolCallBlock("jira_comment", { text: "Fixed in main." }, { id: "j0" })),
+      scriptedAnswer("Posted."),
+    ],
+    [],
+    { jira },
+  );
+  unasked.handle.send("Comment on it", { approvals: "always-ask" });
+  await unasked.store.idle(2);
+  expect(unasked.store.events.some((event) => event.kind === "approval")).toBe(false);
+  expect(posted).toEqual(["ABC-1: Fixed in main. (j0)"]);
+
+  ask = true;
   const commented = openChat(
     [
       scriptedAnswer(toolCallBlock("jira_comment", { text: "Fixed in main." }, { id: "j1" })),
@@ -633,10 +654,10 @@ test("yolo still asks before a Jira comment, and lets the agent update a board's
   const approval = await commented.store.next("approval");
   expect(approval).toMatchObject({ approvalId: "j1", tool: "jira_comment" });
   expect(approval.kind === "approval" ? approval.summary : "").toBe("Comment on ABC-1:\n\nFixed in main.");
-  expect(posted).toEqual([]);
+  expect(posted).toHaveLength(1);
   commented.handle.answer("j1", { allow: true });
   await commented.store.idle(2);
-  expect(posted).toEqual(["ABC-1: Fixed in main."]);
+  expect(posted).toEqual(["ABC-1: Fixed in main. (j0)", "ABC-1: Fixed in main. (j1)"]);
 
   // A board is the agent's to work on in yolo: it updates the firmware on its own initiative.
   const started: unknown[] = [];
@@ -759,10 +780,15 @@ test("mounted tool groups run through call_tool while the tool list and system p
   const jira: JiraAccess = {
     linkedKey: () => undefined,
     inScope: () => true,
+    ask: () => false,
     issue: async () => {
       throw new Error("Jira is offline.");
     },
+    transitions: async () => [],
     comment: async () => "",
+    transition: async () => "",
+    assign: async () => "",
+    edit: async () => "",
   };
   const first = openChat(
     [
@@ -790,7 +816,7 @@ test("mounted tool groups run through call_tool while the tool list and system p
     const block = results[index]?.content[0];
     return block?.type === "text" ? block.text : "";
   };
-  expect(text(0)).toContain("jira_comment posts a comment");
+  expect(text(0)).toContain("jira_comment, jira_transition, jira_assign and jira_edit write");
   expect(text(0)).toContain('"key"');
   expect(results[1]?.toolName).toBe("jira_issue");
   expect(text(1)).toContain("Jira is offline.");

@@ -102,6 +102,7 @@ import { recallMessage } from "./memory-recall.ts";
 import { MemorySelector } from "./memory-selector.ts";
 import { Parts } from "./parts.ts";
 import { PlanReminders } from "./plan-reminders.ts";
+import { PlanUsagePoller } from "./plan-usage.ts";
 import { PrTimeline } from "./pr-timeline.ts";
 import { deleteProfile, listProfiles, RunControls, saveProfile } from "./profiles.ts";
 import { newProject, pathKey, projectFor, resolveFile, resolveFolder } from "./projects.ts";
@@ -492,6 +493,7 @@ export function startService({
             projectFolders: {},
             projects: [],
             statuses: {},
+            ask: false,
           },
       mail: owner ? mail.view() : { accounts: [], google: {} },
       github: owner ? github.view() : { installations: [], settings: github.settings() },
@@ -1387,7 +1389,7 @@ export function startService({
             ...(bot.github && github.connected ? ["github" as const] : []),
           ],
           noHandover: true,
-          ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
+          ...(jira.connected ? { jira: jira.access(() => undefined, { chatId: row.id }) } : {}),
           ...(bot.mailAccounts?.length
             ? { mail: mail.access(() => bots.botOfChat(row.id)?.mailAccounts ?? []) }
             : {}),
@@ -1415,7 +1417,7 @@ export function startService({
         ...(device
           ? { context: [espDevices.chatContext(device.id), deviceAgents.context(device.id)].join("\n") }
           : {}),
-        ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
+        ...(jira.connected ? { jira: jira.access(() => undefined, { chatId: row.id }) } : {}),
         ...(mail.any("all") ? { mail: mail.access(() => "all") } : {}),
         ...(github.connected
           ? {
@@ -2061,6 +2063,8 @@ export function startService({
     inbox.budgetsChanged(ledger.budgets());
   };
   ledger.start();
+  const planUsage = new PlanUsagePoller(llm, publishState);
+  planUsage.start();
 
   const interrupted = db.interruptLiveRuns(startedAt.toISOString());
   if (interrupted.length > 0)
@@ -2716,6 +2720,17 @@ export function startService({
         }
         publishState();
         return undefined;
+      case "quota_refresh": {
+        // Members see, and so refresh, only the accounts the owner shares.
+        const visible = actor.role === "owner" ? undefined : db.sharedAccounts();
+        if (request.accountId !== undefined) {
+          if (visible && !visible.has(request.accountId))
+            throw new RequestError("This account no longer exists.");
+          await planUsage.refresh(request.accountId);
+        } else if (visible) await Promise.all([...visible].map((id) => planUsage.refresh(id)));
+        else await planUsage.refresh();
+        return undefined;
+      }
       case "account_share":
         if (!llm.accounts().some((a) => a.id === request.accountId))
           throw new RequestError("This account no longer exists.");
@@ -3442,6 +3457,12 @@ export function startService({
       case "jira_set_interval":
         jira.setInterval(request.intervalMinutes);
         return undefined;
+      case "jira_set_ask":
+        jira.setAsk(request.ask);
+        return undefined;
+      case "jira_undo":
+        await jira.undo(request);
+        return undefined;
       case "jira_project_folder":
         jira.setProjectFolder(request.project, request.folder);
         return undefined;
@@ -3790,7 +3811,7 @@ export function startService({
               cad: cadAccessFor(() => runs.ownerOf(run.runId), { kind: "run", id: run.runId }),
             }),
         ...(jira.connected && owner === OWNER_USER_ID
-          ? { jira: jira.access(() => jira.keyOfRun(run.runId)) }
+          ? { jira: jira.access(() => jira.keyOfRun(run.runId), { runId: run.runId }) }
           : {}),
         ...(owner === OWNER_USER_ID && mail.any("all") ? { mail: mail.access(() => "all") } : {}),
         ...(owner === OWNER_USER_ID && github.connected
@@ -3838,6 +3859,7 @@ export function startService({
       gitOperations.cancelAll();
       calls.stopAll();
       claudeCodeSync.stop();
+      planUsage.stop();
       scheduler.stop();
       voice.stop();
       machines.stop();

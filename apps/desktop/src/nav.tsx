@@ -1,5 +1,5 @@
 import type { AccountView, PaneView, Schedule, Task } from "@vidar/protocol";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect } from "react";
 
 /** Modifier keys of the click that opened something: Ctrl/⌘ opens a new tab, Shift splits to the right. */
 export interface OpenModifiers {
@@ -45,6 +45,18 @@ export const NavContext = createContext<Nav | undefined>(undefined);
 
 /** Whether the pane around a view is the focused one: its conversation feeds the right panel's tabs. */
 export const PaneFocusContext = createContext(false);
+
+/** Registers a page's own step back with its pane; the returned function takes it away again. */
+export const PaneBackContext = createContext<((back: () => void) => () => void) | undefined>(undefined);
+
+/**
+ * A step inside the page that the pane's Back (its ← button, Ctrl+[, the mouse's back button) undoes before
+ * it leaves the page: an open Jira issue closes back to the board. `undefined` while there is none.
+ */
+export function usePaneBack(back: (() => void) | undefined): void {
+  const register = useContext(PaneBackContext);
+  useEffect(() => (back && register ? register(back) : undefined), [back, register]);
+}
 
 export function useNav(): Nav {
   const nav = useContext(NavContext);

@@ -1,8 +1,10 @@
 /**
  * The right panel (ADR 0045, amended 2026-12-15): beside the panes, one per window. Its first tab, Home, is
- * always there: Home's compact cards with the usage bars at their foot. ⤢ widens Home into the board over
- * the panes, ✕ (or Ctrl+.) closes the panel. Whether it is open and which tab it shows are kept per window
- * in localStorage. On a phone it is a sheet over the chat, closed until asked for.
+ * there unless the Home board is on screen: Home's compact cards with the usage bars at their foot. ⤢ opens
+ * the Home board (the `home` page) like the rail's Home, ✕ (or Ctrl+.) closes the panel. While the board
+ * shows, the panel leaves its Home tab out, and with no other tab it stays away until the board goes (its
+ * open flag is kept). Whether it is open and which tab it shows are kept per window in localStorage. On a
+ * phone it is a sheet over the chat, closed until asked for.
  *
  * Other tabs (the focused conversation's changes, document and plan, `ConversationPanel.tsx`) come from
  * whoever owns them: `publishPanelTabs` adds them while their owner is on screen, and `showPanelTab` opens
@@ -14,6 +16,7 @@ import { HomeCards } from "./Home.tsx";
 import { t } from "./i18n.tsx";
 import { CloseIcon, HomeIcon, ZoomIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
+import { useNav } from "./nav.tsx";
 import { useShortcut } from "./shortcuts.ts";
 
 /** A tab of the panel besides Home: its name, its body and, when it may be closed, what closing does. */
@@ -59,17 +62,18 @@ export function publishPanelTabs(owner: string, tabs: readonly PanelTab[]): () =
   };
 }
 
+/** The tabs published besides Home, as they are now. */
+export function usePanelTabs(): readonly PanelTab[] {
+  return useSyncExternalStore(subscribe, () => tabsNow);
+}
+
 export interface RightPanelState {
   open: boolean;
   /** The tab shown: `home` or a published tab's id. */
   tab: string;
-  /** Home widened into the board over the panes. */
-  board: boolean;
-  toggle: () => void;
   close: () => void;
   /** Opens the panel on a tab. */
   show: (tab: string) => void;
-  setBoard: (board: boolean) => void;
 }
 
 /**
@@ -80,7 +84,6 @@ export function useRightPanel(narrow: boolean): RightPanelState {
   const [wideOpen, setWideOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== "closed");
   const [sheetOpen, setSheetOpen] = useState(false);
   const [tab, setTab] = useState(() => localStorage.getItem(TAB_KEY) ?? HOME);
-  const [board, setBoard] = useState(false);
   const open = narrow ? sheetOpen : wideOpen;
   const setOpen = useCallback(
     (next: boolean) => {
@@ -107,31 +110,37 @@ export function useRightPanel(narrow: boolean): RightPanelState {
       showers.delete(show);
     };
   }, [show]);
-  const toggle = useCallback(() => setOpen(!open), [setOpen, open]);
   const close = useCallback(() => setOpen(false), [setOpen]);
-  return { open, tab, board, toggle, close, show, setBoard };
+  return { open, tab, close, show };
 }
 
-export function RightPanel({ state }: { state: RightPanelState }) {
-  const tabs = useSyncExternalStore(subscribe, () => tabsNow);
+/**
+ * The panel itself. `homeShown`: the Home board is on screen, so the Home tab is left out (and with no
+ * other tab, the panel with it).
+ */
+export function RightPanel({ state, homeShown }: { state: RightPanelState; homeShown: boolean }) {
+  const tabs = usePanelTabs();
   const toggleKeys = useShortcut("right-panel");
-  const current = tabs.find((tab) => tab.id === state.tab);
+  const { open } = useNav();
+  const current = tabs.find((tab) => tab.id === state.tab) ?? (homeShown ? tabs[0] : undefined);
   const shown = current?.id ?? HOME;
-  if (!state.open) return null;
+  if (!state.open || (homeShown && !current)) return null;
   return (
     <aside className="pane right-panel" data-tab={shown} aria-label={t("Right panel")}>
       <header className="right-panel-head">
         <div className="right-panel-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            className="right-panel-tab"
-            aria-selected={shown === HOME}
-            onClick={() => state.show(HOME)}
-          >
-            <HomeIcon />
-            {t("Home")}
-          </button>
+          {!homeShown && (
+            <button
+              type="button"
+              role="tab"
+              className="right-panel-tab"
+              aria-selected={shown === HOME}
+              onClick={() => state.show(HOME)}
+            >
+              <HomeIcon />
+              {t("Home")}
+            </button>
+          )}
           {tabs.map((tab) => (
             <span key={tab.id} className="right-panel-tab-group">
               <button
@@ -159,9 +168,9 @@ export function RightPanel({ state }: { state: RightPanelState }) {
         </div>
         {shown === HOME && (
           <IconButton
-            label={t("Widen into the board")}
+            label={t("Open the Home board")}
             className="right-panel-wide"
-            onClick={() => state.setBoard(true)}
+            onClick={(event) => open({ page: "home" }, event)}
           >
             <ZoomIcon />
           </IconButton>
@@ -172,30 +181,5 @@ export function RightPanel({ state }: { state: RightPanelState }) {
       </header>
       <div className="right-panel-body">{current ? current.body : <HomeCards variant="panel" />}</div>
     </aside>
-  );
-}
-
-/** Home widened over the panes, the board with its three lanes; Esc or "Back to the chat" narrows it again. */
-export function HomeBoard({ onBack }: { onBack: () => void }) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) onBack();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onBack]);
-  return (
-    <div className="home-board">
-      <HomeCards
-        variant="board"
-        action={
-          <button type="button" className="button home-board-back" onClick={onBack}>
-            <ZoomIcon />
-            {t("Back to the chat")}
-            <span className="home-board-key">Esc</span>
-          </button>
-        }
-      />
-    </div>
   );
 }
