@@ -15,9 +15,20 @@ it started from; when another window saved the note first, the service refuses t
 newer note back instead of writing over it. The page then shows both choices: keep yours (saved on top of
 the newer one) or use the saved one.
 
-Until a save succeeds, the text also sits in this tab's session storage, so a reload brings it back with a
-note saying so. Closing the tab can lose text that never saved. **Export** downloads the open note as a
-Markdown file. A viewer can read notes but not write them.
+Until a save succeeds, the text also sits as a draft in the browser's local storage, keyed by the service,
+your user and the note (`apps/desktop/src/noteDrafts.ts`), so a reload, a closed window or a restarted app
+brings it back with a note saying so. A successful save, "Use the saved one" or deleting the note drops
+the draft. If the note was saved elsewhere while the draft waited, the page offers both choices as above.
+**Export** downloads the open note as a Markdown file. A viewer can read notes but not write them.
+
+The search asks the service (`note_search`), because the list only carries the first 160 characters of
+each note. The service keeps a full-text index, the FTS5 table `note_search` (migration 56,
+`apps/service/src/note-search.ts`), holding each note's title and whole text folded the way memory folds
+words: lowercase, accents dropped, Turkish "ı" and "i" the same, so "isik" finds "IŞIK" and "kusada" finds
+"Kuşadası". SQLite's own tokenizer leaves "ı" apart from "i", so the service writes the folded copy itself
+on every save; a trigger removes it when the note goes. Every word of the search must start a word in the
+title or text. Each match comes back with the words around its first place in the text, and the list shows
+them under the note's title with the matching word marked.
 
 The notebook used to be one text per user. When the service updated its database (migration 24), each
 non-empty old notebook became that user's first note, titled "Notebook".

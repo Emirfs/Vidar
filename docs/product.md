@@ -35,7 +35,7 @@ come later.
 | Work     | Runs grouped by project, inbox                                                   | Tasks, board, autopilots (F5)                                      |
 | Spend    | Ledger, daily dashboard, alerts                                                  | Wait and fall back inside the own harness (F4)                     |
 | Channels | Telegram: notifications and commands; scheduled jobs                             | WhatsApp, both adapters (F6); realtime voice and phone calls (F7+) |
-| Memory   | The author's existing Markdown memory vault, through its tools                   | A better store if one appears                                      |
+| Memory   | Vidar's memory cards (ADR 0028)                                                  | The same cards for every engine and for agents outside Vidar, through a memory MCP server |
 | Reach    | Desktop app                                                                      | Phone PWA, second PC, team mode                                    |
 
 **MVP exit:** the author spends one full working day without opening the old terminal app.
@@ -77,5 +77,5 @@ palette stays. The Git client follows Fork's layout; the notebook reads like a n
 | Baileys                     | MIT                              | WhatsApp Web adapter                                                         |
 | Multica                     | Apache-2.0 with extra conditions | **Ideas only** (task → run → engine, autopilot, inbox); see ADR 0004         |
 | opencode (anomalyco/opencode) | MIT                            | Ideas for F11: ACP engine, MCP client, agent profiles, rule-based permissions |
-| Tern (Stencil; stencil.so/tern) | Not verified (closed beta)       | **Ideas only**: notifications, Mermaid, browser pane, live blocks, git panel  |
+| Tern (Stencil; stencil.so/tern) | Binary under MIT; no source published | **Ideas only**: notifications, Mermaid, browser pane, live blocks, git panel, review comments, command lenses |
 | SolidCraft (tangency-labs/solidcraft) | MIT or Apache-2.0; name, logo and icons under its brand licence | The CAD pane: its web editor and command-line program, downloaded from its releases and checked, never vendored; its modeling guides (ADR 0023) |

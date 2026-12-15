@@ -174,6 +174,7 @@ const READS: ReadonlySet<string> = new Set([
   "memory_list",
   "note_list",
   "note_read",
+  "note_search",
   "part_list",
   "part_search",
   "part_sources",

@@ -7,12 +7,16 @@ import { DEFAULT_SERVICE_PORT } from "@vidar/protocol";
 import packageJson from "../package.json" with { type: "json" };
 import { openDatabase } from "./db.ts";
 import { defaultLogRoots, Ledger } from "./ledger.ts";
+import { installTimestamps } from "./log.ts";
 import { cacheDir, prepareDataDir, setting } from "./paths.ts";
 import { configuredProjectRoots } from "./projects.ts";
 import { seedIfEmpty } from "./seed.ts";
 import { spawnSuccessor, updateCheckout, waitForPredecessor } from "./self-update.ts";
 import { type RunningService, startService } from "./server.ts";
 import { fakeLlm, loadFakeScript } from "./testing.ts";
+
+// Every line in `service.log` starts with its local time.
+installTimestamps();
 
 // A service restarted after an update (ADR 0044) waits for the one it replaces to let go of the port.
 await waitForPredecessor(Number(setting("RESTART_AFTER")) || undefined);

@@ -164,7 +164,7 @@ import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { MachinesView, WorkerLinkView } from "./machines.ts";
 import { MAIL_REQUESTS, MailView } from "./mail.ts";
 import { MemoryDraft, MemoryEntry, MemoryExcerpt, MemoryRoute } from "./memory.ts";
-import { Note, NoteSave, NoteSummary } from "./notes.ts";
+import { Note, NoteHit, NoteSave, NoteSummary } from "./notes.ts";
 import { PoolPage } from "./pool.ts";
 import { Preferences } from "./preferences.ts";
 import {
@@ -259,7 +259,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 94;
+export const PROTOCOL_VERSION = 95;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1010,6 +1010,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("note_save", NoteSave.shape),
   request("note_delete", { noteId: z.string().min(1) }),
   request("note_pin", { noteId: z.string().min(1), pinned: z.boolean() }),
+  /** The caller's notes whose title or whole text has every word of `query` (case, accents and ı/i folded). */
+  request("note_search", { query: z.string().trim().min(1).max(200) }),
   /** Hosts a page (or an image wrapped in one) for an artifact preview; `createdId` is its address token. */
   request("artifact_preview", {
     html: z
@@ -1336,6 +1338,8 @@ export const AckMessage = z.object({
   /** Set by `note_read` and `note_save` (the saved note, or with `noteConflict` the newer one). */
   note: Note.optional(),
   noteConflict: z.literal(true).optional(),
+  /** Set by `note_search`: the matching notes, pinned first, then the most recent. */
+  noteHits: z.array(NoteHit).optional(),
   /** Set by `design_read`, `design_save` and `design_restore` (with `designConflict`, the newer design). */
   design: DesignDetail.optional(),
   designConflict: z.literal(true).optional(),

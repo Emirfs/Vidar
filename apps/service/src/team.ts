@@ -77,6 +77,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   // Notes are the caller's own: the service keys every one of these by the caller.
   note_list: "read",
   note_read: "read",
+  note_search: "read",
   note_save: "member",
   note_delete: "member",
   note_pin: "member",

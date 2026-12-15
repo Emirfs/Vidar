@@ -31,6 +31,7 @@ import {
   MemoryEntry,
   MemoryRoute,
   type Note,
+  type NoteHit,
   type NoteSummary,
   OWNER_USER_ID,
   PlanQuota,
@@ -70,6 +71,7 @@ import {
   designStore,
 } from "./designs.ts";
 import { FINDINGS_MIGRATION, type FindingStore, findingStore } from "./findings.ts";
+import { excerptOf, NOTE_SEARCH_MIGRATION, noteSearch } from "./note-search.ts";
 import { PARTS_MIGRATION, type PartStore, partStore } from "./parts.ts";
 import { type MemoryPool, memoryPool, POOL_MIGRATION } from "./pool.ts";
 import { PUSH_MIGRATION, type PushStore, pushStore } from "./push.ts";
@@ -670,6 +672,8 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
   TODAY_MIGRATION,
   // 55: Jira comments posted and transitions made through Vidar, for the Today page.
   JIRA_ACTIVITY_MIGRATION,
+  // 56: search over each note's title and whole text, folded like memory's words (`note-search.ts`).
+  NOTE_SEARCH_MIGRATION,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -952,6 +956,8 @@ export interface ServiceDatabase {
   /** The user's notes, pinned first, then the most recently changed. */
   listNotes(userId: string): NoteSummary[];
   getNote(userId: string, noteId: string): Note | undefined;
+  /** The user's notes with every word of `query` in their title or text, each with a snippet around the match. */
+  searchNotes(userId: string, query: string): NoteHit[];
   /** A new note at revision 1. */
   createNote(userId: string, title: string, text: string): Note;
   /** False when the note is gone or another save moved it past `revision`. */
@@ -1315,6 +1321,7 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const deleteNote = db.query("DELETE FROM notes WHERE user_id = ? AND id = ?");
   const pinNote = db.query("UPDATE notes SET pinned = ? WHERE user_id = ? AND id = ?");
+  const notesIndex = noteSearch(db);
   const listArtifactEvents = db.query<
     { source: "chat" | "run"; id: string; title: string; owner: string; at: string; event: string },
     []
@@ -2292,27 +2299,27 @@ export function openDatabase(path: string): ServiceDatabase {
     listNotes: (userId) =>
       listNotes.all(userId).map((row) => {
         const { text, ...note } = noteOf(row);
-        // The start of the text without Markdown's marks, for the list.
-        const excerpt = text
-          .replace(/^\s*(?:#{1,6}|[-*+>]|\d+\.)\s+/gm, "")
-          .replace(/[*_`~]/g, "")
-          .replace(/\s+/g, " ")
-          .trim()
-          .slice(0, 160);
-        return { ...note, excerpt };
+        return { ...note, excerpt: excerptOf(text) };
       }),
+    searchNotes: (userId, query) => notesIndex.search(userId, query),
     getNote: (userId, noteId) => {
       const row = getNote.get(userId, noteId);
       return row === null ? undefined : noteOf(row);
     },
-    createNote: (userId, title, text) => {
-      const id = crypto.randomUUID();
-      insertNote.run({ id, userId, title, text, at: new Date().toISOString() });
-      return noteOf(getNote.get(userId, id) as NoteRecord);
-    },
+    createNote: (userId, title, text) =>
+      db.transaction(() => {
+        const id = crypto.randomUUID();
+        insertNote.run({ id, userId, title, text, at: new Date().toISOString() });
+        notesIndex.index(id);
+        return noteOf(getNote.get(userId, id) as NoteRecord);
+      })(),
     updateNote: (userId, noteId, revision, title, text) =>
-      updateNote.run({ id: noteId, userId, revision, title, text, at: new Date().toISOString() }).changes ===
-      1,
+      db.transaction(() => {
+        const at = new Date().toISOString();
+        if (updateNote.run({ id: noteId, userId, revision, title, text, at }).changes !== 1) return false;
+        notesIndex.index(noteId);
+        return true;
+      })(),
     deleteNote: (userId, noteId) => deleteNote.run(userId, noteId).changes === 1,
     pinNote: (userId, noteId, pinned) => pinNote.run(pinned ? 1 : 0, userId, noteId).changes === 1,
     listArtifactEvents: () =>

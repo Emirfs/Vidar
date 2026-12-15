@@ -9,12 +9,14 @@ import { type CallRequest, type Llm, type ModelCall, refusedCall } from "@vidar/
 import {
   type Budget,
   type BudgetView,
+  classifyFailure,
   type LedgerDay,
   type LedgerReport,
   OWNER_USER_ID,
   type WorkspaceState,
 } from "@vidar/protocol";
 import type { ServiceDatabase, UserUsageRecord } from "./db.ts";
+import { logFailure } from "./log.ts";
 
 export interface LogRoot {
   kind: LogKind;
@@ -127,12 +129,15 @@ export class Ledger {
    * budgets before it starts. Engines and chats get this one, never the bare `Llm`.
    */
   meter(llm: Llm): Llm {
-    return { ...llm, call: (request) => this.call(llm, request) };
+    return { ...llm, call: (request) => logFailedCall(this.call(llm, request), request.sessionId) };
   }
 
   /** No model/account fallback for private references. Identity is supplied by the authenticated service handler. */
   memoryCall(userId: string, request: CallRequest & { accountId: string }): ModelCall {
-    return this.call(this.llm, { ...request, onlyAccount: true }, undefined, userId);
+    return logFailedCall(
+      this.call(this.llm, { ...request, onlyAccount: true }, undefined, userId),
+      request.sessionId,
+    );
   }
 
   /**
@@ -263,4 +268,27 @@ export class Ledger {
     this.timer = undefined;
     await this.importing;
   }
+}
+
+/**
+ * Writes the call's `failure` line to the service log when it ends with an error: a refused call (a used-up
+ * budget, an unshared account) or one every account failed. Aborted calls are the user's stop, not a failure.
+ */
+function logFailedCall(call: ModelCall, sessionId: string): ModelCall {
+  void call.result().then(
+    (message) => {
+      if (message.stopReason !== "error") return;
+      const text = message.errorMessage ?? "The model call failed.";
+      logFailure({
+        kind: "model",
+        id: sessionId,
+        provider: message.provider,
+        model: message.model,
+        class: classifyFailure(text),
+        message: text,
+      });
+    },
+    () => {},
+  );
+  return call;
 }

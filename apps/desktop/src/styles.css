@@ -8666,6 +8666,23 @@ h1 {
   white-space: nowrap;
 }
 
+/* Where a search matched: the words around it, up to two lines, the matching word marked. */
+.note-item-snippet {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.note-item-snippet mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--clay) 28%, transparent);
+  color: var(--text);
+}
+
 .notes-empty {
   margin: 8px 16px;
   font-size: var(--fs-small);

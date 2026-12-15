@@ -2232,6 +2232,8 @@ export function startService({
         if (!saved) throw new RequestError("This note was deleted elsewhere. Copy your text before leaving.");
         return { note: saved, noteConflict: true };
       }
+      case "note_search":
+        return { noteHits: db.searchNotes(actor.userId, request.query) };
       case "note_delete":
         db.deleteNote(actor.userId, request.noteId);
         return undefined;

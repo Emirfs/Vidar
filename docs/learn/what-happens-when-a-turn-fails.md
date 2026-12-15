@@ -65,6 +65,9 @@ note it receives.
 - **Chats** have no failed status of their own (the chat simply takes the next message), so the app
   classifies each error row itself with the same `classifyFailure` and prints the class and fix under it.
   When an `agent` error is the chat's last word, a Continue button next to the fix lets the agent go on.
+- **The service log:** every failure also writes one `failure` line with its time, id, engine, model and
+  class to `service.log`, so a turn that failed overnight can be found afterwards (*How do I read the
+  service log?*).
 
 The tests in `apps/service/src/runs.test.ts` show both paths: a `503` is retried once and the following
 timeout is not, and a `401` is never retried.

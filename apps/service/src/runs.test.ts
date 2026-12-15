@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -142,6 +142,26 @@ test("an auth failure is never retried", async () => {
   expect(starts).toHaveLength(1);
   expect(run.status).toBe("failed");
   expect(run.failure).toEqual({ class: "auth", message: "401 Unauthorized: invalid x-api-key", retries: 0 });
+});
+
+test("a failed turn writes one log line with its run, engine and class, without the prompt or the key", async () => {
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    turns = [failing("401 Unauthorized: invalid x-api-key: sk-ant-api03-abcdefghijklmnop", "failed")];
+    const run = await restingAfter(() => runs.start({ engine: "vidar", prompt: "Build the secret plan" }));
+
+    const lines = logged.mock.calls
+      .map((call) => String(call[0]))
+      .filter((line) => line.startsWith("failure "));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toStartWith(`failure kind=run id=${run.id} engine=vidar`);
+    expect(lines[0]).toContain("class=auth");
+    expect(lines[0]).toContain("401 Unauthorized");
+    expect(lines[0]).not.toContain("sk-ant");
+    expect(lines[0]).not.toContain("secret plan");
+  } finally {
+    logged.mockRestore();
+  }
 });
 
 test("helpers appear on a task call and end on its result", async () => {
