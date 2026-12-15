@@ -539,7 +539,7 @@ function Files({ device }: { device: DeviceSummary }) {
     <div className="dp-files">
       <div className="dp-crumbs">
         <button type="button" className="link-button" onClick={() => (setFolder(""), setOpen(undefined))}>
-          {t("Home")}
+          {t("Home folder")}
         </button>
         {parts.map((part, i) => (
           <span key={part}>

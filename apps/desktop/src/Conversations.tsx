@@ -74,9 +74,9 @@ import {
 import { type Speaker, useSpeaker } from "./voice.ts";
 import { type FlowEntry, FlowLayout, useFlowOpen, WorkflowPanel } from "./WorkflowPanel.tsx";
 
-/** A group's name in the list: the folder the conversations work in, the home folder as "Home". */
+/** A group's name in the list: the folder the conversations work in, the home folder as "Home folder". */
 function folderGroup(place: string): string {
-  return place === "~" ? t("Home") : place;
+  return place === "~" ? t("Home folder") : place;
 }
 
 /** The ways to open a conversation, for its menu: each matches a click modifier or a drop zone. */

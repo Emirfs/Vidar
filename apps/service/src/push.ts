@@ -415,7 +415,7 @@ export class WebPush {
       title: "Vidar",
       body: "Notifications reach this phone.",
       tag: "test",
-      view: { page: "inbox" },
+      view: { page: "home" },
     });
     if (error) throw new RequestError(error);
   }
@@ -494,9 +494,7 @@ export function pushMessageOfItem(item: InboxItem): PushMessage {
         ? { page: "task", taskId: item.taskId }
         : item.thread
           ? { page: "talk", thread: item.thread }
-          : item.kind === "day" && item.day
-            ? { page: "today", day: item.day }
-            : { page: "inbox" };
+          : { page: "home" };
   return {
     topic,
     title: item.title,

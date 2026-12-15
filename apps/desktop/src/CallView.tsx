@@ -5,10 +5,10 @@
  */
 import type { ChatSummary } from "@vidar/protocol";
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
+import { ApprovalButtons } from "./ApprovalButtons.tsx";
 import type { CallClient, CallSnapshot } from "./call.ts";
 import { msg, t } from "./i18n.tsx";
 import { PhoneIcon } from "./icons.tsx";
-import { ApprovalButtons } from "./RunsPage.tsx";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 

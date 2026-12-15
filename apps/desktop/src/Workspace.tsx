@@ -22,10 +22,11 @@ import { DevicesPage } from "./DevicesPage.tsx";
 import { DocPane } from "./DocView.tsx";
 import { docFolder, docName } from "./docPath.ts";
 import { FieldPage } from "./FieldPage.tsx";
+import { formatClock } from "./format.ts";
 import { GatewaysPage } from "./GatewaysPage.tsx";
 import { GitClient } from "./GitClient.tsx";
 import { GithubPage } from "./GithubPage.tsx";
-import { InboxPage } from "./InboxPage.tsx";
+import { HomePage, useWaitingCount } from "./Home.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import {
   AgentIcon,
@@ -45,15 +46,13 @@ import {
   FieldIcon,
   FolderIcon,
   GatewayIcon,
-  InboxIcon,
+  HomeIcon,
   JiraIcon,
   KeyIcon,
   MailIcon,
   NewTabIcon,
   NewWindowIcon,
   NotebookIcon,
-  OperationsIcon,
-  OverviewIcon,
   PinIcon,
   PlusIcon,
   PullIcon,
@@ -66,7 +65,6 @@ import {
   TalkIcon,
   TeamIcon,
   TerminalIcon,
-  TodayIcon,
   ZoomIcon,
 } from "./icons.tsx";
 import { JiraPage } from "./JiraPage.tsx";
@@ -78,8 +76,6 @@ import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
 import { useEnterOn } from "./motion.ts";
 import { NotebookPage } from "./NotebookPage.tsx";
 import { type Nav, NavContext, type Placement } from "./nav.tsx";
-import { OperationsPage } from "./OperationsPage.tsx";
-import { Overview, updateLine } from "./Overview.tsx";
 import { PaneError } from "./PaneError.tsx";
 import { PartsPage } from "./PartsPage.tsx";
 import { PlaceTabs } from "./PlaceTabs.tsx";
@@ -88,7 +84,6 @@ import { ProjectsPage } from "./ProjectsPage.tsx";
 import { familyOf, PLACES } from "./places.ts";
 import { mostUrgent, urgentLine } from "./quota.ts";
 import { RemotePage } from "./RemotePage.tsx";
-import { RunsPage } from "./RunsPage.tsx";
 import { RunView } from "./RunView.tsx";
 import { SchedulesPage } from "./SchedulesPage.tsx";
 import { SettingsFrame, type SettingsPage } from "./Settings.tsx";
@@ -98,14 +93,12 @@ import { type Connection, useStore } from "./store.tsx";
 import { TalkPage } from "./TalkPage.tsx";
 import { TaskPage } from "./TaskPage.tsx";
 import { TeamPage } from "./TeamPage.tsx";
-import { TodayPage } from "./TodayPage.tsx";
 import { useRestartToUpdate } from "./UpdatePrompt.tsx";
 import {
   ENGINE_LABEL,
   folderLabel,
   formatCost,
   formatTokens,
-  needsYou,
   projectName,
   runPlace,
   STATUS_LABEL,
@@ -138,6 +131,8 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
   switch (view.page) {
     case "new":
       return { title: t("New conversation"), icon: <SparkIcon /> };
+    case "home":
+      return { title: "Home", icon: <HomeIcon /> };
     case "chat": {
       const chat = workspace?.chats.find((c) => c.id === view.chatId);
       if (!chat) return { title: t("Chat"), icon: <ChatIcon /> };
@@ -163,18 +158,12 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
         metaTitle: `${runPlace(run, workspace)} · ${ENGINE_LABEL[run.engine]}${run.model ? ` · ${run.model}` : ""} · ${t("{count} tokens", { count: formatTokens(run.inputTokens + run.outputTokens) })} · ${formatCost(run)}`,
       };
     }
-    case "overview":
-      return { title: "Overview", icon: <OverviewIcon /> };
-    case "today":
-      return { title: "Today", icon: <TodayIcon /> };
-    case "runs":
-      return { title: "Runs", icon: <RunsIcon /> };
     case "projects":
       return { title: "Projects", icon: <FolderIcon /> };
     case "accounts":
       return { title: "Accounts", icon: <KeyIcon /> };
     case "spend":
-      return { title: "Spend", icon: <SpendIcon /> };
+      return { title: "Usage", icon: <SpendIcon /> };
     case "schedules":
       return { title: "Schedules", icon: <AutopilotIcon /> };
     case "gateways":
@@ -189,8 +178,6 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
       return { title: "GitHub", icon: <BranchIcon /> };
     case "board":
       return { title: "Board", icon: <BoardIcon /> };
-    case "inbox":
-      return { title: "Inbox", icon: <InboxIcon /> };
     case "notebook":
       return { title: "Notebook", icon: <NotebookIcon /> };
     case "artifacts":
@@ -241,18 +228,10 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
         ? { title: bot.name, icon: <BotIcon />, meta: `@${bot.handle} · ${bot.state}` }
         : { title: "Bots", icon: <BotIcon /> };
     }
-    case "operations": {
-      const ringing = workspace?.reach.escalations.filter((e) => e.step !== "notified").length ?? 0;
-      return {
-        title: "Field overview",
-        icon: <OperationsIcon />,
-        ...(ringing > 0 ? { meta: t("{count} escalating", { count: ringing }) } : {}),
-      };
-    }
     case "field": {
       const open = workspace?.field.incidents.filter((i) => i.status !== "resolved").length ?? 0;
       return {
-        title: "Field records",
+        title: "Field",
         icon: <FieldIcon />,
         ...(open > 0 ? { meta: plural(open, "{count} open incident", "{count} open incidents") } : {}),
       };
@@ -355,8 +334,6 @@ function SettingsBody({ page }: { page: SettingsPage }) {
       <SchedulesPage />
     ) : page === "projects" ? (
       <ProjectsPage />
-    ) : page === "spend" ? (
-      <SpendPage />
     ) : page === "remote" ? (
       <RemotePage />
     ) : page === "workspace" ? (
@@ -395,7 +372,6 @@ function PaneBody({
     case "github":
     case "schedules":
     case "projects":
-    case "spend":
     case "remote":
     case "team":
     case "workspace":
@@ -404,28 +380,22 @@ function PaneBody({
       return <SettingsBody page={view.page} />;
     case "new":
       return <NewConversation />;
+    case "home":
+      return (
+        <Page>
+          <HomePage />
+        </Page>
+      );
+    case "spend":
+      return (
+        <Page>
+          <SpendPage />
+        </Page>
+      );
     case "chat":
       return <ChatPane chatId={view.chatId} />;
     case "run":
       return <RunPane runId={view.runId} rawOpen={rawOpen} onToggleRaw={onToggleRaw} />;
-    case "overview":
-      return (
-        <Page>
-          <Overview />
-        </Page>
-      );
-    case "today":
-      return (
-        <Page>
-          <TodayPage day={view.day} />
-        </Page>
-      );
-    case "runs":
-      return (
-        <Page>
-          <RunsPage />
-        </Page>
-      );
     case "board":
       return (
         <Page>
@@ -453,12 +423,6 @@ function PaneBody({
           <BotsPage botId={view.botId} />
         </Page>
       );
-    case "operations":
-      return (
-        <Page>
-          <OperationsPage reportId={view.reportId} />
-        </Page>
-      );
     case "field":
       return (
         <Page>
@@ -475,12 +439,6 @@ function PaneBody({
       return (
         <Page>
           <ArtifactsPage />
-        </Page>
-      );
-    case "inbox":
-      return (
-        <Page>
-          <InboxPage />
         </Page>
       );
     case "devices":
@@ -1239,19 +1197,21 @@ const CONNECTION_LABEL: Record<Connection["state"], string> = {
 };
 
 /**
- * The bottom line, quiet unless something needs a look: the connection (the version in its tooltip), runs
- * only while some work or wait, today's spend, plan quotas and the status widget on the left; the app's
- * version (and a downloaded update) and the command palette's key on the right.
+ * The bottom line, quiet unless something needs a look: the connection (the version in its tooltip), how
+ * many agents work and how many things wait for you (a click opens Home) only while there are some, today's
+ * spend, plan quotas and the status widget on the left; the app's version (and a downloaded update) and the
+ * command palette's key on the right.
  */
-export function StatusBar({ onOpenRuns, onOpenSpend }: { onOpenRuns: () => void; onOpenSpend: () => void }) {
+export function StatusBar({ onOpenHome, onOpenSpend }: { onOpenHome: () => void; onOpenSpend: () => void }) {
   const { connection, workspace } = useStore();
   const appVersion = useAppVersion();
   const update = useUpdate();
   const restartToUpdate = useRestartToUpdate();
   const paletteKeys = useShortcut("palette");
-  const runs = workspace?.runs ?? [];
-  const waiting = runs.filter(needsYou).length;
-  const working = runs.filter((r) => isBusy(r.status) && !needsYou(r)).length;
+  const waiting = useWaitingCount();
+  const working =
+    (workspace?.runs ?? []).filter((run) => run.status === "starting" || run.status === "working").length +
+    (workspace?.chats ?? []).filter((chat) => chat.status === "working").length;
   const budgets = workspace?.budgets ?? [];
   const budgetState = budgets.some((b) => b.state === "reached")
     ? "reached"
@@ -1280,7 +1240,7 @@ export function StatusBar({ onOpenRuns, onOpenSpend }: { onOpenRuns: () => void;
         {t(CONNECTION_LABEL[connection.state])}
       </span>
       {(working > 0 || waiting > 0) && (
-        <button type="button" className="status-item status-button" onClick={onOpenRuns}>
+        <button type="button" className="status-item status-button" onClick={onOpenHome}>
           {working > 0 && (
             <>
               <StatusMark status="working" /> {t("{count} working", { count: working })}
@@ -1354,6 +1314,26 @@ export function StatusBar({ onOpenRuns, onOpenSpend }: { onOpenRuns: () => void;
       </span>
     </footer>
   );
+}
+
+/** What the last look for a newer release found (ADR 0044): the status bar version's tooltip. */
+function updateLine(update: UpdateState): string {
+  switch (update.phase) {
+    case "idle":
+      return t("Not checked yet");
+    case "checking":
+      return t("Checking for updates…");
+    case "current":
+      return t("Up to date · checked at {time}", { time: formatClock(new Date(update.checkedAt)) });
+    case "downloading":
+      return t("Downloading {version}…", { version: update.version });
+    case "ready":
+      return t("{version} is ready to install", { version: update.version });
+    case "installing":
+      return t("Installing {version}…", { version: update.version });
+    case "failed":
+      return t("Could not check: {error}", { error: update.error });
+  }
 }
 
 /** The status bar's version button says the update's state; a click takes its next step (check, or restart). */

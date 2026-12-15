@@ -1,11 +1,6 @@
 /** Turkish for the sidebar, the places of the app (`places.ts`), file drops and the language picker. */
 export const PLACES: Readonly<Record<string, string>> = {
-  unread: "okunmamış",
-  held: "bekletilen",
   open: "açık",
-  Work: "İşler",
-  "All boxes": "Tüm kutular",
-  "More places": "Diğer bölümler",
   Language: "Dil",
   "Pages of this place": "Bu bölümün sayfaları",
 
@@ -22,8 +17,6 @@ export const PLACES: Readonly<Record<string, string>> = {
   "{count} files were skipped: drop them on a conversation to give them to the agent.":
     "{count} dosya atlandı: ajana vermek için bir sohbetin üzerine bırakın.",
 
-  Inbox: "Gelen kutusu",
-  "What waits for you: results, approvals, questions": "Sizi bekleyenler: sonuçlar, onaylar, sorular",
   Board: "Görev panosu",
   "Your tasks, from Backlog to Done": "Görevleriniz, bekleyenden bitene",
   Notebook: "Not defteri",
@@ -42,18 +35,12 @@ export const PLACES: Readonly<Record<string, string>> = {
   "Agent conversations": "Konuşmalar",
   Devices: "Cihazlar",
   "ESP boards: status and controls": "Kutularınız: durum ve kontroller",
-  "Field overview": "Saha özeti",
-  "The field at a glance, and reports": "Sahaya genel bakış ve raporlar",
   "Field records": "Saha kayıtları",
   "Incidents, sites and maintenance": "Arızalar, noktalar ve bakımlar",
-  "What happened today, and its summary": "Bugün olup bitenler ve özeti",
   Overview: "Genel bakış",
-  "Today at a glance": "Bugün tek bakışta",
   Runs: "Çalıştırmalar",
   Accounts: "Hesaplar",
   "Model accounts and logins": "Model hesapları ve oturumlar",
-  Spend: "Harcama",
-  "What agents cost": "Ajanların maliyeti",
   Schedules: "Zamanlanmış işler",
   "Agent work that runs on a timer": "Belirli saatlerde kendiliğinden çalışan işler",
   "Telegram & WhatsApp": "Telegram ve WhatsApp",
@@ -69,4 +56,8 @@ export const PLACES: Readonly<Record<string, string>> = {
   Team: "Ekip",
   "Who else uses this Vidar": "Bu Vidar'ı başka kimler kullanıyor",
   Appearance: "Görünüm",
+  Home: "Ana sayfa",
+  "What waits for you, your day and your team": "Sizi bekleyenler, gününüz ve ekibiniz",
+  "What agents cost, and how much of each plan is left": "Ajanların maliyeti ve her planda ne kadar kaldığı",
+  "waiting for you": "sizi bekliyor",
 };

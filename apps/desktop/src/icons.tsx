@@ -27,34 +27,17 @@ export const AppearanceIcon = () => (
   </Icon>
 );
 
-export const OverviewIcon = () => (
+/** Home: a small house. */
+export const HomeIcon = () => (
   <Icon>
-    <rect x="2" y="2" width="5" height="5" rx="1" />
-    <rect x="9" y="2" width="5" height="5" rx="1" />
-    <rect x="2" y="9" width="5" height="5" rx="1" />
-    <rect x="9" y="9" width="5" height="5" rx="1" />
-  </Icon>
-);
-
-/** Today: a calendar page. */
-export const TodayIcon = () => (
-  <Icon>
-    <rect x="2.5" y="3.5" width="11" height="10" rx="1.5" />
-    <path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" />
-    <circle cx="8" cy="10" r="1" />
+    <path d="M2.5 7.25L8 2.5l5.5 4.75V13a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5z" />
+    <path d="M6.5 13.5v-3.5h3v3.5" />
   </Icon>
 );
 
 export const RunsIcon = () => (
   <Icon>
     <path d="M4 3l8 5-8 5z" />
-  </Icon>
-);
-
-export const InboxIcon = () => (
-  <Icon>
-    <path d="M2 9l2-6h8l2 6v4H2z" />
-    <path d="M2 9h3.5l1 1.5h3l1-1.5H14" />
   </Icon>
 );
 
@@ -326,15 +309,6 @@ export const FieldIcon = () => (
   <Icon>
     <path d="M8 14.5s4.5-4.1 4.5-7.75a4.5 4.5 0 0 0-9 0C3.5 10.4 8 14.5 8 14.5z" />
     <circle cx="8" cy="6.75" r="1.6" />
-  </Icon>
-);
-
-export const OperationsIcon = () => (
-  <Icon>
-    <rect x="2" y="2.5" width="5" height="5" rx="1" />
-    <rect x="9" y="2.5" width="5" height="5" rx="1" />
-    <rect x="2" y="9.5" width="5" height="4" rx="1" />
-    <path d="M9 11.5h1.5l1-2 1 4 .75-2H14" />
   </Icon>
 );
 

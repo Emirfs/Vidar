@@ -4,7 +4,6 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Onayları yanıtlayın ve Vidar ile mesajlaşma uygulamalarınızdan sohbet edin",
   "Issues assigned to you, as tasks on the board": "Size atanan kayıtlar, panoda görev olarak",
   "Folders you work in, kept under a name": "Üzerinde çalıştığınız klasörler, bir adla saklanır",
-  "What the models cost, and the budgets that warn you": "Modellerin maliyeti ve sizi uyaran bütçeler",
   "Reach this computer's Vidar from your phone": "Bu bilgisayardaki Vidar'a telefonunuzdan ulaşın",
   "People who use this Vidar, and the PCs that work for it":
     "Bu Vidar'ı kullanan kişiler ve onun için çalışan bilgisayarlar",

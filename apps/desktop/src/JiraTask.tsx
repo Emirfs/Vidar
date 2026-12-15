@@ -16,6 +16,7 @@ import type {
   TaskView,
 } from "@vidar/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ApprovalButtons } from "./ApprovalButtons.tsx";
 import { STATE_LABEL } from "./BotsPage.tsx";
 import { FolderInput } from "./FolderInput.tsx";
 import { locale, t } from "./i18n.tsx";
@@ -25,7 +26,6 @@ import { issueApprovals } from "./jiraBoard.ts";
 import { MarkdownText } from "./markdown.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
 import { useNav } from "./nav.tsx";
-import { ApprovalButtons } from "./RunsPage.tsx";
 import { useStore } from "./store.tsx";
 import { ENGINE_LABEL, folderLabel, STATUS_LABEL, TASK_STATUS_LABEL, timeAgo, useAction } from "./ui.tsx";
 

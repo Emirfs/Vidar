@@ -1,10 +1,10 @@
 /**
- * Today: one local day at a glance. The day's summary (the lead's words, or the counted list when no lead
- * wrote it) on top, a button to prepare it, and below the timeline it is written from, with a filter per
- * kind. Other days are a date or an arrow away; the summary is made by itself every day at its time.
+ * One local day, as Home shows it (`TodayManager` in the service collects it): a plain line from its
+ * summary (the lead's words, or what was counted when no lead wrote it), and folded under it the summary in
+ * full and the timeline it is written from. The summary is made by itself every day at its time.
  */
 import type { DayItem, DayItemKind, TodayView } from "@vidar/protocol";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { formatClock } from "./format.ts";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { BackIcon, ForwardIcon } from "./icons.tsx";
@@ -13,7 +13,7 @@ import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 
 /** The local day of `at`, `YYYY-MM-DD` (the Swedish date format is ISO). */
-const dayOf = (at: Date) => at.toLocaleDateString("sv");
+export const dayOf = (at: Date) => at.toLocaleDateString("sv");
 const shift = (day: string, by: number) => {
   const [y = 0, m = 1, d = 1] = day.split("-").map(Number);
   return dayOf(new Date(y, m - 1, d + by));
@@ -136,50 +136,53 @@ function Item({ item }: { item: DayItem }) {
   );
 }
 
-function SummaryCard({ view, busy }: { view: TodayView | undefined; busy: boolean }) {
-  if (!view) return <p className="muted">{t("Loading…")}</p>;
-  const { summary } = view;
-  const error = view.error === NOTHING ? t(NOTHING) : view.error;
-  return (
-    <>
-      {summary ? (
-        <>
-          <MarkdownText className="markdown today-summary-text" text={summary.text} />
-          <p className="today-made">
-            {summary.by === "vidar"
-              ? t("Counted by Vidar at {time}: no lead bot wrote it.", { time: formatClock(summary.madeAt) })
-              : t("Written by {who} at {time}", { who: summary.by, time: formatClock(summary.madeAt) })}
-          </p>
-        </>
-      ) : view.making || busy ? (
-        <p className="muted">{t("Reading the day and preparing its summary…")}</p>
-      ) : (
-        <p className="muted">
-          {view.items.length > 0 ? t("No summary of this day yet.") : t("Nothing was recorded on this day.")}
-        </p>
-      )}
-      {summary && view.making && <p className="muted">{t("Preparing it again…")}</p>}
-      {error && <p className="today-error">{error}</p>}
-    </>
-  );
+/**
+ * One plain line for the day: the first line of its summary, else what was counted. Home shows it under
+ * the greeting; the fold below it holds the rest.
+ */
+export function dayLine(view: TodayView | undefined, isToday: boolean): string | undefined {
+  if (!view) return undefined;
+  const first = view.summary?.text
+    .split("\n")
+    .map((line) =>
+      line
+        .replace(/^[\s#>*\-+\d.]+/, "")
+        .replace(/[*_`]/g, "")
+        .trim(),
+    )
+    .find(Boolean);
+  if (first) return first;
+  if (view.items.length === 0) return isToday ? t("Nothing recorded yet today.") : t(NOTHING);
+  const parts = FILTERS.slice(1).flatMap((filter) => {
+    const count = view.items.filter((item) => filter.kinds.includes(item.kind)).length;
+    return count > 0 ? [`${t(filter.label)} ${count}`] : [];
+  });
+  return [
+    isToday
+      ? plural(view.items.length, "{count} thing happened today", "{count} things happened today")
+      : plural(view.items.length, "{count} thing happened", "{count} things happened"),
+    ...parts,
+  ].join(" · ");
 }
 
-export function TodayPage({ day: opened }: { day: string | undefined }) {
-  const { today, request } = useStore();
+/**
+ * The day's flow, folded under Home's day line: other days an arrow or a date away, the summary in full
+ * with its button and its daily time, then the timeline it is written from, with a filter per kind.
+ */
+export function DayFlow({
+  day,
+  onDay,
+  view,
+}: {
+  day: string;
+  onDay: (day: string) => void;
+  view: TodayView | undefined;
+}) {
+  const { request } = useStore();
   const current = dayOf(new Date());
-  const [day, setDay] = useState(opened ?? current);
   const [filter, setFilter] = useState("all");
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
-  const view = today.get(day);
-  const isToday = day === current;
-
-  useEffect(() => {
-    if (opened) setDay(opened);
-  }, [opened]);
-  useEffect(() => {
-    void request({ type: "today_get", day });
-  }, [request, day]);
 
   const counts = useMemo(() => {
     const items = view?.items ?? [];
@@ -217,132 +220,126 @@ export function TodayPage({ day: opened }: { day: string | undefined }) {
     }
   };
   const making = busy || view?.making === true;
+  const summary = view?.summary;
+  const error = view?.error === NOTHING ? undefined : view?.error;
 
   return (
-    <div className="canvas-inner today-page">
-      <div className="title-row today-head">
-        <div>
-          <h1 className="today-day">{longDay(day)}</h1>
-          <p className="title-line">
-            {view
-              ? plural(view.items.length, "{count} thing happened", "{count} things happened")
-              : t("Loading…")}
-          </p>
-        </div>
-        <div className="today-nav">
+    <div className="day-flow">
+      <div className="today-nav">
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t("Previous day")}
+          title={t("Previous day")}
+          onClick={() => onDay(shift(day, -1))}
+        >
+          <BackIcon />
+        </button>
+        <input
+          type="date"
+          value={day}
+          max={current}
+          aria-label={t("Day")}
+          onChange={(e) => e.target.value && onDay(e.target.value)}
+        />
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t("Next day")}
+          title={t("Next day")}
+          disabled={day >= current}
+          onClick={() => onDay(shift(day, 1))}
+        >
+          <ForwardIcon />
+        </button>
+        {day !== current && (
           <button
             type="button"
-            className="icon-button"
-            aria-label={t("Previous day")}
-            title={t("Previous day")}
-            onClick={() => setDay(shift(day, -1))}
+            className="button button-secondary button-small"
+            onClick={() => onDay(current)}
           >
-            <BackIcon />
+            {t("Today")}
           </button>
-          <input
-            type="date"
-            value={day}
-            max={current}
-            aria-label={t("Day")}
-            onChange={(e) => e.target.value && setDay(e.target.value)}
-          />
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("Next day")}
-            title={t("Next day")}
-            disabled={day >= current}
-            onClick={() => setDay(shift(day, 1))}
-          >
-            <ForwardIcon />
-          </button>
-          {!isToday && (
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              onClick={() => setDay(current)}
-            >
-              {t("Today")}
-            </button>
-          )}
-        </div>
+        )}
+        <span className="day-flow-date">{longDay(day)}</span>
+        <button
+          type="button"
+          className="button button-secondary button-small day-flow-make"
+          disabled={!view || making || view.items.length === 0}
+          onClick={() => void make()}
+        >
+          {making ? t("Preparing…") : summary ? t("Prepare it again") : t("Prepare the summary")}
+        </button>
       </div>
 
-      <section className="panel today-summary" aria-labelledby="today-summary-title">
-        <div className="panel-head">
-          <h2 className="panel-title" id="today-summary-title">
-            {t("Summary")}
-          </h2>
-          <button
-            type="button"
-            className="button button-primary button-small"
-            disabled={!view || making || view.items.length === 0}
-            onClick={() => void make()}
-          >
-            {making ? t("Preparing…") : view?.summary ? t("Prepare it again") : t("Prepare the summary")}
-          </button>
+      {summary && (
+        <div className="day-flow-summary">
+          <MarkdownText className="markdown today-summary-text" text={summary.text} />
+          <p className="today-made">
+            {summary.by === "vidar"
+              ? t("Counted by Vidar at {time}: no lead bot wrote it.", { time: formatClock(summary.madeAt) })
+              : t("Written by {who} at {time}", { who: summary.by, time: formatClock(summary.madeAt) })}
+          </p>
         </div>
-        <SummaryCard view={view} busy={busy} />
-        {view && (
-          <div className="today-settings">
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={view.autoOn}
-                disabled={saving}
-                onChange={(e) => void setSettings({ autoOn: e.target.checked })}
-              />
-              {t("Prepare today's summary by itself at")}
-            </label>
-            <input
-              type="time"
-              value={view.autoTime}
-              disabled={saving || !view.autoOn}
-              aria-label={t("Time of the daily summary")}
-              onChange={(e) => e.target.value && void setSettings({ autoTime: e.target.value })}
-            />
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={view.morningInclude}
-                disabled={saving}
-                onChange={(e) => void setSettings({ morningInclude: e.target.checked })}
-              />
-              {t("Put the previous day's summary in the morning report")}
-            </label>
-          </div>
-        )}
-      </section>
+      )}
+      {error && <p className="today-error">{error}</p>}
 
-      <section className="panel" aria-labelledby="today-timeline-title">
-        <div className="panel-head today-timeline-head">
-          <h2 className="panel-title" id="today-timeline-title">
-            {t("Timeline")}
-          </h2>
-          <div className="today-filters" role="toolbar" aria-label={t("Show")}>
-            {FILTERS.filter((f) => f.key === "all" || (counts.get(f.key) ?? 0) > 0).map((f) => (
-              <button
-                key={f.key}
-                type="button"
-                className="chip today-filter"
-                aria-pressed={chosen === f.key}
-                onClick={() => setFilter(f.key)}
-              >
-                {t(f.label)} <span className="today-count">{counts.get(f.key) ?? 0}</span>
-              </button>
-            ))}
-          </div>
+      {view && view.items.length > 0 && (
+        <div className="today-filters" role="toolbar" aria-label={t("Show")}>
+          {FILTERS.filter((f) => f.key === "all" || (counts.get(f.key) ?? 0) > 0).map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              className="chip today-filter"
+              aria-pressed={chosen === f.key}
+              onClick={() => setFilter(f.key)}
+            >
+              {t(f.label)} <span className="today-count">{counts.get(f.key) ?? 0}</span>
+            </button>
+          ))}
         </div>
-        {view && shown.length === 0 ? (
-          <p className="muted empty-line">{t("Nothing here.")}</p>
-        ) : (
-          <ol className="today-items">
-            {shown.map(({ item, key }) => (
-              <Item key={key} item={item} />
-            ))}
-          </ol>
-        )}
-      </section>
+      )}
+      {!view ? (
+        <p className="muted empty-line">{t("Loading…")}</p>
+      ) : shown.length === 0 ? (
+        <p className="muted empty-line">{t("Nothing was recorded on this day.")}</p>
+      ) : (
+        <ol className="today-items">
+          {shown.map(({ item, key }) => (
+            <Item key={key} item={item} />
+          ))}
+        </ol>
+      )}
+
+      {view && (
+        <div className="today-settings">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={view.autoOn}
+              disabled={saving}
+              onChange={(e) => void setSettings({ autoOn: e.target.checked })}
+            />
+            {t("Prepare today's summary by itself at")}
+          </label>
+          <input
+            type="time"
+            value={view.autoTime}
+            disabled={saving || !view.autoOn}
+            aria-label={t("Time of the daily summary")}
+            onChange={(e) => e.target.value && void setSettings({ autoTime: e.target.value })}
+          />
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={view.morningInclude}
+              disabled={saving}
+              onChange={(e) => void setSettings({ morningInclude: e.target.checked })}
+            />
+            {t("Put the previous day's summary in the morning report")}
+          </label>
+        </div>
+      )}
     </div>
   );
 }

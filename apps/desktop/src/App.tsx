@@ -24,11 +24,14 @@ import { AccountDialog } from "./AccountDialog.tsx";
 import { AsciiIntro } from "./AsciiIntro.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import { ConversationList } from "./Conversations.tsx";
-import { DeviceAvatar } from "./DeviceIdentity.tsx";
+import { deviceHue } from "./DeviceIdentity.tsx";
 import { requestAddDevice, requestOpenDevice, showDeviceError } from "./DevicesPage.tsx";
 import { OpenDocDialog, reloadDocs } from "./DocView.tsx";
 import { onOpenFiles } from "./desktop.ts";
+import { EscalationAlert } from "./EscalationAlert.tsx";
+import { boxState, Face } from "./Face.tsx";
 import { FileDrop } from "./FileDrop.tsx";
+import { useWaitingCount } from "./Home.tsx";
 import { language, msg, plural, setLanguage, t } from "./i18n.tsx";
 import {
   AgentIcon,
@@ -36,27 +39,25 @@ import {
   BoardIcon,
   BotIcon,
   BranchIcon,
+  ChatIcon,
   ChevronIcon,
   ChipIcon,
   CloseIcon,
   CubeIcon,
   DocIcon,
-  InboxIcon,
+  FieldIcon,
+  HomeIcon,
   JiraIcon,
   MailIcon,
   MenuIcon,
-  MoreIcon,
   NotebookIcon,
-  OperationsIcon,
-  OverviewIcon,
   PlusIcon,
-  RunsIcon,
   SearchIcon,
   SettingsIcon,
   SidebarIcon,
+  SpendIcon,
   SunMoonIcon,
   TalkIcon,
-  TodayIcon,
   Wordmark,
 } from "./icons.tsx";
 import { IconButton, keyLabel, matchesCombo } from "./keys.tsx";
@@ -89,7 +90,6 @@ import { type MenuEntry, MenuProvider, useMenu } from "./menu.tsx";
 import { NewRunDialog } from "./NewRunDialog.tsx";
 import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
 import { useNotifications } from "./notify.ts";
-import { EscalationAlert } from "./OperationsPage.tsx";
 import { PeekLayer } from "./Peek.tsx";
 import { unique } from "./paletteMatch.ts";
 import { familyOf, PLACES } from "./places.ts";
@@ -113,7 +113,7 @@ import {
   WINDOW_LABEL,
 } from "./tabWindows.ts";
 import { UpdatePrompt } from "./UpdatePrompt.tsx";
-import { folderLabel, gatewayPaired, needsYou, TASK_STATUS_LABEL, timeAgo, toggleForward } from "./ui.tsx";
+import { folderLabel, gatewayPaired, TASK_STATUS_LABEL, timeAgo, toggleForward } from "./ui.tsx";
 import { startUpdateChecks } from "./updater.ts";
 import { describeView, type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
 
@@ -265,90 +265,84 @@ function LanguageScope({ children }: { children: ReactNode }) {
   return <Fragment key={wanted}>{children}</Fragment>;
 }
 
+/** A settings page that is not a place of its own in the sidebar (GitHub and Mail are). */
+const inSettings = (page: PaneView["page"]) => isSettingsPage(page) && page !== "github" && page !== "mail";
+
 /**
- * The sidebar's groups below New chat, each under a small heading; the conversations follow under Chats.
- * Boxes is the ESP boards' place, Work the pages of the day's work. More is one item that opens a menu with
- * every other place.
+ * Where a place sits in the sidebar (ADR 0045): `main` is a row under New chat (Home, Boxes, Jira, GitHub,
+ * Usage), `boxes` a row under Boxes (Field, once the field has records), `tools` an icon in the Tools row at
+ * the foot, `tabs` a page reached as a tab of its place (and from Ctrl+K), `settings` the row above you.
  */
-type NavGroup = "boxes" | "work" | "more";
-
-const NAV_GROUPS: readonly { id: Exclude<NavGroup, "more">; label: string }[] = [
-  { id: "boxes", label: msg("Boxes") },
-  { id: "work", label: msg("Work") },
-];
+type NavSpot = "main" | "boxes" | "tools" | "tabs" | "settings";
 
 /**
- * Every place, in its group and in the order it is listed: Boxes and Work in the sidebar (and the rail), the
- * rest in More's menu. Each opens the first page of its family and shows the others as tabs; Ctrl+K reaches
- * every page all the same. `view` is what a click opens; `current` tells whether the focused pane shows it.
+ * Every place, in the order it is listed. Each opens the first page of its family and shows the others as
+ * tabs. `view` is what a click opens; `current` tells whether the focused pane shows it.
  */
 const NAV_ITEMS: {
   id: string;
-  group: NavGroup;
+  spot: NavSpot;
   label: string;
   icon: ReactNode;
   view: (owner: boolean) => PaneView;
   current: (view: PaneView) => boolean;
-  /** A count worth a badge, e.g. unread inbox items; `badgeLabel` says what it counts to a screen reader. */
-  badge?: (workspace: WorkspaceState | undefined) => number;
+  /** A count worth a badge; `badgeLabel` says what it counts to a screen reader. */
+  badge?: (workspace: WorkspaceState | undefined, waiting: number) => number;
   badgeLabel?: string;
+  /** Listed only while this says so, e.g. Field once the field has records. */
+  shown?: (workspace: WorkspaceState | undefined) => boolean;
   /** Shown to the owner only, like the owner's settings sections. */
   ownerOnly?: true;
 }[] = [
   {
+    id: "home",
+    spot: "main",
+    label: msg("Home"),
+    icon: <HomeIcon />,
+    view: () => ({ page: "home" }),
+    current: (view) => view.page === "home",
+    badge: (_, waiting) => waiting,
+    badgeLabel: msg("waiting for you"),
+  },
+  {
     id: "devices",
-    group: "boxes",
-    label: msg("All boxes"),
+    spot: "main",
+    label: msg("Boxes"),
     icon: <ChipIcon />,
     view: () => ({ page: "devices" }),
-    // A box's own pane lights its row below this one (`SIDEBAR_BOXES`).
-    current: (view) => view.page === "devices" || view.page === "camera",
+    // A box's own pane lights its row below this one.
+    current: (view) => view.page === "camera" || familyOf("devices")?.includes(view.page) === true,
     ownerOnly: true,
   },
   {
-    id: "today",
-    group: "work",
-    label: msg("Today"),
-    icon: <TodayIcon />,
-    view: () => ({ page: "today" }),
-    current: (view) => view.page === "today",
-    ownerOnly: true,
-  },
-  {
-    id: "talk",
-    group: "work",
-    label: msg("Agent conversations"),
-    icon: <TalkIcon />,
-    view: () => ({ page: "talk" }),
-    current: (view) => view.page === "talk",
-    // A held conversation waits for the owner.
-    badge: (workspace) => workspace?.talk.threads.filter((thread) => thread.held).length ?? 0,
-    badgeLabel: msg("held"),
+    id: "field",
+    spot: "boxes",
+    label: msg("Field"),
+    icon: <FieldIcon />,
+    view: () => ({ page: "field" }),
+    current: (view) => view.page === "field",
+    badge: (workspace) => workspace?.field.incidents.filter((i) => i.status !== "resolved").length ?? 0,
+    badgeLabel: msg("open"),
+    shown: (workspace) =>
+      workspace !== undefined &&
+      (workspace.field.sites.length > 0 ||
+        workspace.field.incidents.length > 0 ||
+        workspace.field.maintenance.length > 0 ||
+        workspace.field.ops.workOrders.length > 0),
     ownerOnly: true,
   },
   {
     id: "jira",
-    group: "work",
+    spot: "main",
     label: msg("Jira"),
     icon: <JiraIcon />,
     view: () => ({ page: "jira" }),
-    current: (view) => view.page === "jira",
-    ownerOnly: true,
-  },
-  {
-    id: "operations",
-    group: "work",
-    label: msg("Field"),
-    icon: <OperationsIcon />,
-    view: () => ({ page: "operations" }),
-    current: (view) => view.page === "operations" || view.page === "field",
-    badge: (workspace) => workspace?.field.incidents.filter((i) => i.status !== "resolved").length ?? 0,
-    badgeLabel: msg("open"),
+    current: (view) => view.page === "jira" || view.page === "board" || view.page === "task",
     ownerOnly: true,
   },
   {
     id: "github",
-    group: "work",
+    spot: "main",
     label: msg("GitHub"),
     icon: <BranchIcon />,
     view: () => ({ page: "github" }),
@@ -356,42 +350,33 @@ const NAV_ITEMS: {
     ownerOnly: true,
   },
   {
-    id: "inbox",
-    group: "more",
-    label: msg("Inbox"),
-    icon: <InboxIcon />,
-    view: () => ({ page: "inbox" }),
-    current: (view) => view.page === "inbox" || view.page === "task",
-    badge: (workspace) => workspace?.inboxUnread ?? 0,
-    badgeLabel: msg("unread"),
+    id: "spend",
+    spot: "main",
+    label: msg("Usage"),
+    icon: <SpendIcon />,
+    view: () => ({ page: "spend" }),
+    current: (view) => view.page === "spend",
   },
   {
-    id: "board",
-    group: "more",
-    label: msg("Board"),
-    icon: <BoardIcon />,
-    view: () => ({ page: "board" }),
-    current: (view) => view.page === "board",
+    id: "mail",
+    spot: "tools",
+    label: msg("Mail accounts"),
+    icon: <MailIcon />,
+    view: () => ({ page: "mail" }),
+    current: (view) => view.page === "mail",
+    ownerOnly: true,
   },
   {
-    id: "overview",
-    group: "more",
-    label: msg("Overview"),
-    icon: <OverviewIcon />,
-    view: () => ({ page: "overview" }),
-    current: (view) => view.page === "overview",
-  },
-  {
-    id: "runs",
-    group: "more",
-    label: msg("Runs"),
-    icon: <RunsIcon />,
-    view: () => ({ page: "runs" }),
-    current: (view) => view.page === "runs",
+    id: "designs",
+    spot: "tools",
+    label: msg("Designs"),
+    icon: <CubeIcon />,
+    view: () => ({ page: "designs" }),
+    current: (view) => view.page === "designs" || view.page === "design" || view.page === "parts",
   },
   {
     id: "memory",
-    group: "more",
+    spot: "tools",
     label: msg("Memory"),
     icon: <DocIcon />,
     view: () => ({ page: "memory" }),
@@ -399,7 +384,7 @@ const NAV_ITEMS: {
   },
   {
     id: "notebook",
-    group: "more",
+    spot: "tools",
     label: msg("Notebook"),
     icon: <NotebookIcon />,
     view: () => ({ page: "notebook" }),
@@ -407,23 +392,23 @@ const NAV_ITEMS: {
   },
   {
     id: "artifacts",
-    group: "more",
+    spot: "tools",
     label: msg("Artifacts"),
     icon: <ArtifactIcon />,
     view: () => ({ page: "artifacts" }),
     current: (view) => view.page === "artifacts",
   },
   {
-    id: "designs",
-    group: "more",
-    label: msg("Designs"),
-    icon: <CubeIcon />,
-    view: () => ({ page: "designs" }),
-    current: (view) => view.page === "designs" || view.page === "design" || view.page === "parts",
+    id: "board",
+    spot: "tabs",
+    label: msg("Board"),
+    icon: <BoardIcon />,
+    view: () => ({ page: "board" }),
+    current: (view) => view.page === "board",
   },
   {
     id: "bots",
-    group: "more",
+    spot: "tabs",
     label: msg("Bots"),
     icon: <BotIcon />,
     view: () => ({ page: "bots" }),
@@ -432,7 +417,7 @@ const NAV_ITEMS: {
   },
   {
     id: "agents",
-    group: "more",
+    spot: "tabs",
     label: msg("Agent map"),
     icon: <AgentIcon />,
     view: () => ({ page: "agents" }),
@@ -440,25 +425,25 @@ const NAV_ITEMS: {
     ownerOnly: true,
   },
   {
-    id: "mail",
-    group: "more",
-    label: msg("Mail accounts"),
-    icon: <MailIcon />,
-    view: () => ({ page: "mail" }),
-    current: (view) => view.page === "mail",
+    id: "talk",
+    spot: "tabs",
+    label: msg("Agent conversations"),
+    icon: <TalkIcon />,
+    view: () => ({ page: "talk" }),
+    current: (view) => view.page === "talk",
     ownerOnly: true,
   },
   {
     id: "settings",
-    group: "more",
+    spot: "settings",
     label: msg("Settings"),
     icon: <SettingsIcon />,
     view: settingsView,
-    current: (view) => isSettingsPage(view.page),
+    current: (view) => inSettings(view.page),
   },
 ];
 
-/** How many boxes the open sidebar lists by name under All boxes; the Boxes page shows every one. */
+/** How many boxes the sidebar lists under Boxes; the Boxes page shows every one. */
 const SIDEBAR_BOXES = 8;
 
 /** How many of the conversations that changed last the palette lists under Recent. */
@@ -766,7 +751,7 @@ function Shell() {
 
   const runs = workspace?.runs ?? [];
   const chats = workspace?.chats ?? [];
-  const waitingCount = runs.filter(needsYou).length;
+  const waitingCount = useWaitingCount();
   const view = focused.view;
   const currentRun = view.page === "run" ? runs.find((r) => r.id === view.runId) : undefined;
   const currentChat = view.page === "chat" ? chats.find((c) => c.id === view.chatId) : undefined;
@@ -883,7 +868,9 @@ function Shell() {
       .filter((b) => b.id !== "palette")
       .map((b) => ({ id: b.id, title: b.title, hint: keyLabel(b.combos[0] ?? ""), run: b.run }));
     // The places come first: before anything is typed the palette lists only them and the open tabs.
-    for (const item of NAV_ITEMS.filter((nav) => owner || !nav.ownerOnly)) {
+    for (const item of NAV_ITEMS.filter(
+      (nav) => (owner || !nav.ownerOnly) && (nav.shown?.(workspace) ?? true),
+    )) {
       // Settings opens the section used last; its pages (GitHub and Mail too) are each listed below.
       const settings = item.id === "settings";
       if (!settings && isSettingsPage(item.view(owner).page)) continue;
@@ -1025,13 +1012,6 @@ function Shell() {
       list.push({ id: "reload-docs", title: t("Reload documents"), run: reloadDocs });
     if (workspace?.team.me.role !== "viewer")
       list.push({ id: "new-task", title: t("New task…"), run: () => setTaskDialog({}) });
-    const unreadIds = (workspace?.inbox ?? []).filter((i) => !i.readAt && !i.archivedAt).map((i) => i.id);
-    if (unreadIds.length > 0)
-      list.push({
-        id: "inbox-read-all",
-        title: t("Mark the inbox read ({count})", { count: unreadIds.length }),
-        run: () => void request({ type: "inbox_read", itemIds: unreadIds, read: true }),
-      });
     // A task is started from the task itself (its page or its card), so the palette only opens it.
     for (const { task, jira } of workspace?.tasks ?? []) {
       list.push({
@@ -1439,7 +1419,7 @@ function Shell() {
       return;
     }
     if (WINDOW_LABEL === MAIN_WINDOW) {
-      update((current) => addTab(current, newTab()));
+      update((current) => addTab(current, newTab({ page: "home" })));
       return;
     }
     const close = () => (IN_TAURI ? void getCurrentWindow().close() : window.close());
@@ -1517,12 +1497,8 @@ function Shell() {
     [focusedNav, openFromSidebar],
   );
 
-  const menu = useMenu();
-  const navItems = NAV_ITEMS.filter((nav) => owner || !nav.ownerOnly);
-  const moreItems = navItems.filter((nav) => nav.group === "more");
-  const moreCurrent = moreItems.some((item) => item.current(focused.view));
-  // Inbox's unread count stays in sight on More while Inbox sits in its menu.
-  const moreCount = moreItems.reduce((sum, item) => sum + (item.badge?.(workspace) ?? 0), 0);
+  const navItems = NAV_ITEMS.filter((nav) => (owner || !nav.ownerOnly) && (nav.shown?.(workspace) ?? true));
+  const inSpot = (spot: NavSpot) => navItems.filter((item) => item.spot === spot);
   const badge = (count: number, label: string | undefined) =>
     count > 0 && (
       <span className="nav-badge nav-badge-quiet">
@@ -1544,83 +1520,87 @@ function Shell() {
       >
         {item.icon}
         <span className="sidebar-label">{label}</span>
-        {badge(item.badge?.(workspace) ?? 0, item.badgeLabel)}
+        {badge(item.badge?.(workspace, waitingCount) ?? 0, item.badgeLabel)}
       </button>
     );
   };
-  /** More's menu: every other place, opened beside the rail or below the item in the open sidebar. */
-  const openMore = (event: React.MouseEvent<HTMLElement>, beside: boolean) => {
-    const box = event.currentTarget.getBoundingClientRect();
-    menu.at(
-      beside ? { x: box.right + 6, y: box.top } : { x: box.left, y: box.bottom + 4 },
-      moreItems.map((item) => ({
-        label: t(item.label),
-        icon: item.icon,
-        badge: item.badge?.(workspace),
-        run: () => openFromSidebar(item.view(owner), undefined, item.current),
-      })),
+  // Each box with its face and its state in a word, like a teammate; the rail shows the faces alone.
+  const devices = owner ? (workspace?.devices.list ?? []) : [];
+  const boxRows = devices.slice(0, SIDEBAR_BOXES).map((device) => {
+    const view: PaneView = { page: "device", deviceId: device.id };
+    const state = boxState(device);
+    return (
+      <button
+        key={device.id}
+        type="button"
+        className="nav-item nav-box"
+        title={`${device.label} · ${t(state.word)}`}
+        aria-current={sameView(focused.view, view) ? "page" : undefined}
+        onClick={(event) => openFromSidebar(view, event)}
+      >
+        <Face hue={deviceHue(devices, device.id)} mood={state.mood} size="small" />
+        <span className="nav-box-text sidebar-label">
+          <span className="nav-box-name">{device.label}</span>
+          <span className="nav-box-state" data-mood={state.mood}>
+            {t(state.word)}
+          </span>
+        </span>
+      </button>
     );
-  };
-  const moreButton = (beside: boolean) => (
-    <button
-      type="button"
-      className="nav-item nav-more"
-      title={t("More places")}
-      aria-haspopup="menu"
-      aria-current={moreCurrent ? "page" : undefined}
-      onClick={(event) => openMore(event, beside)}
-    >
-      <MoreIcon />
-      <span className="sidebar-label">{t("More")}</span>
-      {badge(moreCount, moreItems.find((item) => (item.badge?.(workspace) ?? 0) > 0)?.badgeLabel)}
-    </button>
-  );
-  // Each box by name, with its face (lit while online); the rail keeps to the Boxes icon.
-  const boxRows = owner
-    ? (workspace?.devices.list ?? []).slice(0, SIDEBAR_BOXES).map((device) => {
-        const view: PaneView = { page: "device", deviceId: device.id };
-        return (
-          <button
-            key={device.id}
-            type="button"
-            className="nav-item nav-box"
-            title={`${device.label} · ${device.online ? t("Online") : t("Offline")}`}
-            aria-current={sameView(focused.view, view) ? "page" : undefined}
-            onClick={(event) => openFromSidebar(view, event)}
-          >
-            <DeviceAvatar device={device} size="small" />
-            <span className="sidebar-label">{device.label}</span>
+  });
+  /**
+   * Home, Boxes with each box and Field under it, Jira, GitHub and Usage. On the rail, Chats follows Home:
+   * the conversations live in the open sidebar, so it opens it.
+   */
+  const places = (rail: boolean) =>
+    inSpot("main").map((item) => (
+      <Fragment key={item.id}>
+        {navButton(item)}
+        {item.id === "home" && rail && (
+          <button type="button" className="nav-item" title={t("Chats")} onClick={toggleSidebar}>
+            <ChatIcon />
           </button>
-        );
-      })
-    : [];
-  /** Boxes and Work, each under its heading (the rail shows their icons alone), then More. */
-  const places = (beside: boolean) => (
-    <>
-      {NAV_GROUPS.map((group) => {
-        const items = navItems.filter((item) => item.group === group.id);
-        if (items.length === 0) return null;
-        return (
-          <section key={group.id} className="sidebar-group" aria-label={t(group.label)}>
-            <h2 className="sidebar-group-head sidebar-label">{t(group.label)}</h2>
-            {items.map(navButton)}
-            {group.id === "boxes" && !beside && boxRows}
-          </section>
-        );
-      })}
-      {moreButton(beside)}
-    </>
+        )}
+        {item.id === "devices" && (boxRows.length > 0 || inSpot("boxes").length > 0) && (
+          <div className="nav-boxes">
+            {boxRows}
+            {inSpot("boxes").map(navButton)}
+          </div>
+        )}
+      </Fragment>
+    ));
+  /** Mail, Designs, Memory, Notebook and Artifacts: one row of icons at the foot, a column on the rail. */
+  const tools = (
+    <div className="sidebar-tools">
+      <span className="sidebar-tools-label sidebar-label">{t("Tools")}</span>
+      {inSpot("tools").map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          className="icon-button tool-button"
+          aria-label={t(item.label)}
+          aria-current={item.current(focused.view) ? "page" : undefined}
+          onClick={(event) => openFromSidebar(item.view(owner), event, item.current)}
+        >
+          {item.icon}
+          <span className="tip" data-side="above" role="tooltip">
+            {t(item.label)}
+          </span>
+        </button>
+      ))}
+    </div>
   );
+  const settingsRows = inSpot("settings").map(navButton);
   const profile = (
     <ProfileButton
       name={workspace?.team.me.name ?? t("You")}
       role={workspace?.team.me.role ?? "owner"}
-      settingsCurrent={isSettingsPage(focused.view.page)}
+      settingsCurrent={inSettings(focused.view.page)}
       entries={[
         {
           label: t("Settings"),
           icon: <SettingsIcon />,
-          run: () => openFromSidebar(settingsView(owner), undefined, (open) => isSettingsPage(open.page)),
+          run: () => openFromSidebar(settingsView(owner), undefined, (open) => inSettings(open.page)),
         },
         {
           label: theme === "dark" ? t("Light theme") : t("Dark theme"),
@@ -1658,7 +1638,7 @@ function Shell() {
 
         <NavContext.Provider value={sidebarNav}>
           <nav className="sidebar" data-open={menuOpen} aria-label={t("Main")}>
-            {/* The rail, while the sidebar is collapsed: every place as an icon. Its empty space drags the window. */}
+            {/* The rail, while the sidebar is collapsed: every place as an icon, each box as its face. Its empty space drags the window. */}
             <div className="sidebar-rail" data-tauri-drag-region>
               <IconButton
                 label={sidebarOpen ? t("Collapse sidebar") : t("Expand sidebar")}
@@ -1687,9 +1667,11 @@ function Shell() {
                 <SearchIcon />
               </IconButton>
               <div className="sidebar-pages">{places(true)}</div>
+              {tools}
+              {settingsRows}
               {profile}
             </div>
-            {/* The open sidebar: search, New chat, the places with their names, the conversations, you. */}
+            {/* The open sidebar: search, New chat, the places with their names, the conversations, the tools, you. */}
             <div className="sidebar-panel">
               <div className="sidebar-panel-head" data-tauri-drag-region>
                 <LiveWordmark height={15} />
@@ -1740,6 +1722,10 @@ function Shell() {
                 renamingId={renamingChat}
                 onRenameDone={() => setRenamingChat(undefined)}
               />
+              <div className="sidebar-foot">
+                {tools}
+                {settingsRows}
+              </div>
               {profile}
             </div>
           </nav>
@@ -1769,8 +1755,8 @@ function Shell() {
           <EscalationAlert />
           <TabBody tab={activeTab} actions={actions} narrow={narrow} />
           <StatusBar
-            onOpenRuns={() => openView({ page: "runs" }, here)}
-            onOpenSpend={() => openView({ page: "spend" }, here)}
+            onOpenHome={() => openFromSidebar({ page: "home" })}
+            onOpenSpend={() => openFromSidebar({ page: "spend" })}
           />
         </main>
 

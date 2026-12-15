@@ -12,6 +12,7 @@ import {
 } from "@vidar/protocol";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
+import { ApprovalButtons } from "./ApprovalButtons.tsx";
 import { ArtifactCard, type ArtifactEvent, collectArtifacts } from "./Artifacts.tsx";
 import { ChatDrawing, DesignCard } from "./CadPanel.tsx";
 import { Composer, composerFor, rememberedApprovals } from "./Composer.tsx";
@@ -23,7 +24,6 @@ import { useNav } from "./nav.tsx";
 import { startLike } from "./newStart.ts";
 import { peek } from "./Peek.tsx";
 import { ChatPreview } from "./PreviewPane.tsx";
-import { ApprovalButtons } from "./RunsPage.tsx";
 import { useSideColumn } from "./SideColumn.tsx";
 import { type Request, useStore } from "./store.tsx";
 import { failureReason } from "./threadNoise.ts";
@@ -1849,8 +1849,8 @@ export function RunView({
           {workspace ? t("This run is older than the 50 the service lists.") : t("Connecting…")}
         </p>
         {workspace && (
-          <button type="button" className="button button-secondary" onClick={() => go({ page: "runs" })}>
-            {t("Back to runs")}
+          <button type="button" className="button button-secondary" onClick={() => go({ page: "new" })}>
+            {t("New chat")}
           </button>
         )}
       </div>

@@ -1,5 +1,7 @@
 # Tasks drive runs; the inbox is stored, and Telegram follows it
 
+> Amended by ADR 0045: no page lists the inbox any more; Home shows what waits for the owner.
+
 F5 adds tasks (units of work on a board) and an inbox (what waits for the user). Three choices shape them and
 are hard to undo once tasks and items pile up in users' databases.
 

@@ -1,22 +1,14 @@
 /**
- * Settings: one place for everything set up once and changed rarely, in six sections (`SETTINGS_SECTIONS`).
+ * Settings: one place for everything set up once and changed rarely, in five sections (`SETTINGS_SECTIONS`).
  * Each settings page is still its own page kind in the layout (`accounts`, `gateways`, …), so a stored
- * layout and every link to a page keep working; this frame only puts the six sections beside whichever
+ * layout and every link to a page keep working; this frame only puts the five sections beside whichever
  * page a pane shows, and a section's other pages above it: tabs for the agent's pages, a way back to the
  * list for a connection.
  */
 import type { PaneView } from "@vidar/protocol";
 import { type ReactNode, useEffect, useRef } from "react";
 import { msg, t } from "./i18n.tsx";
-import {
-  AgentIcon,
-  AppearanceIcon,
-  BackIcon,
-  FolderIcon,
-  GatewayIcon,
-  SpendIcon,
-  TeamIcon,
-} from "./icons.tsx";
+import { AgentIcon, AppearanceIcon, BackIcon, FolderIcon, GatewayIcon, TeamIcon } from "./icons.tsx";
 import { useNav } from "./nav.tsx";
 
 export type SettingsPage =
@@ -24,7 +16,6 @@ export type SettingsPage =
   | "accounts"
   | "workspace"
   | "schedules"
-  | "spend"
   | "projects"
   | "connections"
   | "gateways"
@@ -48,7 +39,6 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
   { page: "accounts", label: msg("Accounts"), ownerOnly: true },
   { page: "workspace", label: msg("Agent behaviour") },
   { page: "schedules", label: msg("Schedules"), ownerOnly: true },
-  { page: "spend", label: msg("Spend") },
   { page: "projects", label: msg("Projects"), ownerOnly: true },
   { page: "connections", label: msg("Connections") },
   { page: "gateways", label: msg("Telegram & WhatsApp"), ownerOnly: true },
@@ -89,13 +79,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     pages: ["accounts", "workspace", "schedules"],
     subpages: "tabs",
     tabLabels: { workspace: msg("Behaviour") },
-  },
-  {
-    id: "spend",
-    label: msg("Spend"),
-    description: msg("What the models cost, and the budgets that warn you"),
-    icon: <SpendIcon />,
-    pages: ["spend"],
   },
   {
     id: "projects",
@@ -142,11 +125,11 @@ export const sectionOf = (page: SettingsPage): SettingsSection | undefined =>
 export function settingsView(owner: boolean): PaneView {
   const pages = settingsPages(owner);
   const last = localStorage.getItem(LAST_SECTION_KEY);
-  const page = pages.find((info) => info.page === last)?.page ?? pages[0]?.page ?? "spend";
+  const page = pages.find((info) => info.page === last)?.page ?? pages[0]?.page ?? "appearance";
   return { page };
 }
 
-/** A settings page with the six sections beside it (above it, in a narrow pane). */
+/** A settings page with the five sections beside it (above it, in a narrow pane). */
 export function SettingsFrame({
   page,
   owner,

@@ -1,4 +1,4 @@
-/** Turkish for the Today page (`TodayPage.tsx`): one day's summary and its timeline. */
+/** Turkish for the day on Home (`DayFlow.tsx`): one day's summary and its timeline. */
 export const TODAY: Readonly<Record<string, string>> = {
   "Agent messages": "Ajan mesajları",
   "Agent message": "Ajan mesajı",
@@ -19,20 +19,19 @@ export const TODAY: Readonly<Record<string, string>> = {
   "Nothing was recorded on this day.": "Bu gün hiçbir şey kaydedilmedi.",
   "Counted by Vidar at {time}: no lead bot wrote it.": "Vidar {time} saatinde saydı: lider bot yazmadı.",
   "Written by {who} at {time}": "{who} {time} saatinde yazdı",
-  "Reading the day and preparing its summary…": "Gün okunuyor ve özeti hazırlanıyor…",
-  "No summary of this day yet.": "Bu günün henüz özeti yok.",
-  "Preparing it again…": "Yeniden hazırlanıyor…",
   "{count} thing happened": "{count} kayıt",
   "{count} things happened": "{count} kayıt",
   "Previous day": "Önceki gün",
   Day: "Gün",
   "Next day": "Sonraki gün",
-  Summary: "Özet",
   "Prepare it again": "Yeniden hazırla",
   "Prepare the summary": "Özeti hazırla",
   "Prepare today's summary by itself at": "Bugünün özetini kendiliğinden hazırla, saat",
   "Time of the daily summary": "Günlük özetin saati",
   "Put the previous day's summary in the morning report": "Önceki günün özetini sabah raporuna ekle",
-  Timeline: "Zaman çizelgesi",
-  "Nothing here.": "Burada bir şey yok.",
+  "Nothing recorded yet today.": "Bugün henüz bir şey kaydedilmedi.",
+  "{count} thing happened today": "Bugün {count} şey oldu",
+  "{count} things happened today": "Bugün {count} şey oldu",
+  "Today's flow": "Bugünün akışı",
+  "The day's flow": "Günün akışı",
 };
