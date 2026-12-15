@@ -150,6 +150,7 @@ export const WORK: Readonly<Record<string, string>> = {
   "{key}: {title}": "{key}: {title}",
   "No issues are assigned to you right now.": "Şu an size atanmış kayıt yok.",
   "Only mine": "Yalnız benimkiler",
+  "Back to the board": "Panoya dön",
   "Jira board": "Jira panosu",
   "No active sprint on {board}.": "{board} panosunda etkin sprint yok.",
   "Jira's board could not be read.": "Jira panosu okunamadı.",

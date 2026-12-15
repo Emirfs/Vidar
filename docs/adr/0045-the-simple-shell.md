@@ -100,3 +100,24 @@ The owner approved a unified design (Birleşik): Atölye's sidebar, Kontrol's ca
 - **Pane header.** A conversation's face, its title and folder, and a pill with its turn's time while it
   works ("question" while it waits).
 - A fresh workspace and a new window start on a new chat, with Home in the panel beside it. Protocol 100.
+
+## Amendment (2026-12-15): Home is a page again, and every pane has a way back
+
+The owner used 0.7.0 on his own data: there was no Home screen (the rail's Home only toggled the panel),
+the board over the panes and the panel's Home showed the same cards twice, Memory had no place on the rail,
+GitHub opened inside Settings, and an opened Jira issue had no way back.
+
+- **Home.** The rail's Home opens the Home page (`{ page: "home" }`) like any place: the board of three
+  columns, every card in view (the Done lane is not cut on the board). The panel's ⤢, Ctrl+K, the status
+  bar's count and a notification about what waits open the same page. The board over the panes is gone.
+  While the Home page is on screen the right panel leaves its Home tab out; with no other tab it stays
+  away (its open flag kept, the toggle showing the waiting count) until the page goes.
+- **Memory** is a place on the rail again, under Notebook; Artifacts stays Notebook's tab.
+- **GitHub and Mail accounts** are pages of their own, not Settings pages: no Settings frame around them;
+  Settings › Connections still lists them and opens them.
+- **A pane's Back** (`paneHistory.ts`): ← at the left of the pane header, Ctrl+[ (`back`, rebindable) and
+  the mouse's back button. A page may register a step of its own (`usePaneBack`), undone first: an open
+  Jira issue closes back to the board. Otherwise the pane shows its previous view (leaving an empty new chat
+  does not count), scrolled where it was. Kept in memory per window, never in the layout. An open Jira
+  issue also has ← Back with Esc in its head, which stays in view while a narrow pane scrolls; the Jira page
+  keeps its project, "only mine" and last board while the window lives, so coming back finds the sprint.

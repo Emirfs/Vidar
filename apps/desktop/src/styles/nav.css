@@ -1,0 +1,57 @@
+/* ==========================================================================================================
+ * The ways back (`paneHistory.ts`): an open Jira issue's Back with its Esc key, and the pane header's ←
+ * (the page's own step, or the view before).
+ * ======================================================================================================= */
+.jira-drawer-back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+}
+
+.jira-drawer-back svg {
+  width: 14px;
+  height: 14px;
+}
+
+.jira-drawer-back kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  background: none;
+}
+
+.jira-drawer-head > .link-button {
+  margin-left: auto;
+}
+
+/* A narrow pane shows the drawer in the board's place, scrolling with the page: its head stays in view. */
+@container pane (max-width: 900px) {
+  .jira-drawer {
+    overflow: visible;
+  }
+
+  .jira-drawer-head {
+    position: sticky;
+    /* Up to the pane's edge: a sticky box stops at the scroller's padding (`.pane-page`'s 24 px). */
+    top: -24px;
+    z-index: 1;
+    margin: -12px -12px 0;
+    padding: 12px;
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+    /* Opaque, so the issue scrolling under it does not show through. */
+    background: linear-gradient(var(--raised), var(--raised)), var(--solid);
+  }
+}
+
+.pane-head > .pane-back {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-left: -4px;
+  color: var(--muted);
+}
+
+.pane-head > .pane-back svg {
+  width: 14px;
+  height: 14px;
+}

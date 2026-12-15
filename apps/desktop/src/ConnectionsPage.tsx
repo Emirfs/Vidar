@@ -1,7 +1,8 @@
 /**
  * Settings › Connections: everything Vidar can connect to, on one page. Those in use come first with how
  * they are doing; the rest are one line each with a button that opens their page to add them. Every
- * connection stays optional (AGENTS.md): the page only lists them.
+ * connection stays optional (AGENTS.md): the page only lists them. Jira, Mail and GitHub are places of their
+ * own: their rows open those pages, outside Settings.
  */
 import type { PaneView, WorkspaceState } from "@vidar/protocol";
 import type { ReactNode } from "react";
@@ -11,9 +12,12 @@ import { useNav } from "./nav.tsx";
 import { type SettingsPage, settingsPages } from "./Settings.tsx";
 import { useStore } from "./store.tsx";
 
+/** The owner's places that hold a connection: Jira's board (behind its Connection button), Mail, GitHub. */
+type ConnectionPlace = Extract<PaneView["page"], "jira" | "mail" | "github">;
+
 interface Connection {
-  /** Its settings page, or the Jira board, which holds Jira's connection behind its Connection button. */
-  page: SettingsPage | Extract<PaneView["page"], "jira">;
+  /** Its settings page, or the place that holds it. */
+  page: SettingsPage | ConnectionPlace;
   label: string;
   /** What it is for, in plain words. */
   description: string;
@@ -107,7 +111,9 @@ export function ConnectionsPage() {
   const { go } = useNav();
   const owner = (workspace?.team.me.role ?? "owner") === "owner";
   const mine = new Set(settingsPages(owner).map((info) => info.page));
-  const rows = CONNECTIONS.filter((c) => (c.page === "jira" ? owner : mine.has(c.page))).map((c) => ({
+  const rows = CONNECTIONS.filter(({ page }) =>
+    page === "jira" || page === "mail" || page === "github" ? owner : mine.has(page),
+  ).map((c) => ({
     ...c,
     now: workspace ? c.status(workspace) : undefined,
   }));
