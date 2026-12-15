@@ -174,7 +174,7 @@ import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { MachinesView, WorkerLinkView } from "./machines.ts";
 import { MAIL_REQUESTS, MailView } from "./mail.ts";
-import { MemoryDraft, MemoryEntry, MemoryExcerpt, MemoryOrigin, MemoryRoute } from "./memory.ts";
+import { MemoryDraft, MemoryEntry, MemoryExcerpt, MemoryKind, MemoryOrigin, MemoryRoute } from "./memory.ts";
 import { Note, NoteHit, NoteSave, NoteSummary } from "./notes.ts";
 import { PoolPage } from "./pool.ts";
 import { Preferences } from "./preferences.ts";
@@ -271,7 +271,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 103;
+export const PROTOCOL_VERSION = 108;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1027,6 +1027,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("claude_code_import", IMPORT_REQUESTS.claude_code_import),
   request("claude_code_sync", IMPORT_REQUESTS.claude_code_sync),
   request("chat_search", IMPORT_REQUESTS.chat_search),
+  request("claude_code_session", IMPORT_REQUESTS.claude_code_session),
   request("mail_client_set", MAIL_REQUESTS.mail_client_set),
   request("mail_login", MAIL_REQUESTS.mail_login),
   request("mail_imap_add", MAIL_REQUESTS.mail_imap_add),
@@ -1081,6 +1082,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
     projectId: z.string().optional(),
     /** Only the cards from there (ADR 0047). */
     origin: MemoryOrigin.optional(),
+    /** Only the cards of this kind; a card without one is a fact. */
+    kind: MemoryKind.optional(),
   }),
   request("memory_save", { draft: MemoryDraft }),
   request("memory_forget", { memoryId: MemoryDraft.shape.id, revision: z.number().int().positive() }),
@@ -1420,6 +1423,8 @@ export const AckMessage = z.object({
   claudeImport: ClaudeImportReport.optional(),
   /** Set by `claude_code_import`. */
   claudeCodeImport: ClaudeCodeImportReport.optional(),
+  /** Set by `claude_code_session`: the read-only chat the session is kept as. */
+  sessionChatId: z.string().optional(),
   /** Set by `chat_search`. */
   chatHits: z.array(ChatSearchHit).optional(),
   memories: z.array(MemoryEntry).max(30).optional(),

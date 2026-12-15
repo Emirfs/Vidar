@@ -39,16 +39,16 @@ import {
   BoardIcon,
   BotIcon,
   BranchIcon,
+  CardsIcon,
   ChipIcon,
   CloseIcon,
   CubeIcon,
-  DocIcon,
   FieldIcon,
   HomeIcon,
   JiraIcon,
   MailIcon,
   Mark,
-  NotebookIcon,
+  NoteIcon,
   PlusIcon,
   SearchIcon,
   SettingsIcon,
@@ -85,7 +85,9 @@ import {
 } from "./layout.ts";
 import { MenuProvider } from "./menu.tsx";
 import { NewRunDialog } from "./NewRunDialog.tsx";
+import { NotesNav } from "./NotesNav.tsx";
 import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
+import { isNotesView } from "./notesStore.ts";
 import { useNotifications } from "./notify.ts";
 import { PeekLayer } from "./Peek.tsx";
 import { unique } from "./paletteMatch.ts";
@@ -366,8 +368,8 @@ const NAV_ITEMS: {
   {
     id: "notebook",
     spot: "tools",
-    label: msg("Notebook"),
-    icon: <NotebookIcon />,
+    label: msg("Notes"),
+    icon: <NoteIcon />,
     view: () => ({ page: "notebook" }),
     // Artifacts is its tab.
     current: (view) => familyOf("notebook")?.includes(view.page) === true,
@@ -376,7 +378,7 @@ const NAV_ITEMS: {
     id: "memory",
     spot: "tools",
     label: msg("Memory"),
-    icon: <DocIcon />,
+    icon: <CardsIcon />,
     view: () => ({ page: "memory" }),
     current: (view) => view.page === "memory",
   },
@@ -1546,43 +1548,54 @@ function Shell() {
               <span className="side-gap" data-tauri-drag-region />
               {inSpot("settings").map(railButton)}
             </div>
-            {(sidebarMode === "full" || narrow) && (
-              <div className="side-list">
-                <div className="side-list-head" data-tauri-drag-region>
-                  <LiveWordmark height={14} />
-                  <IconButton
-                    label={t("Filter conversations")}
-                    pressed={searchOpen}
-                    onClick={() => setSearchOpen((open) => !open)}
-                  >
-                    <SearchIcon />
-                  </IconButton>
-                  {narrow ? (
-                    <IconButton label={t("Close menu")} onClick={() => setMenuOpen(false)}>
-                      <CloseIcon />
-                    </IconButton>
-                  ) : (
+            {(sidebarMode === "full" || narrow) && isNotesView(focused.view) ? (
+              // The notes app in the focused pane: its notes, tags and memory in place of the conversations.
+              <NotesNav
+                view={focused.view}
+                narrow={narrow}
+                onCloseMenu={() => setMenuOpen(false)}
+                onCollapse={() => setSidebarMode("rail")}
+                collapseCombo={combosFor("sidebar", preferences.shortcuts)[0]}
+              />
+            ) : (
+              (sidebarMode === "full" || narrow) && (
+                <div className="side-list">
+                  <div className="side-list-head" data-tauri-drag-region>
+                    <LiveWordmark height={14} />
                     <IconButton
-                      label={t("Collapse sidebar")}
-                      combo={combosFor("sidebar", preferences.shortcuts)[0]}
-                      onClick={() => setSidebarMode("rail")}
+                      label={t("Filter conversations")}
+                      pressed={searchOpen}
+                      onClick={() => setSearchOpen((open) => !open)}
                     >
-                      <SidebarIcon />
+                      <SearchIcon />
                     </IconButton>
-                  )}
+                    {narrow ? (
+                      <IconButton label={t("Close menu")} onClick={() => setMenuOpen(false)}>
+                        <CloseIcon />
+                      </IconButton>
+                    ) : (
+                      <IconButton
+                        label={t("Collapse sidebar")}
+                        combo={combosFor("sidebar", preferences.shortcuts)[0]}
+                        onClick={() => setSidebarMode("rail")}
+                      >
+                        <SidebarIcon />
+                      </IconButton>
+                    )}
+                  </div>
+                  <button type="button" className="side-new" onClick={(event) => startNewChat(event)}>
+                    <PlusIcon />
+                    {t("New chat")}
+                  </button>
+                  <ConversationList
+                    visibleIds={visibleIds}
+                    focusedId={focusedConversation}
+                    renamingId={renamingChat}
+                    onRenameDone={() => setRenamingChat(undefined)}
+                    searching={searchOpen}
+                  />
                 </div>
-                <button type="button" className="side-new" onClick={(event) => startNewChat(event)}>
-                  <PlusIcon />
-                  {t("New chat")}
-                </button>
-                <ConversationList
-                  visibleIds={visibleIds}
-                  focusedId={focusedConversation}
-                  renamingId={renamingChat}
-                  onRenameDone={() => setRenamingChat(undefined)}
-                  searching={searchOpen}
-                />
-              </div>
+              )
             )}
           </nav>
           {narrow && menuOpen && (

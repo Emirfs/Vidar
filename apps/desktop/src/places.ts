@@ -38,7 +38,7 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
     hint: msg("Your tasks, from Backlog to Done"),
   },
   notebook: {
-    label: msg("Notebook"),
+    label: msg("Notes"),
     hint: msg("Your private notes"),
   },
   designs: {

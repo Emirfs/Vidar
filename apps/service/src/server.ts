@@ -2228,6 +2228,7 @@ export function startService({
             request.projectId,
             undefined,
             request.origin,
+            request.kind,
           ),
           memoryRoute: db.memoryRoute(actor.userId),
         };
@@ -2830,6 +2831,12 @@ export function startService({
         return undefined;
       case "chat_search":
         return { chatHits: chatImports.search(actor.userId, request.query, 30) };
+      case "claude_code_session": {
+        const chatId = chatImports.sessionChat(actor.userId, request.sessionId);
+        if (chatId === undefined || db.getChat(chatId) === undefined)
+          throw new RequestError("This Claude Code session is no longer kept.");
+        return { sessionChatId: chatId };
+      }
       case "chat_rename":
         chats.rename(request.chatId, request.title);
         return undefined;

@@ -11,6 +11,7 @@ import {
   type MemoryChange,
   type MemoryDraft,
   MemoryEntry,
+  type MemoryKind,
   type MemoryOrigin,
   MemoryView,
   memoryOrigin,
@@ -336,8 +337,8 @@ export class Memories {
 
   /**
    * The memory page's and `/recall`'s search: live cards (a project's own and the unscoped ones when a
-   * project is given; only those from `origin` when one is given), matched as `recall` matches them, newest
-   * first when the query is empty.
+   * project is given; only those from `origin` and of `kind` when given, a card without a kind being a
+   * fact), matched as `recall` matches them, newest first when the query is empty.
    */
   search(
     userId: string,
@@ -345,12 +346,14 @@ export class Memories {
     projectId?: string,
     limit = 30,
     origin?: MemoryOrigin,
+    kind?: MemoryKind,
   ): MemoryEntry[] {
     const scoped = this.#of(userId).filter(
       (entry) =>
         live(entry) &&
         (projectId === undefined || inScope(entry, projectId)) &&
-        (origin === undefined || memoryOrigin(entry.source) === origin),
+        (origin === undefined || memoryOrigin(entry.source) === origin) &&
+        (kind === undefined || (entry.kind ?? "fact") === kind),
     );
     const wanted = words(query);
     if (wanted.size === 0) return query.trim() === "" ? scoped.slice(0, limit) : [];

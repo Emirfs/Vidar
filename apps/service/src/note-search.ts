@@ -6,7 +6,7 @@
  * around the first match in its text.
  */
 import type { Database } from "bun:sqlite";
-import type { NoteHit } from "@vidar/protocol";
+import { NOTE_EXCERPT_CHARS, type NoteHit, readNote } from "@vidar/protocol";
 import { fold } from "./memory.ts";
 
 /** Migration 56: the search table, filled with the notes already written. */
@@ -27,22 +27,10 @@ interface NoteText {
   text: string;
 }
 
-/** The longest list excerpt and snippet, in characters. */
-const EXCERPT_CHARS = 160;
 /** How much of the text a snippet shows before the match. */
 const BEFORE_CHARS = 30;
 /** The most notes one search answers with. */
 const HITS = 100;
-
-/** The start of a note's text without Markdown's marks, for the list. */
-export function excerptOf(text: string): string {
-  return text
-    .replace(/^\s*(?:#{1,6}|[-*+>]|\d+\.)\s+/gm, "")
-    .replace(/[*_`~]/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, EXCERPT_CHARS);
-}
 
 /** The folded words of a search, up to 12; each matches the start of a word. */
 export function searchWords(query: string): string[] {
@@ -102,7 +90,7 @@ export function snippetOf(
   const flat = (part: string) => part.replace(/\s+/g, " ");
   const before = `${head > 0 ? "…" : ""}${flat(text.slice(head, from)).trimStart()}`;
   const match = flat(text.slice(from, to));
-  const room = Math.max(0, EXCERPT_CHARS - before.length - match.length);
+  const room = Math.max(0, NOTE_EXCERPT_CHARS - before.length - match.length);
   const tail = Math.min(text.length, to + room);
   const after = `${flat(text.slice(to, tail)).trimEnd()}${tail < text.length ? "…" : ""}`;
   return { snippet: before + match + after, mark: [before.length, before.length + match.length] };
@@ -135,7 +123,7 @@ export function noteSearch(db: Database): NoteSearch {
       if (words.length === 0) return [];
       return find.all(userId, words.map((word) => `"${word}"*`).join(" ")).map((note) => ({
         noteId: note.id,
-        ...(snippetOf(note.text, words) ?? { snippet: excerptOf(note.text) }),
+        ...(snippetOf(note.text, words) ?? { snippet: readNote(note.text).excerpt }),
       }));
     },
   };

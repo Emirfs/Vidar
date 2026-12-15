@@ -1074,8 +1074,8 @@ function ImportedNote({ chat }: { chat: ChatSummary }) {
     <li className="chat-imported" role="note">
       {chat.imported?.source === "claude-code"
         ? t(
-            "Imported from Claude Code on {date}. The earlier answers and tool calls are Claude Code's; what you send now goes to {model}, in the same folder.",
-            { date: day(chat.imported.at), model: chat.model },
+            "Imported from Claude Code on {date}, to read only. What was decided and learned in it is in Memory as cards.",
+            { date: day(chat.imported.at) },
           )
         : t(
             "Imported from Claude on {date}. The earlier answers are Claude's; what you send now goes to {model}. Files you uploaded to Claude are not in its export.",
@@ -1380,73 +1380,76 @@ function Conversation({
               since={messages?.findLast((message) => message.role === "user")?.at}
               lastStep={messages?.at(-1)?.at}
             />
-            <Composer
-              key={chat.id}
-              conversation={`chat:${chat.id}`}
-              // The plan is the composer's top line, folded until opened (ADR 0043).
-              {...(showPlan && plan?.kind === "todo" && plan.items.length > 0
-                ? { plan: <Plan items={plan.items} chatId={chat.id} compact /> }
-                : {})}
-              cwd={folder.trim() || "~"}
-              initialModel={chat.model}
-              initialAccountId={chat.accountId ?? ""}
-              {...(bot
-                ? {
-                    onModelPick: ({ model, accountId }) => ({
-                      type: "bot_set",
-                      botId: bot.id,
-                      model,
-                      accountId,
-                    }),
-                  }
-                : {})}
-              // Waiting on an approval or a question counts too: the agent's turn is not over.
-              busy={chat.status !== "idle"}
-              stop={{ type: "chat_stop", chatId: chat.id }}
-              queue={{
-                items: chat.queued,
-                drop: (queuedId) => ({ type: "chat_unqueue", chatId: chat.id, queuedId }),
-              }}
-              leading={<FolderPicker value={folder} onChange={setFolder} />}
-              withControls
-              profileFolder={folder}
-              usage={{
-                ...(chat.answeredBy === undefined ? {} : { answeredBy: chat.answeredBy }),
-                ...(chat.contextTokens === undefined ? {} : { contextTokens: chat.contextTokens }),
-                ...(chat.contextBreakdown === undefined ? {} : { contextBreakdown: chat.contextBreakdown }),
-                spend: chat,
-                keepWarm: {
-                  minutes: chat.keepWarmMinutes ?? 0,
-                  set: (minutes) => ({ type: "chat_keep_warm", chatId: chat.id, minutes }),
-                },
-              }}
-              placeholder={t("Reply…")}
-              onSend={(text, model, accountId, controls, mode, attachments) => {
-                const cwd = folder.trim() || "~";
-                return {
-                  type: "chat_send",
-                  chatId: chat.id,
-                  text,
-                  ...(attachments.length > 0 ? { attachments } : {}),
-                  controls,
-                  ...(mode === undefined ? {} : { mode }),
-                  ...(model === chat.model ? {} : { model }),
-                  ...(accountId === (chat.accountId ?? "") ? {} : { accountId }),
-                  ...(cwd === folderLabel(chat.cwd, home) ? {} : { cwd }),
-                };
-              }}
-              // The click itself creates the call: browsers play audio only after a user gesture.
-              onCall={() => setCall(new CallClient(chat.id, request, onCallEvent))}
-              commands={{
-                compact: { type: "chat_compact", chatId: chat.id },
-                clear: { type: "chat_clear", chatId: chat.id },
-                // This chat stays in its tab; the new one starts beside it in the same folder with the same model.
-                onNew: () => {
-                  startLike({ folder: folder.trim(), model: chat.model });
-                  open({ page: "new" }, "tab");
-                },
-              }}
-            />
+            {/* A Claude Code session is kept to read and to recall (ADR 0047): its work became memory cards. */}
+            {chat.imported?.source !== "claude-code" && (
+              <Composer
+                key={chat.id}
+                conversation={`chat:${chat.id}`}
+                // The plan is the composer's top line, folded until opened (ADR 0043).
+                {...(showPlan && plan?.kind === "todo" && plan.items.length > 0
+                  ? { plan: <Plan items={plan.items} chatId={chat.id} compact /> }
+                  : {})}
+                cwd={folder.trim() || "~"}
+                initialModel={chat.model}
+                initialAccountId={chat.accountId ?? ""}
+                {...(bot
+                  ? {
+                      onModelPick: ({ model, accountId }) => ({
+                        type: "bot_set",
+                        botId: bot.id,
+                        model,
+                        accountId,
+                      }),
+                    }
+                  : {})}
+                // Waiting on an approval or a question counts too: the agent's turn is not over.
+                busy={chat.status !== "idle"}
+                stop={{ type: "chat_stop", chatId: chat.id }}
+                queue={{
+                  items: chat.queued,
+                  drop: (queuedId) => ({ type: "chat_unqueue", chatId: chat.id, queuedId }),
+                }}
+                leading={<FolderPicker value={folder} onChange={setFolder} />}
+                withControls
+                profileFolder={folder}
+                usage={{
+                  ...(chat.answeredBy === undefined ? {} : { answeredBy: chat.answeredBy }),
+                  ...(chat.contextTokens === undefined ? {} : { contextTokens: chat.contextTokens }),
+                  ...(chat.contextBreakdown === undefined ? {} : { contextBreakdown: chat.contextBreakdown }),
+                  spend: chat,
+                  keepWarm: {
+                    minutes: chat.keepWarmMinutes ?? 0,
+                    set: (minutes) => ({ type: "chat_keep_warm", chatId: chat.id, minutes }),
+                  },
+                }}
+                placeholder={t("Reply…")}
+                onSend={(text, model, accountId, controls, mode, attachments) => {
+                  const cwd = folder.trim() || "~";
+                  return {
+                    type: "chat_send",
+                    chatId: chat.id,
+                    text,
+                    ...(attachments.length > 0 ? { attachments } : {}),
+                    controls,
+                    ...(mode === undefined ? {} : { mode }),
+                    ...(model === chat.model ? {} : { model }),
+                    ...(accountId === (chat.accountId ?? "") ? {} : { accountId }),
+                    ...(cwd === folderLabel(chat.cwd, home) ? {} : { cwd }),
+                  };
+                }}
+                // The click itself creates the call: browsers play audio only after a user gesture.
+                onCall={() => setCall(new CallClient(chat.id, request, onCallEvent))}
+                commands={{
+                  compact: { type: "chat_compact", chatId: chat.id },
+                  clear: { type: "chat_clear", chatId: chat.id },
+                  // This chat stays in its tab; the new one starts beside it in the same folder with the same model.
+                  onNew: () => {
+                    startLike({ folder: folder.trim(), model: chat.model });
+                    open({ page: "new" }, "tab");
+                  },
+                }}
+              />
+            )}
             {call && <CallView chat={chat} call={call} onClose={() => setCall(undefined)} />}
           </div>
         </MaybeAgents>

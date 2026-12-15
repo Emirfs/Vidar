@@ -11,6 +11,7 @@ import { FIELD } from "./tr/field.ts";
 import { GITHUB } from "./tr/github.ts";
 import { IMPORTS } from "./tr/imports.ts";
 import { MAIL } from "./tr/mail.ts";
+import { NOTES } from "./tr/notes.ts";
 import { PCB } from "./tr/pcb.ts";
 import { PLACES } from "./tr/places.ts";
 import { PREVIEW } from "./tr/preview.ts";
@@ -35,5 +36,6 @@ export const TR: Readonly<Record<string, string>> = {
   ...PREVIEW,
   ...TALK,
   ...TODAY,
+  ...NOTES,
   ...PLACES,
 };
