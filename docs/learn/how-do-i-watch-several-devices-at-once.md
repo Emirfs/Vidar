@@ -20,13 +20,13 @@ Two devices sit side by side, four make 2×2, nine make 3×3. `Nav.openGrid` add
 
 ## 2. Telling the boards apart: each device's face
 
-`DeviceIdentity.tsx` gives every device a colour and a monogram:
+Every device gets a colour and a monogram:
 
-- **The colour.** `deviceHue` sorts the devices by when they were added and gives the first ten a hue from
+- **The colour.** `deviceHue` (in `Face.tsx`, since boxes and bots share the face colours) sorts the devices by when they were added and gives the first ten a hue from
   a fixed list of ten far-apart hues; past ten the golden angle picks the next. The order never changes
   while a device lives, so its colour is the same on every screen. CSS turns the hue into `--id` with
   `oklch(...)`: every hue has the same lightness, so no board looks louder than another.
-- **The monogram.** `monogram` takes the initials of a two-word name, else its first two letters
+- **The monogram.** `monogram` (`DeviceIdentity.tsx`) takes the initials of a two-word name, else its first two letters
   ("Mitsubishi" → "Mi").
 - **`DeviceAvatar`** draws both. It is the pane's tab icon and sits at the top left of the pane. It beats
   once each time the board says something (an event, a heartbeat, a serial line: `useBeat` keys a small
