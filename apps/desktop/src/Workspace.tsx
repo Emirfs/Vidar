@@ -4,7 +4,7 @@
  */
 import type { LayoutTab, PaneLeaf, PaneNode, PaneView, RunStatus, WorkspaceState } from "@vidar/protocol";
 import { isBusy } from "@vidar/protocol";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
 import { AgentCanvas } from "./AgentCanvas.tsx";
 import { ArtifactsPage } from "./Artifacts.tsx";
@@ -34,6 +34,7 @@ import {
   AppearanceIcon,
   ArtifactIcon,
   AutopilotIcon,
+  BackIcon,
   BoardIcon,
   BotIcon,
   BranchIcon,
@@ -78,12 +79,13 @@ import { MemoryPage } from "./MemoryPage.tsx";
 import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
 import { useEnterOn } from "./motion.ts";
 import { NotebookPage } from "./NotebookPage.tsx";
-import { type Nav, NavContext, PaneFocusContext, type Placement } from "./nav.tsx";
+import { type Nav, NavContext, PaneBackContext, PaneFocusContext, type Placement } from "./nav.tsx";
 import { PaneError } from "./PaneError.tsx";
 import { PartsPage } from "./PartsPage.tsx";
 import { PlaceTabs } from "./PlaceTabs.tsx";
 import { PreviewButton } from "./PreviewPane.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
+import { noteScroll, noteView, paneBacks, popView, restoreScroll, useCanGoBack } from "./paneHistory.ts";
 import { familyOf, PLACES } from "./places.ts";
 import { mostUrgent, urgentLine } from "./quota.ts";
 import { RemotePage } from "./RemotePage.tsx";
@@ -364,10 +366,6 @@ function SettingsBody({ page }: { page: SettingsPage }) {
       <ConnectionsPage />
     ) : page === "gateways" ? (
       <GatewaysPage />
-    ) : page === "mail" ? (
-      <MailPage />
-    ) : page === "github" ? (
-      <GithubPage />
     ) : page === "schedules" ? (
       <SchedulesPage />
     ) : page === "projects" ? (
@@ -406,8 +404,6 @@ function PaneBody({
     case "accounts":
     case "connections":
     case "gateways":
-    case "mail":
-    case "github":
     case "schedules":
     case "projects":
     case "remote":
@@ -416,6 +412,18 @@ function PaneBody({
     case "appearance":
     case "import":
       return <SettingsBody page={view.page} />;
+    case "mail":
+      return (
+        <Page>
+          <MailPage />
+        </Page>
+      );
+    case "github":
+      return (
+        <Page>
+          <GithubPage />
+        </Page>
+      );
     case "new":
       return <NewConversation />;
     case "home":
@@ -623,6 +631,37 @@ function Pane({
   const rawOpen = runId !== undefined && rawRunId === runId;
   const toggleRaw = () => setRawRunId(rawOpen ? undefined : runId);
 
+  // The pane's way back (`paneHistory.ts`): the page's own step first (an open issue), else the view before.
+  const [pageBack, setPageBack] = useState<() => void>();
+  const registerBack = useCallback((back: () => void) => {
+    setPageBack(() => back);
+    return () => setPageBack((now) => (now === back ? undefined : now));
+  }, []);
+  const canGoBack = useCanGoBack(leaf.id);
+  const goBack =
+    pageBack ??
+    (canGoBack
+      ? () => {
+          const view = popView(leaf.id);
+          if (view) nav.go(view);
+        }
+      : undefined);
+  // What Back does changes with every render: no dependency list.
+  useEffect(() => {
+    if (!goBack) return;
+    paneBacks.set(leaf.id, goBack);
+    return () => {
+      if (paneBacks.get(leaf.id) === goBack) paneBacks.delete(leaf.id);
+    };
+  });
+  const backKeys = useShortcut("back");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `viewKey` names the view.
+  useLayoutEffect(() => {
+    const scroll = noteView(leaf.id, leaf.view, viewKey);
+    const scroller = bodyRef.current?.querySelector<HTMLElement>(".pane-scroll");
+    if (scroll !== undefined && scroll > 0 && scroller) restoreScroll(scroller, scroll);
+  }, [leaf.id, viewKey]);
+
   const closeKeys = useShortcut("close-pane");
   const zoomKeys = useShortcut("zoom");
   const entries: MenuEntry[] = [
@@ -740,6 +779,12 @@ function Pane({
       onFocusCapture={() => {
         if (!focused) actions.focus(tab, leaf.id);
       }}
+      // The mouse's back button, as in a browser.
+      onMouseUp={(event) => {
+        if (event.button !== 3 || !goBack) return;
+        event.preventDefault();
+        goBack();
+      }}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: double-click to zoom is a mouse shortcut; the button does the same. */}
       <header
@@ -770,6 +815,11 @@ function Pane({
           if (multiple && !(event.target as HTMLElement).closest("button")) actions.zoom(tab, leaf.id);
         }}
       >
+        {goBack && (
+          <IconButton label={t("Back")} combo={backKeys} className="pane-back" onClick={goBack}>
+            <BackIcon />
+          </IconButton>
+        )}
         {info.face ? (
           <Face {...info.face} size="small" />
         ) : (
@@ -827,13 +877,22 @@ function Pane({
           </IconButton>
         </div>
       </header>
-      <div className="pane-body" ref={bodyRef}>
+      <div
+        className="pane-body"
+        ref={bodyRef}
+        onScrollCapture={(event) => {
+          const target = event.target as HTMLElement;
+          if (target.classList.contains("pane-scroll")) noteScroll(leaf.id, target.scrollTop);
+        }}
+      >
         <NavContext.Provider value={nav}>
           <PaneFocusContext.Provider value={focused}>
-            {/* A view that fails shows its error here; the rest of the window keeps working. */}
-            <PaneError key={viewKey}>
-              <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
-            </PaneError>
+            <PaneBackContext.Provider value={registerBack}>
+              {/* A view that fails shows its error here; the rest of the window keeps working. */}
+              <PaneError key={viewKey}>
+                <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
+              </PaneError>
+            </PaneBackContext.Provider>
           </PaneFocusContext.Provider>
         </NavContext.Provider>
       </div>

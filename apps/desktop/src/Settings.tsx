@@ -3,7 +3,8 @@
  * Each settings page is still its own page kind in the layout (`accounts`, `gateways`, …), so a stored
  * layout and every link to a page keep working; this frame only puts the five sections beside whichever
  * page a pane shows, and a section's other pages above it: tabs for the agent's pages, a way back to the
- * list for a connection.
+ * list for a connection. GitHub and Mail are places of their own on the rail, not settings pages: the
+ * Connections list opens them as pages without this frame.
  */
 import type { PaneView } from "@vidar/protocol";
 import { type ReactNode, useEffect, useRef } from "react";
@@ -19,8 +20,6 @@ export type SettingsPage =
   | "projects"
   | "connections"
   | "gateways"
-  | "mail"
-  | "github"
   | "remote"
   | "import"
   | "team";
@@ -42,8 +41,6 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
   { page: "projects", label: msg("Projects"), ownerOnly: true },
   { page: "connections", label: msg("Connections") },
   { page: "gateways", label: msg("Telegram & WhatsApp"), ownerOnly: true },
-  { page: "mail", label: msg("Mail accounts"), ownerOnly: true },
-  { page: "github", label: msg("GitHub"), ownerOnly: true },
   { page: "remote", label: msg("Remote access"), ownerOnly: true },
   { page: "import", label: msg("Import") },
   { page: "team", label: msg("Team") },
@@ -92,7 +89,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: msg("Connections"),
     description: msg("Telegram, WhatsApp, Jira, mail, GitHub, remote access and imports, on one page"),
     icon: <GatewayIcon />,
-    pages: ["connections", "gateways", "mail", "github", "remote", "import"],
+    pages: ["connections", "gateways", "remote", "import"],
     subpages: "back",
   },
   {

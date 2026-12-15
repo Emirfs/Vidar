@@ -144,8 +144,8 @@ const JIRA_DRAFT = /^Comment on ([A-Z][A-Z0-9]*-\d+):\s*([\s\S]*)$/;
 
 /** How long a finished conversation stays in the Done lane. */
 const DONE_FOR_MS = 12 * 3_600_000;
-/** How many finished conversations each variant shows, the latest first. */
-const DONE_SHOWN: Record<HomeVariant, number> = { panel: 3, board: 8 };
+/** How many finished conversations each variant shows, the latest first: the board shows every one. */
+const DONE_SHOWN: Record<HomeVariant, number> = { panel: 3, board: Number.POSITIVE_INFINITY };
 
 /** The side panel's compact cards, or the full board on the Home page. */
 export type HomeVariant = "panel" | "board";
@@ -828,18 +828,9 @@ function LaneHead({ lane, count }: { lane: Lane; count: number }) {
 /**
  * Home's cards in three lanes, Waiting for you, Working and Done: `panel` stacks compact cards with the
  * usage bars at the foot (the side panel); `board` lays out the lanes as columns of full cards, with the
- * last steps, the live thinking and a line to each agent (the Home page, and Home widened over the panes,
- * whose way back is the board head's `action`).
+ * last steps, the live thinking and a line to each agent (the Home page).
  */
-export function HomeCards({
-  variant,
-  action,
-  children,
-}: {
-  variant: HomeVariant;
-  action?: ReactNode;
-  children?: ReactNode;
-}) {
+export function HomeCards({ variant, children }: { variant: HomeVariant; children?: ReactNode }) {
   const { workspace } = useStore();
   const update = useUpdate();
   const now = useNow(1000);
@@ -916,7 +907,6 @@ export function HomeCards({
           })}
         </span>
         <UsageBars variant="board" />
-        {action}
       </header>
       {children}
       <div className="hc-lanes">
