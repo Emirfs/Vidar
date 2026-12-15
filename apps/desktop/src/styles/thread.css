@@ -1,0 +1,400 @@
+/* ==========================================================================================================
+ * The thread by turns (`Turns.tsx`): the user's bubble under "You · 10:48"; each agent turn as one block with
+ * a thinking fold, a tool fold (one quiet row per step, edits as a card with a short diff), its answer and
+ * chips for the files it changed. Class hooks for the look settings: `.turn`, `.turn-user`, `.turn-agent`,
+ * `.turn-think`, `.turn-tools`; `.turn-face` is the slot a face fills. Loaded after styles.css.
+ * ======================================================================================================== */
+.chat-when {
+  display: block;
+  margin-bottom: 1px;
+  color: var(--meta);
+  font-size: calc(11px * var(--text-scale));
+  white-space: nowrap;
+}
+
+.turn-agent {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.turn-rest {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.turn-face:empty {
+  display: none;
+}
+
+/* The two fold heads: a quiet line with a chevron that turns when open. */
+.turn-fold-head {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.93em;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.turn-tools .turn-fold-head {
+  color: var(--meta);
+}
+
+.turn-fold-head::-webkit-details-marker,
+.turn-step summary::-webkit-details-marker {
+  display: none;
+}
+
+.turn-fold-head:hover,
+.turn-tools .turn-fold-head:hover {
+  color: var(--text);
+}
+
+.turn-chevron {
+  display: inline-flex;
+  color: var(--meta);
+  transform: rotate(-90deg);
+  transition: transform var(--fast) var(--ease);
+}
+
+.turn-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+
+details[open] > summary > .turn-chevron {
+  transform: none;
+}
+
+/* Thinking: a small ring, still once the thought is stored, turning while it streams. */
+.turn-spin {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--meta);
+  opacity: 0.5;
+  mask: radial-gradient(circle, transparent 5px, #000 5.5px);
+}
+
+.turn-think[data-live] .turn-spin {
+  background: conic-gradient(from 0deg, var(--signal), transparent 70%);
+  opacity: 1;
+  animation: turn-spin 1s linear infinite;
+}
+
+/* A face in the slot stands for the agent: the ring beside it goes. */
+.turn-face:not(:empty) + .turn-spin {
+  display: none;
+}
+
+@keyframes turn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.turn-shimmer {
+  background: linear-gradient(90deg, var(--muted) 0%, var(--text) 45%, var(--muted) 90%);
+  background-size: 200% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: turn-shimmer 1.6s linear infinite;
+}
+
+@keyframes turn-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.turn-think-body {
+  margin: 6px 0 2px 6px;
+  padding: 2px 0 2px 13px;
+  border-left: 2px solid var(--edge);
+  color: var(--muted);
+  font-size: 0.93em;
+  font-style: italic;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.turn-think-body p {
+  margin: 0 0 6px;
+}
+
+.turn-think-body p:last-child {
+  margin: 0;
+}
+
+.turn-think-body .agent-tag {
+  margin-right: 6px;
+  font-style: normal;
+}
+
+/* Tool calls: one row per step in a bordered list. */
+.turn-steps {
+  margin: 4px 0 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  list-style: none;
+}
+
+.turn-steps > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.turn-step summary {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  color: var(--muted);
+  font-size: 0.92em;
+  white-space: nowrap;
+  cursor: pointer;
+  list-style: none;
+}
+
+.turn-step summary:hover,
+.turn-step details[open] > summary {
+  background: var(--hover, var(--raised));
+}
+
+.turn-step-verb {
+  flex: none;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.turn-step-input {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  text-overflow: ellipsis;
+}
+
+.turn-step-end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--meta);
+  font-size: 0.92em;
+  font-variant-numeric: tabular-nums;
+}
+
+.turn-ok {
+  color: var(--done);
+}
+
+.turn-failed,
+.turn-step[data-state="failed"] .turn-step-verb,
+.turn-edit[data-state="failed"] .turn-step-verb {
+  color: var(--error);
+}
+
+.turn-step-output {
+  max-height: 320px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  background: var(--ground);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: calc(11.5px * var(--text-scale));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.turn-step-reason {
+  display: block;
+  padding: 0 10px 6px;
+  overflow: hidden;
+  color: var(--error);
+  font-size: 0.88em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turn-say {
+  padding: 6px 10px;
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+.chat-thread .turn-say .markdown {
+  color: var(--muted);
+  font-size: 1em;
+  line-height: 1.55;
+}
+
+.chat-thread .turn-say .markdown > :last-child {
+  margin-bottom: 0;
+}
+
+/* An edit: the file and its counts, then its lines as a short diff. */
+.turn-edit {
+  background: rgb(0 0 0 / 0.12);
+}
+
+.turn-edit-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 0.92em;
+  white-space: nowrap;
+}
+
+.turn-edit-path {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.turn-edit-path:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.turn-add {
+  color: var(--done);
+  font-family: var(--font-mono);
+}
+
+.turn-del {
+  color: var(--error);
+  font-family: var(--font-mono);
+}
+
+.turn-diff {
+  padding: 5px 0;
+  overflow: hidden;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: calc(11.5px * var(--text-scale));
+  line-height: 1.7;
+  white-space: pre;
+}
+
+.turn-diff > span {
+  display: block;
+  padding: 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.turn-diff > span[data-sign="-"] {
+  background: color-mix(in srgb, var(--error) 9%, transparent);
+  color: color-mix(in srgb, var(--error) 75%, var(--text));
+}
+
+.turn-diff > span[data-sign="+"] {
+  background: color-mix(in srgb, var(--done) 9%, transparent);
+  color: color-mix(in srgb, var(--done) 75%, var(--text));
+}
+
+.turn-diff > .turn-diff-more {
+  color: var(--meta);
+  font-family: inherit;
+}
+
+/* The turn's files: its time, then a chip per file. */
+.turn-files-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--meta);
+  font-size: calc(12px * var(--text-scale));
+}
+
+.turn-chip {
+  display: inline-flex;
+  height: 24px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--raised);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: calc(11.5px * var(--text-scale));
+  cursor: pointer;
+}
+
+.turn-chip:hover {
+  border-color: color-mix(in srgb, var(--signal) 50%, transparent);
+}
+
+.turn-chip svg {
+  width: 13px;
+  height: 13px;
+  color: var(--done);
+}
+
+.turn-chip[data-change="deleted"] .turn-chip-name,
+.turn-files[data-undone] .turn-chip-name {
+  text-decoration: line-through;
+}
+
+.turn-files[data-undone] .turn-chip {
+  opacity: 0.6;
+}
+
+.turn-files-undo {
+  display: inline-flex;
+  height: 24px;
+  align-items: center;
+  margin-left: 4px;
+  padding: 0;
+  font-size: inherit;
+}
+
+.turn-files .approval-actions {
+  margin-top: 8px;
+}
+
+/* A turn arriving rises in like the thread's other rows (styles.css, "What arrives in a thread"). */
+.chat-thread > .turn-agent:nth-last-child(-n + 6) {
+  animation: vidar-rise 260ms var(--ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-thread > .turn-agent,
+  .turn-think[data-live] .turn-spin,
+  .turn-shimmer {
+    animation: none;
+  }
+}

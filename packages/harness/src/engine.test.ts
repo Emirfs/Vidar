@@ -873,8 +873,8 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     expect(checkpoint).toMatchObject({
       turn: 1,
       files: [
-        { path: "note.txt", change: "modified" },
-        { path: "sub/fresh.txt", change: "added" },
+        { path: "note.txt", change: "modified", added: 1, removed: 3 },
+        { path: "sub/fresh.txt", change: "added", added: 1, removed: 0 },
       ],
     });
     // The checkpoint goes out before the run reports idle.

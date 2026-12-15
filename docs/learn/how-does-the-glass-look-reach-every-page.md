@@ -27,11 +27,11 @@ composite what is under the pane on every frame something changes there. On a we
 the cost ADR 0043 removed. So blur 0 sets `data-blur="off"` and the rule that adds the filter no longer
 matches at all.
 
-**Chat layouts and thinking are only CSS.** `data-chat-style="spine"` draws a line and a dot on every
+**Chat layouts are only CSS.** `data-chat-style="spine"` draws a line and a dot on every
 `.chat-thread > li` and turns the owner's bubble into a card with an accent edge; `console` sets the thread
-in Geist Mono and puts `❯` before the owner's lines. `data-thinking="hidden"` hides the thinking card
-(`details.thread-thinking` from `RunView.tsx`), and `open` shows its content even while the `<details>` is
-closed, through `::details-content`. When the thread's markup changes, these selectors move with it.
+in Geist Mono and puts `❯` before the owner's lines; the owner's message is `.turn-user`, an agent turn
+`.turn-agent`. Thinking is the one mode not in CSS: `useThinkingMode` (`Turns.tsx`) reads `data-thinking` and
+drops the thinking folds (hidden) or starts them open (open).
 
 **The controls.** `LookControls` (`LookPopover.tsx`) saves with `preferences_set`. A slider calls
 `applyLook` at once for a live preview and saves 250 ms after it stops, so dragging does not send a request

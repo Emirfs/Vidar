@@ -77,7 +77,7 @@ describe("ClaudeTranslator", () => {
     expect(t.translate(init).events).toEqual([]);
   });
 
-  test("maps tool_use and tool_result blocks and skips thinking", () => {
+  test("maps thinking, tool_use and tool_result blocks; empty thinking emits nothing", () => {
     const t = new ClaudeTranslator();
     expect(t.translate(toolUse).events).toEqual([
       {
@@ -89,6 +89,20 @@ describe("ClaudeTranslator", () => {
     ]);
     expect(t.translate(toolResult).events).toEqual([
       { kind: "tool_result", callId: "toolu_01", ok: true, output: "(PowerShell completed with no output)" },
+    ]);
+    const thought = frame({
+      type: "assistant",
+      parent_tool_use_id: null,
+      message: {
+        content: [
+          { type: "thinking", thinking: "  The file is missing.\n" },
+          { type: "text", text: "Creating it." },
+        ],
+      },
+    });
+    expect(t.translate(thought).events).toEqual([
+      { kind: "thinking", text: "The file is missing." },
+      { kind: "message", role: "assistant", text: "Creating it." },
     ]);
   });
 

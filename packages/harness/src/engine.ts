@@ -814,6 +814,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       emit({
         kind: "thinking",
         text: thought.length > THINKING_CHARS ? `${thought.slice(0, THINKING_CHARS)}\n…` : thought,
+        ms: Date.now() - sentAt,
         ...tagOf(agent),
       });
     const { usage } = message;
@@ -1615,7 +1616,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       kind: "checkpoint",
       checkpointId: checkpoint.id,
       turn: checkpoint.turn,
-      files: checkpoint.files.map(({ path, change }) => ({ path, change })),
+      files: checkpoint.files.map(({ path, change, added, removed }) => ({
+        path,
+        change,
+        ...(added === undefined ? {} : { added }),
+        ...(removed === undefined ? {} : { removed }),
+      })),
     });
   };
 

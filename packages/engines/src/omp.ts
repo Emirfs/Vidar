@@ -197,15 +197,17 @@ export class OmpTranslator {
       this.provider = provider;
       events.push({ kind: "model", model, ...(provider === undefined ? {} : { provider }) });
     }
-    const text = Array.isArray(message.content)
-      ? message.content
-          .filter(
-            (block): block is Frame =>
-              isRecord(block) && block.type === "text" && typeof block.text === "string",
-          )
-          .map((block) => block.text as string)
-          .join("\n\n")
-      : "";
+    const content = Array.isArray(message.content) ? message.content.filter(isRecord) : [];
+    const thought = content
+      .flatMap((block) =>
+        block.type === "thinking" && typeof block.thinking === "string" ? [block.thinking] : [],
+      )
+      .join("\n\n")
+      .trim();
+    if (thought !== "") events.push({ kind: "thinking", text: thought });
+    const text = content
+      .flatMap((block) => (block.type === "text" && typeof block.text === "string" ? [block.text] : []))
+      .join("\n\n");
     if (text.trim() !== "") events.push({ kind: "message", role: "assistant", text });
 
     const usage = isRecord(message.usage) ? message.usage : undefined;
