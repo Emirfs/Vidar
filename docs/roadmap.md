@@ -1151,16 +1151,42 @@ of what Vidar already has and each its own pull request, agreed with the owner b
 in the installed app on the owner's data. Nothing Vidar has is removed.
 
 1. ✓ The repository is active again: the archive notes are gone.
-2. Jira as a board: columns named after Jira's own statuses, a card per issue, a side panel with the
+2. ✓ Jira as a board: columns named after Jira's own statuses, a card per issue, a side panel with the
    description, comments, drafts waiting for approval and the issue's assignment (folder, GitHub repository,
    and an agent: a new session on any engine with an account, or an existing bot or chat). Assignments stay in
-   Vidar's database; Jira gets nothing but approved drafts.
-3. A box's screen: one line of status in plain words; sections Status, Bot, Work done, Protocols, Labeling;
+   Vidar's database; Jira gets nothing but approved drafts (#68).
+
+   Checked in the installed 0.3.0 on the owner's Jira, reading only:
+   - 23 issues under the site's own columns (Yapılacaklar, Devam Ediyor, Tamam);
+   - an issue's panel with its comment, the waiting approvals and the assignment.
+
+   Assigning, starting a session and handing to a bot or a chat were tried against the fake Jira only.
+3. ✓ A box's screen: one line of status in plain words; sections Status, Bot, Work done, Protocols, Labeling;
    Work done reads the box's home folder (journal, notes, reports, goals and events); protocol cards as
-   tables.
-4. Agents write to each other across engines (Vidar's agent, Claude Code runs, bots, chats), with delivery
-   when the receiver is idle, a per-pair limit and held messages; a Conversations page.
-5. A Today page: the day's events from every source and a written summary per day.
+   tables (#67).
+
+   Checked in the installed 0.3.0 on the owner's MHI box:
+   - the status line;
+   - the journal of 7 December as cards;
+   - the protocol card with 9 commands and 13 fields, its evidence opened by a click.
+
+   Not tried: an online box with live heartbeats.
+4. ✓ Agents write to each other across engines (Vidar's agent, Claude Code runs, bots, chats), with delivery
+   when the receiver is idle, a per-pair limit and held messages; a Conversations page (#70).
+
+   Checked in the installed 0.3.0 with a real model:
+   - two Vidar chats exchanged "ok";
+   - a Claude Code run received "ok" and answered in its own run.
+
+   Claude Code runs receive only, by the owner's choice. Not tried for real: a held thread.
+5. ✓ A Today page: the day's events from every source and a written summary per day (#69, #73).
+
+   Checked in the installed 0.3.0 on the owner's data:
+   - 14 December read 837 items (596 from chats, 228 commits, 6 Jira, 7 GitHub);
+   - 15 December showed the owner's pull requests from `gh`;
+   - "Prepare the summary" kept the counted summary, because the lead bot was off.
+
+   The counted summary quoted Claude Desktop's wrapper blocks; #73 leaves them out.
 6. Turkish, plain product text and a simpler sidebar, within the design line (ADR 0043).
 
 Not now: plain terminal tabs and a `vidar` command for agents in a shell.
