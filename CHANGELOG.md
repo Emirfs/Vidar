@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.4.0](https://github.com/Emirfs/Vidar/compare/v0.3.1...v0.4.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* the Jira page shows Jira's own board: its columns, the active sprint, the backlog apart ([#77](https://github.com/Emirfs/Vidar/issues/77))
+* the task board without Jira, bulk delete, and no intro paragraphs ([#76](https://github.com/Emirfs/Vidar/issues/76))
+
+### Features
+
+* the Jira page shows Jira's own board: its columns, the active sprint, the backlog apart ([#77](https://github.com/Emirfs/Vidar/issues/77)) ([942af52](https://github.com/Emirfs/Vidar/commit/942af52bf45f9cbfd40c00cfb19a175dda0a39e9))
+* the task board without Jira, bulk delete, and no intro paragraphs ([#76](https://github.com/Emirfs/Vidar/issues/76)) ([85f1322](https://github.com/Emirfs/Vidar/commit/85f1322f68325da2761fdfdda1d49803a997f4ff))
+
+
+### Fixes
+
+* **desktop:** the version at the bottom right checks for and installs updates, every 5 minutes ([#75](https://github.com/Emirfs/Vidar/issues/75)) ([0de170a](https://github.com/Emirfs/Vidar/commit/0de170addbf42f75604d9501adc0c65d4452494d))
+
 ## [0.3.1](https://github.com/Emirfs/Vidar/compare/v0.3.0...v0.3.1) (2026-12-15)
 
 
