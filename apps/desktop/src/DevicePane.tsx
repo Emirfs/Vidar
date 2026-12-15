@@ -44,7 +44,7 @@ import { type MenuEntry, useMenu } from "./menu.tsx";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { Plan, toolInputLine } from "./RunView.tsx";
-import { useStore } from "./store.tsx";
+import { useStore, useStream } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
 
 /** Fields of an event that are bookkeeping, not telemetry. */
@@ -642,8 +642,7 @@ function useActivity(
   items: readonly TimelineItem[],
   said: boolean,
 ): Activity | null | undefined {
-  const { streams } = useStore();
-  const stream = device.chatId ? streams.get(`chat:${device.chatId}`) : undefined;
+  const stream = useStream(device.chatId ? `chat:${device.chatId}` : undefined);
   const working = device.agent.state === "thinking" || device.agent.state === "acting";
   return useMemo(() => {
     const results = new Map<string, boolean>();

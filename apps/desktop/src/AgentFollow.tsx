@@ -32,7 +32,7 @@ import { msg, plural, t } from "./i18n.tsx";
 import { AgentIcon, BotIcon, ChatIcon, ChevronIcon, ChipIcon, RunsIcon, SplitRightIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { useNav } from "./nav.tsx";
-import { useStore } from "./store.tsx";
+import { useStore, useStream } from "./store.tsx";
 import { timeAgo, useNow, WorkingWave } from "./ui.tsx";
 
 /** How the panel sits beside the thread: open or hidden, its share of the width, and whether enlarged. */
@@ -501,7 +501,7 @@ function FollowCard({
   /** What that conversation is called on the card. */
   us: string;
 }): ReactNode {
-  const { workspace, streams } = useStore();
+  const { workspace } = useStore();
   const { open } = useNav();
   const conversation = conversationOf(entry, workspace);
   const items = threads(conversation);
@@ -512,7 +512,7 @@ function FollowCard({
   const name = shortTitle(fullName);
   const messages = useMemo(() => exchangeWith(usItems ?? [], entry.node), [usItems, entry.node]);
   const steps = useMemo(() => latestSteps(items ?? [], 8), [items]);
-  const stream = conversation ? streams.get(`${conversation.kind}:${conversation.id}`) : undefined;
+  const stream = useStream(conversation ? `${conversation.kind}:${conversation.id}` : undefined);
   const live = busy ? stream?.text || stream?.thinking || undefined : undefined;
   const last = steps.at(-1);
   const lastAt = last && last.at > entry.lastAt ? last.at : entry.lastAt;

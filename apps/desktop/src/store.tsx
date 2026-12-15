@@ -17,7 +17,16 @@ import {
   type TodayView,
   type WorkspaceState,
 } from "@vidar/protocol";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { t } from "./i18n.tsx";
 import { pairAgainIfUnpaired, SERVICE_URL } from "./pwa.ts";
 
@@ -51,8 +60,6 @@ export interface ServiceStore {
   events: ReadonlyMap<string, readonly StoredRunEvent[]>;
   /** Opened chats only (see `openChat`), ordered by seq. */
   chatMessages: ReadonlyMap<string, readonly ChatMessage[]>;
-  /** The answer each opened chat is writing right now. */
-  drafts: ReadonlyMap<string, string>;
   /** Opened chats as `chat_open` answered: one older than `workspace.chats` lists still shows (ADR 0025). */
   openedChats: ReadonlyMap<string, ChatSummary>;
   raw: ReadonlyMap<string, readonly string[]>;
@@ -64,11 +71,6 @@ export interface ServiceStore {
   ledger?: LedgerReport;
   /** Each day's Today page this window asked for (`today_get`) or the service pushed while making it. */
   today: ReadonlyMap<string, TodayView>;
-  /**
-   * What each agent is writing and thinking right now (`agent_stream`), by `chat:<id>` or `run:<id>`: the
-   * current model call's text so far, kept until a stored message or thinking event replaces it.
-   */
-  streams: ReadonlyMap<string, AgentStreamText>;
   /** Recent events of each ESP device since this window connected, newest last (heartbeats included). */
   deviceEvents: ReadonlyMap<string, readonly DeviceEvent[]>;
   /** What each device printed on its USB serial port since this window opened. */
@@ -105,15 +107,47 @@ export interface AgentStreamText {
 /** How much of a live stream is kept: enough to read along, not a transcript. */
 const STREAM_LIMIT = 6_000;
 
-/** A stored answer or thinking ends the live text it was streamed from. */
-/** The map without one agent's live text. */
-const clearStream = (map: ReadonlyMap<string, AgentStreamText>, key: string) => {
-  if (!map.has(key)) return map;
-  const next = new Map(map);
-  next.delete(key);
-  return next;
-};
+/**
+ * Text that grows piece by piece while a model writes, by key. It lives outside the store's context: a
+ * piece arrives many times a second, and each would redraw every component that reads the store. Only
+ * the components showing that key hear it (`useDraft`, `useStream`).
+ */
+class LiveTexts<T> {
+  #values = new Map<string, T>();
+  #listeners = new Map<string, Set<() => void>>();
 
+  get = (key: string): T | undefined => this.#values.get(key);
+
+  /** Replaces the key's value; undefined ends it. */
+  set(key: string, value: T | undefined): void {
+    if (value === undefined ? !this.#values.has(key) : this.#values.get(key) === value) return;
+    if (value === undefined) this.#values.delete(key);
+    else this.#values.set(key, value);
+    for (const listener of this.#listeners.get(key) ?? []) listener();
+  }
+
+  subscribe = (key: string, listener: () => void): (() => void) => {
+    const listeners = this.#listeners.get(key) ?? new Set();
+    this.#listeners.set(key, listeners);
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+      if (listeners.size === 0) this.#listeners.delete(key);
+    };
+  };
+}
+
+interface Live {
+  /** The answer each opened chat is writing right now, by chat id. */
+  drafts: LiveTexts<string>;
+  /**
+   * What each agent is writing and thinking right now (`agent_stream`), by `chat:<id>` or `run:<id>`: the
+   * current model call's text so far, kept until a stored message or thinking event replaces it.
+   */
+  streams: LiveTexts<AgentStreamText>;
+}
+
+/** A stored answer or thinking ends the live text it was streamed from. */
 const endsStream = (event: RunEvent | undefined): boolean =>
   event?.kind === "thinking" || event?.kind === "message" || event?.kind === "status";
 
@@ -132,11 +166,35 @@ const DEVICE_EVENT_LIMIT = 300;
 const SERIAL_LIMIT = 1_000;
 
 const Context = createContext<ServiceStore | undefined>(undefined);
+const LiveContext = createContext<Live | undefined>(undefined);
 
 export function useStore(): ServiceStore {
   const store = useContext(Context);
   if (!store) throw new Error("useStore outside <ServiceProvider>");
   return store;
+}
+
+const noSubscription = () => () => {};
+
+function useLive<T>(pick: (live: Live) => LiveTexts<T>, key: string | undefined): T | undefined {
+  const live = useContext(LiveContext);
+  if (!live) throw new Error("useLive outside <ServiceProvider>");
+  const texts = pick(live);
+  const subscribe = useCallback(
+    (listener: () => void) => (key === undefined ? noSubscription() : texts.subscribe(key, listener)),
+    [texts, key],
+  );
+  return useSyncExternalStore(subscribe, () => (key === undefined ? undefined : texts.get(key)));
+}
+
+/** The answer an opened chat is writing right now; redraws its caller on every piece, nothing else. */
+export function useDraft(chatId: string | undefined): string | undefined {
+  return useLive((live) => live.drafts, chatId);
+}
+
+/** What an agent (`chat:<id>` or `run:<id>`) is writing and thinking right now, as it streams. */
+export function useStream(key: string | undefined): AgentStreamText | undefined {
+  return useLive((live) => live.streams, key);
 }
 
 /** Merges by seq: history and live frames can overlap after a reconnect. */
@@ -164,7 +222,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const [workspace, setWorkspace] = useState<WorkspaceState>();
   const [events, setEvents] = useState<ReadonlyMap<string, readonly StoredRunEvent[]>>(new Map());
   const [chatMessages, setChatMessages] = useState<ReadonlyMap<string, readonly ChatMessage[]>>(new Map());
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
+  const [live] = useState<Live>(() => ({ drafts: new LiveTexts(), streams: new LiveTexts() }));
   const [openedChatSummaries, setOpenedChats] = useState<ReadonlyMap<string, ChatSummary>>(new Map());
   const [raw, setRaw] = useState<ReadonlyMap<string, readonly string[]>>(new Map());
   const [models, setModels] = useState<readonly ModelView[]>([]);
@@ -173,7 +231,6 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const [today, setToday] = useState<ReadonlyMap<string, TodayView>>(new Map());
   const [deviceEvents, setDeviceEvents] = useState<ReadonlyMap<string, readonly DeviceEvent[]>>(new Map());
   const [deviceSerial, setDeviceSerial] = useState<ReadonlyMap<string, readonly SerialLine[]>>(new Map());
-  const [streams, setStreams] = useState<ReadonlyMap<string, AgentStreamText>>(new Map());
   const [agentProfiles, setAgentProfiles] = useState<ReadonlyMap<string, AgentProfiles>>(new Map());
   const [generation, setGeneration] = useState(0);
 
@@ -198,7 +255,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
     return true;
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `generation` is the manual reconnect trigger.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `generation` is the manual reconnect trigger; `live` never changes.
   useEffect(() => {
     let timer: number | undefined;
     let delay = RETRY_MIN_MS;
@@ -251,9 +308,9 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
               new Map(map).set(message.runId, mergeBySeq<StoredRunEvent>(map.get(message.runId), [message])),
             );
             if (endsStream(message.event) && message.event.kind !== "status")
-              setStreams((map) => clearStream(map, `run:${message.runId}`));
+              live.streams.set(`run:${message.runId}`, undefined);
             else if (message.event.kind === "status" && message.event.status !== "working")
-              setStreams((map) => clearStream(map, `run:${message.runId}`));
+              live.streams.set(`run:${message.runId}`, undefined);
             break;
           case "run_raw":
             setRaw((map) => {
@@ -291,12 +348,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
             const { chatId, draft, chat } = message;
             if (chat) setOpenedChats((map) => new Map(map).set(chatId, chat));
             setChatMessages((map) => new Map(map).set(chatId, mergeBySeq(map.get(chatId), message.messages)));
-            setDrafts((map) => {
-              const next = new Map(map);
-              if (draft === undefined) next.delete(chatId);
-              else next.set(chatId, draft);
-              return next;
-            });
+            live.drafts.set(chatId, draft);
             break;
           }
           case "chat_message": {
@@ -306,21 +358,14 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
               new Map(map).set(chatId, mergeBySeq(map.get(chatId), [message.message])),
             );
             // A stored message ends (or starts) an answer: the draft it was built from is over.
-            setDrafts((map) => {
-              if (!map.has(chatId)) return map;
-              const next = new Map(map);
-              next.delete(chatId);
-              return next;
-            });
+            live.drafts.set(chatId, undefined);
             if (message.message.role === "assistant" || endsStream(message.message.event))
-              setStreams((map) => clearStream(map, `chat:${chatId}`));
+              live.streams.set(`chat:${chatId}`, undefined);
             break;
           }
           case "chat_delta":
             if (!openedChats.current.has(message.chatId)) break;
-            setDrafts((map) =>
-              new Map(map).set(message.chatId, (map.get(message.chatId) ?? "") + message.text),
-            );
+            live.drafts.set(message.chatId, (live.drafts.get(message.chatId) ?? "") + message.text);
             break;
           case "chat_deleted":
             openedChats.current.delete(message.chatId);
@@ -358,13 +403,11 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
           case "agent_stream": {
             const streamKey = `${message.target.kind}:${message.target.id}`;
             const { stream, text } = message;
-            setStreams((map) => {
-              const current = map.get(streamKey) ?? { thinking: "", text: "" };
-              return new Map(map).set(streamKey, {
-                ...current,
-                [stream]: (current[stream] + text).slice(-STREAM_LIMIT),
-                at: Date.now(),
-              });
+            const current = live.streams.get(streamKey) ?? { thinking: "", text: "" };
+            live.streams.set(streamKey, {
+              ...current,
+              [stream]: (current[stream] + text).slice(-STREAM_LIMIT),
+              at: Date.now(),
             });
             break;
           }
@@ -490,34 +533,34 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <Context.Provider
-      value={{
-        connection,
-        workspace,
-        events,
-        chatMessages,
-        drafts,
-        openedChats: openedChatSummaries,
-        raw,
-        models,
-        logins,
-        ledger,
-        today,
-        deviceEvents,
-        deviceSerial,
-        streams,
-        agentProfiles,
-        listProfiles,
-        request,
-        openRun,
-        openChat,
-        reconnect,
-        onCallEvent,
-        onCadCall,
-        onUi,
-      }}
-    >
-      {children}
-    </Context.Provider>
+    <LiveContext.Provider value={live}>
+      <Context.Provider
+        value={{
+          connection,
+          workspace,
+          events,
+          chatMessages,
+          openedChats: openedChatSummaries,
+          raw,
+          models,
+          logins,
+          ledger,
+          today,
+          deviceEvents,
+          deviceSerial,
+          agentProfiles,
+          listProfiles,
+          request,
+          openRun,
+          openChat,
+          reconnect,
+          onCallEvent,
+          onCadCall,
+          onUi,
+        }}
+      >
+        {children}
+      </Context.Provider>
+    </LiveContext.Provider>
   );
 }

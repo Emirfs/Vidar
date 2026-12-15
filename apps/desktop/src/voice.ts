@@ -3,7 +3,7 @@
  * spoke. Both the words and the voice are made by the service on this machine (whisper.cpp and Windows'
  * voices); the app only records and plays.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "./i18n.tsx";
 import { type Ack, useStore } from "./store.tsx";
 
@@ -161,5 +161,6 @@ export function useSpeaker(): Speaker {
 
   useEffect(() => () => stopCurrent(), []);
 
-  return { playing, loading, error, speak };
+  // One object while nothing changes: the thread's memoized rows take it as a prop.
+  return useMemo(() => ({ playing, loading, error, speak }), [playing, loading, error, speak]);
 }

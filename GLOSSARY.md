@@ -912,6 +912,10 @@ _Avoid_: preview (the UI preview pane), popup, modal
 What a chat is about, a heading in the sidebar inside its folder (`ChatSummary.topic`, `chat_topic`). The chat's agent names it once, early in the first turn, reusing a topic of that folder when one fits (`chat_topic` tool, `packages/harness/src/topic.ts`); the user moves a chat with "Move to topic…" or by dropping it on a heading. Folder and topic headings fold with a click, remembered on the device; a topic left open stays in sight when its folder folds. The list groups by project (the default), by status (working, waiting for you, new, idle) or by date, chosen beside the filter; the bots' and devices' own chats always sit in a Bots section at the end.
 _Avoid_: tag, label (a label belongs to a task), project (a project is a folder), device topic (Telegram)
 
+**Live text**:
+What an agent is writing or thinking right now, before it is stored: a chat's draft answer or an agent's live stream. The desktop app keeps it apart from the rest of what the service sent, so each new piece redraws only what shows it; the stored message replaces it.
+_Avoid_: draft message (nothing is stored yet), preview
+
 **Working wave**:
 The characters `. : - = + *` rising and brightening in turn beside what an agent is doing now; the one sign of work in the app (ADR 0043), with `*` for a working row or tab.
 _Avoid_: spinner, pulse, loader
