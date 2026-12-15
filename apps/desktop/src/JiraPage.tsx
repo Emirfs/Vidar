@@ -1,23 +1,31 @@
 /**
- * The Jira board (ADR 0019): the owner's issues in columns named after their projects' own Jira statuses,
- * To Do → In Progress → Done. Dragging a card to another column moves the issue through the transition that
- * leads there; a card opens the issue in a side panel with its description, comments, the approvals waiting
- * on it, and its assignment (folder, repository, agent). The connection settings sit behind Connection:
- * one Jira Cloud site with an e-mail and an API token (sent to the service once, kept in the OS credential
- * store), how syncing goes, and each project's default folder. Every Jira task stays on the shared Board too.
+ * The Jira board (ADR 0019): Jira Software's own board of a project, read from Jira when the page opens and
+ * after every sync: its columns in its order, the active sprint's issues (only the owner's by default), the
+ * sprint's name and dates above, and the backlog folded below, never in the columns. Dragging a card to a
+ * column moves the issue through a transition into one of that column's statuses; a card opens the issue in
+ * a side panel with its description and comments, and, for an issue with a Jira task, the approvals
+ * waiting on it and its assignment (folder, repository, agent). A site without Jira Software, or a project
+ * without a board, gets the owner's issues by status instead. The connection settings sit behind
+ * Connection: one Jira Cloud site with an e-mail and an API token (sent to the service once, kept in the OS
+ * credential store), how syncing goes, and each project's default folder.
  */
 import {
   JIRA_DEFAULT_INTERVAL_MINUTES,
+  type JiraBoardColumn,
+  type JiraBoardInfo,
+  type JiraBoardIssue,
+  type JiraBoardView,
+  type JiraSprint,
   type JiraView,
   type TaskJira,
   type TaskView,
   type WorkspaceState,
 } from "@vidar/protocol";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PRIORITY_RANK } from "./BoardPage.tsx";
 import { FolderInput } from "./FolderInput.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
-import { CloseIcon, SettingsIcon, SyncIcon } from "./icons.tsx";
+import { ChevronIcon, CloseIcon, SettingsIcon, SyncIcon } from "./icons.tsx";
 import {
   HandoffBadge,
   JiraApprovals,
@@ -25,9 +33,10 @@ import {
   JiraIssuePanel,
   JiraTaskActions,
 } from "./JiraTask.tsx";
-import { JiraKey, type Point, useJiraMoveTo } from "./jira.tsx";
-import { boardColumns, issueApprovals } from "./jiraBoard.ts";
+import { JiraKey, type Point, pointBelow, useJiraMoveTo, useTransitionEntries } from "./jira.tsx";
+import { boardColumns, issueApprovals, placeIssues } from "./jiraBoard.ts";
 import { IconButton } from "./keys.tsx";
+import { useMenu } from "./menu.tsx";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { useStore } from "./store.tsx";
@@ -353,18 +362,78 @@ function FoldersSection({ jira }: { jira: JiraView }) {
   );
 }
 
-/** What a dragged card carries: its task id. */
+/** What a dragged card carries: the issue key (Jira Software board) or the task id (board by status). */
 const ISSUE_TYPE = "application/x-vidar-jira-issue";
 
 type Issue = TaskView & { jira: TaskJira };
 
-function IssueCard({ view, selected, onOpen }: { view: Issue; selected: boolean; onOpen: () => void }) {
+/** The Jira task of a board issue, when one mirrors it. */
+const taskOf = (tasks: readonly TaskView[], issue: JiraBoardIssue): Issue | undefined =>
+  issue.taskId === undefined
+    ? undefined
+    : tasks.find((view): view is Issue => view.task.id === issue.taskId && view.jira !== undefined);
+
+/** A card's foot for an issue with a Jira task: its agent or latest run, and what waits for approval. */
+function TaskFoot({ view }: { view: Issue }) {
   const { workspace } = useStore();
-  const { task, jira } = view;
   const agent = view.jiraAssignment?.agent;
-  const repo = view.jiraAssignment?.repo;
   const latest = view.runs[0];
   const waiting = issueApprovals(view, workspace?.runs ?? []).length;
+  return (
+    <>
+      {agent ? (
+        <HandoffBadge agent={agent} />
+      ) : latest ? (
+        <span className="task-card-run" data-status={latest.status}>
+          <StatusMark status={latest.status} />
+          {t(STATUS_LABEL[latest.status])}
+        </span>
+      ) : (
+        <span className="muted">{t("No agent yet")}</span>
+      )}
+      {waiting > 0 && (
+        <span className="pill pill-warning">
+          {plural(waiting, "{count} to approve", "{count} to approve")}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Where an issue's task works: its folder and repository. */
+function TaskWhere({ view }: { view: Issue }) {
+  const { workspace } = useStore();
+  const { task } = view;
+  const repo = view.jiraAssignment?.repo;
+  if (!task.cwd && !repo) return null;
+  return (
+    <span className="jira-card-where">
+      {task.cwd && (
+        <span className="task-label" title={task.cwd}>
+          {folderLabel(task.cwd, workspace?.homeDir)}
+        </span>
+      )}
+      {repo && <span className="task-label num">{repo}</span>}
+    </span>
+  );
+}
+
+function IssueCard({
+  jira,
+  title,
+  view,
+  dragId,
+  selected,
+  onOpen,
+}: {
+  jira: Pick<TaskJira, "key" | "status" | "issueType" | "priority" | "assignee">;
+  title: string;
+  /** The issue's Jira task, if it has one. */
+  view: Issue | undefined;
+  dragId: string;
+  selected: boolean;
+  onOpen: () => void;
+}) {
   return (
     <li>
       <button
@@ -373,7 +442,7 @@ function IssueCard({ view, selected, onOpen }: { view: Issue; selected: boolean;
         aria-pressed={selected}
         draggable
         onDragStart={(event) => {
-          event.dataTransfer.setData(ISSUE_TYPE, task.id);
+          event.dataTransfer.setData(ISSUE_TYPE, dragId);
           event.dataTransfer.effectAllowed = "move";
         }}
         onClick={onOpen}
@@ -385,32 +454,13 @@ function IssueCard({ view, selected, onOpen }: { view: Issue; selected: boolean;
             {jira.priority ? ` · ${jira.priority}` : ""}
           </span>
         </span>
-        <span className="task-card-title">{task.title}</span>
-        {(task.cwd || repo) && (
-          <span className="jira-card-where">
-            {task.cwd && (
-              <span className="task-label" title={task.cwd}>
-                {folderLabel(task.cwd, workspace?.homeDir)}
-              </span>
-            )}
-            {repo && <span className="task-label num">{repo}</span>}
-          </span>
-        )}
+        <span className="task-card-title">{title}</span>
+        {view && <TaskWhere view={view} />}
         <span className="task-card-foot">
-          {agent ? (
-            <HandoffBadge agent={agent} />
-          ) : latest ? (
-            <span className="task-card-run" data-status={latest.status}>
-              <StatusMark status={latest.status} />
-              {t(STATUS_LABEL[latest.status])}
-            </span>
+          {view ? (
+            <TaskFoot view={view} />
           ) : (
-            <span className="muted">{t("No agent yet")}</span>
-          )}
-          {waiting > 0 && (
-            <span className="pill pill-warning">
-              {plural(waiting, "{count} to approve", "{count} to approve")}
-            </span>
+            <span className="muted">{jira.assignee ?? t("unassigned")}</span>
           )}
         </span>
       </button>
@@ -418,7 +468,7 @@ function IssueCard({ view, selected, onOpen }: { view: Issue; selected: boolean;
   );
 }
 
-/** The side panel of one issue: everything about it, and who works on it. */
+/** The side panel of an issue with a Jira task: everything about it, and who works on it. */
 function IssueDrawer({ view, onClose }: { view: Issue; onClose: () => void }) {
   const { open } = useNav();
   const [error, setError] = useState<string>();
@@ -466,17 +516,308 @@ function IssueDrawer({ view, onClose }: { view: Issue; onClose: () => void }) {
   );
 }
 
-function JiraBoard({ workspace }: { workspace: WorkspaceState }) {
+/**
+ * The side panel of a board issue without a Jira task (not assigned to the owner): the issue, its
+ * transitions and comments; no assignment, since Vidar keeps no task for it.
+ */
+function BoardIssueDrawer({
+  issue,
+  onClose,
+  onMoved,
+}: {
+  issue: JiraBoardIssue;
+  onClose: () => void;
+  onMoved: () => void;
+}) {
   const { request } = useStore();
+  const menu = useMenu();
+  const entries = useTransitionEntries();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const ref = { key: issue.key };
+  const status = async (event: React.MouseEvent<HTMLButtonElement>) => {
+    const at = pointBelow(event.currentTarget);
+    setError(undefined);
+    setBusy(true);
+    const ack = await request({ type: "jira_transitions", ...ref });
+    setBusy(false);
+    if (!ack.ok) setError(ack.error ?? t("Jira's transitions could not be read."));
+    else {
+      const found = entries(ref, ack.transitions ?? [], setError, onMoved);
+      menu.at(at, found.length > 0 ? found : [{ label: t("Jira allows no transition now"), run: () => {} }]);
+    }
+  };
+  return (
+    <aside
+      className="jira-drawer"
+      aria-label={t("{key}: {title}", { key: issue.key, title: issue.summary })}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onClose();
+      }}
+    >
+      <header className="jira-drawer-head">
+        <JiraKey jira={issue} status />
+        <IconButton label={t("Close")} className="jira-drawer-close" onClick={onClose}>
+          <CloseIcon />
+        </IconButton>
+      </header>
+      <h2 className="jira-drawer-title">{issue.summary}</h2>
+      <div className="row-actions jira-actions">
+        <button
+          type="button"
+          className="button button-secondary jira-status-button"
+          aria-haspopup="menu"
+          disabled={busy}
+          onClick={(event) => void status(event)}
+        >
+          {issue.status}
+          <ChevronIcon />
+        </button>
+        <button
+          type="button"
+          className="button button-secondary"
+          onClick={() => void request({ type: "open_external", url: issue.url })}
+        >
+          {t("Open in Jira")}
+        </button>
+      </div>
+      {error && (
+        <p className="inline-error" role="alert">
+          {error}
+        </p>
+      )}
+      <p className="field-hint">{t("Only issues assigned to you get a task here and can go to an agent.")}</p>
+      <JiraIssuePanel key={issue.key} jira={issue} />
+    </aside>
+  );
+}
+
+/** "Sprint 2 · 1–14 Dec": each active sprint's name and dates. */
+function sprintLine(sprints: readonly JiraSprint[]): string {
+  const day = new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short" });
+  return sprints
+    .map((sprint) =>
+      sprint.startDate && sprint.endDate
+        ? `${sprint.name} · ${day.formatRange(new Date(sprint.startDate), new Date(sprint.endDate))}`
+        : sprint.name,
+    )
+    .join(" · ");
+}
+
+/** The board's backlog, folded until opened; read from Jira when opened, never part of the columns. */
+function Backlog({
+  boardId,
+  mine,
+  reload,
+  selected,
+  onOpen,
+  onLoaded,
+}: {
+  boardId: number;
+  mine: boolean;
+  /** Changes when the board was read again. */
+  reload: number;
+  selected: string | undefined;
+  onOpen: (issue: JiraBoardIssue) => void;
+  onLoaded: (issues: JiraBoardIssue[]) => void;
+}) {
+  const { request } = useStore();
+  const [open, setOpen] = useState(false);
+  const [issues, setIssues] = useState<JiraBoardIssue[]>();
+  const [error, setError] = useState<string>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reload` reads the backlog again with the board.
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    void request({ type: "jira_backlog", boardId, mine }).then((ack) => {
+      if (!current) return;
+      if (ack.ok && ack.jiraBacklog) {
+        setIssues(ack.jiraBacklog);
+        onLoaded(ack.jiraBacklog);
+        setError(undefined);
+      } else setError(ack.error ?? t("The backlog could not be read."));
+    });
+    return () => {
+      current = false;
+    };
+  }, [open, boardId, mine, reload, request, onLoaded]);
+  return (
+    <details className="panel jira-backlog" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="panel-head">
+        <h2 className="panel-title">{t("Backlog")}</h2>
+        {issues && <span className="num muted">{issues.length}</span>}
+      </summary>
+      {error && (
+        <p className="inline-error" role="alert">
+          {error}
+        </p>
+      )}
+      {open && !issues && !error && <p className="muted empty-line">{t("Reading Jira…")}</p>}
+      {issues?.length === 0 && <p className="muted empty-line">{t("The backlog is empty.")}</p>}
+      {issues && issues.length > 0 && (
+        <ul className="jira-backlog-list">
+          {issues.map((issue) => (
+            <li key={issue.key}>
+              <button
+                type="button"
+                className="jira-backlog-row"
+                aria-pressed={selected === issue.key}
+                onClick={() => onOpen(issue)}
+              >
+                <JiraKey jira={issue} />
+                <span className="jira-backlog-title">{issue.summary}</span>
+                <span className="muted jira-backlog-meta">
+                  {issue.status}
+                  {issue.mine ? "" : ` · ${issue.assignee ?? t("unassigned")}`}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
+  );
+}
+
+/** A Jira Software board: its columns in its order, the sprint's line above, the backlog below. */
+function AgileBoard({
+  board,
+  mine,
+  reload,
+  onMoved,
+}: {
+  board: JiraBoardView & { board: JiraBoardInfo };
+  mine: boolean;
+  reload: number;
+  /** A transition went through: the board is read again. */
+  onMoved: () => Promise<void>;
+}) {
+  const { workspace } = useStore();
+  const moveTo = useJiraMoveTo();
+  const [selected, setSelected] = useState<string>();
+  const [backlog, setBacklog] = useState<JiraBoardIssue[]>([]);
+  const [over, setOver] = useState<string>();
+  /** Moves sent but not yet read back, so a dropped card does not jump back meanwhile. */
+  const [moved, setMoved] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string>();
+  const tasks = workspace?.tasks ?? [];
+  const columns = placeIssues(board.columns, board.issues, moved);
+  const issue = [...board.issues, ...backlog].find((known) => known.key === selected);
+  const view = issue && taskOf(tasks, issue);
+  const toggle = (key: string) => setSelected((now) => (now === key ? undefined : key));
+
+  const drop = (key: string, column: JiraBoardColumn, at: Point) => {
+    const found = board.issues.find((known) => known.key === key);
+    if (!found || column.statusIds.includes(found.statusId) || moved[key] === column.name) return;
+    setError(undefined);
+    setMoved((current) => ({ ...current, [key]: column.name }));
+    const ref = found.taskId === undefined ? { key } : { taskId: found.taskId };
+    const settle = () => setMoved(({ [key]: _done, ...rest }) => rest);
+    // Applied: the card waits in its new column until the board is read back. Refused, or several
+    // transitions to choose from: it goes back now, and a chosen one reads the board again.
+    let applied = false;
+    const done = () => {
+      applied = true;
+      void onMoved().then(settle);
+    };
+    void moveTo(ref, found.status, column, at, setError, done).then(() => {
+      if (!applied) settle();
+    });
+  };
+
+  return (
+    <>
+      {board.board.type !== "kanban" && (
+        <p className="jira-sprint-line muted">
+          {board.sprints.length > 0
+            ? sprintLine(board.sprints)
+            : t("No active sprint on {board}.", { board: board.board.name })}
+        </p>
+      )}
+      {error && (
+        <p className="inline-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="jira-board-body" data-drawer={issue ? "" : undefined}>
+        <div className="jira-board-main">
+          <div className="board">
+            {columns.map(({ column, issues }) => (
+              <section
+                key={column.name}
+                className="board-column"
+                aria-label={column.name}
+                data-over={over === column.name || undefined}
+                onDragOver={(event) => {
+                  if (!event.dataTransfer.types.includes(ISSUE_TYPE)) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "move";
+                  setOver(column.name);
+                }}
+                onDragLeave={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(undefined);
+                }}
+                onDrop={(event) => {
+                  setOver(undefined);
+                  const key = event.dataTransfer.getData(ISSUE_TYPE);
+                  if (!key) return;
+                  event.preventDefault();
+                  drop(key, column, { x: event.clientX, y: event.clientY });
+                }}
+              >
+                <header className="board-column-head">
+                  <span className="jira-column-name">{column.name}</span>
+                  <span className="num muted">{issues.length}</span>
+                </header>
+                <ul className="board-cards">
+                  {issues.map((card) => (
+                    <IssueCard
+                      key={card.key}
+                      jira={card}
+                      title={card.summary}
+                      view={taskOf(tasks, card)}
+                      dragId={card.key}
+                      selected={card.key === selected}
+                      onOpen={() => toggle(card.key)}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+          <Backlog
+            boardId={board.board.id}
+            mine={mine}
+            reload={reload}
+            selected={selected}
+            onOpen={(found) => toggle(found.key)}
+            onLoaded={setBacklog}
+          />
+        </div>
+        {issue &&
+          (view ? (
+            <IssueDrawer key={view.task.id} view={view} onClose={() => setSelected(undefined)} />
+          ) : (
+            <BoardIssueDrawer
+              key={issue.key}
+              issue={issue}
+              onClose={() => setSelected(undefined)}
+              onMoved={() => void onMoved()}
+            />
+          ))}
+      </div>
+    </>
+  );
+}
+
+/**
+ * The board by status, for a site without Jira Software or a project without a board: the owner's Jira
+ * tasks in columns named after their projects' statuses, To Do → In Progress → Done.
+ */
+function StatusBoard({ workspace, project }: { workspace: WorkspaceState; project: string }) {
   const { jira } = workspace;
   const moveTo = useJiraMoveTo();
-  const [settingsOpen, setSettingsOpen] = useState(jira.state === "off");
-  useEffect(() => {
-    if (jira.state === "off") setSettingsOpen(true);
-  }, [jira.state]);
-  const [project, setProject] = useState("");
   const [selected, setSelected] = useState<string>();
-  /** The column a card is dragged over. */
   const [over, setOver] = useState<string>();
   /** Moves sent but not yet in the state, so a dropped card does not jump back meanwhile. */
   const [moved, setMoved] = useState<Record<string, string>>({});
@@ -507,34 +848,135 @@ function JiraBoard({ workspace }: { workspace: WorkspaceState }) {
     if (!view || statusOf(view) === status) return;
     setError(undefined);
     setMoved((current) => ({ ...current, [taskId]: status }));
-    void moveTo(taskId, view.jira.status, status, at, setError).then(() =>
+    void moveTo({ taskId }, view.jira.status, { name: status }, at, setError).then(() =>
       setMoved(({ [taskId]: _done, ...rest }) => rest),
     );
   };
 
   return (
-    <div className="board-page jira-board-page" data-drawer={open ? "" : undefined}>
-      <div className="title-row">
-        <div>
-          <h1>Jira</h1>
-          <p className="title-line">
-            {jira.state === "off"
-              ? t("Connect Jira to see the issues assigned to you here, in Jira's own columns.")
-              : plural(
-                  issues.length,
-                  "{count} issue assigned to you, in your projects' Jira statuses",
-                  "{count} issues assigned to you, in your projects' Jira statuses",
-                )}
-          </p>
+    <>
+      {error && (
+        <p className="inline-error" role="alert">
+          {error}
+        </p>
+      )}
+      {issues.length === 0 && (
+        <p className="muted empty-line">{t("No issues are assigned to you right now.")}</p>
+      )}
+      {(columns.length > 0 || open) && (
+        <div className="jira-board-body" data-drawer={open ? "" : undefined}>
+          <div className="board">
+            {columns.map((column) => {
+              const cards = shown.filter((view) => statusOf(view) === column.name);
+              return (
+                <section
+                  key={column.name}
+                  className="board-column"
+                  aria-label={column.name}
+                  data-category={column.category}
+                  data-over={over === column.name || undefined}
+                  onDragOver={(event) => {
+                    if (!event.dataTransfer.types.includes(ISSUE_TYPE)) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    setOver(column.name);
+                  }}
+                  onDragLeave={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(undefined);
+                  }}
+                  onDrop={(event) => {
+                    setOver(undefined);
+                    const taskId = event.dataTransfer.getData(ISSUE_TYPE);
+                    if (!taskId) return;
+                    event.preventDefault();
+                    drop(taskId, column.name, { x: event.clientX, y: event.clientY });
+                  }}
+                >
+                  <header className="board-column-head">
+                    <span className="jira-column-name">{column.name}</span>
+                    <span className="num muted">{cards.length}</span>
+                  </header>
+                  <ul className="board-cards">
+                    {cards.map((view) => (
+                      <IssueCard
+                        key={view.task.id}
+                        jira={view.jira}
+                        title={view.task.title}
+                        view={view}
+                        dragId={view.task.id}
+                        selected={view.task.id === selected}
+                        onOpen={() => setSelected(view.task.id === selected ? undefined : view.task.id)}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
+          {open && <IssueDrawer key={open.task.id} view={open} onClose={() => setSelected(undefined)} />}
         </div>
+      )}
+    </>
+  );
+}
+
+function JiraBoard({ workspace }: { workspace: WorkspaceState }) {
+  const { request } = useStore();
+  const { jira } = workspace;
+  const connected = jira.state !== "off";
+  const [settingsOpen, setSettingsOpen] = useState(!connected);
+  useEffect(() => {
+    if (jira.state === "off") setSettingsOpen(true);
+  }, [jira.state]);
+  /** The project asked for; empty: the service's first (the board by status: every project). */
+  const [project, setProject] = useState("");
+  const [mine, setMine] = useState(true);
+  const [board, setBoard] = useState<JiraBoardView>();
+  const [reload, setReload] = useState(0);
+  const [error, setError] = useState<string>();
+  const asked = useRef(0);
+
+  const load = useCallback(async () => {
+    const id = ++asked.current;
+    const ack = await request({ type: "jira_board", mine, ...(project ? { project } : {}) });
+    if (id !== asked.current) return;
+    if (ack.ok && ack.jiraBoard) {
+      setBoard(ack.jiraBoard);
+      setReload((n) => n + 1);
+      setError(undefined);
+    } else setError(ack.error ?? t("Jira's board could not be read."));
+  }, [request, mine, project]);
+  // Read again after every sync and whenever one of the owner's issues changes status.
+  const changed = workspace.tasks
+    .flatMap((view) => (view.jira ? [`${view.jira.key}:${view.jira.status}`] : []))
+    .join();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `lastSyncAt` and `changed` read the board again.
+  useEffect(() => {
+    if (connected) void load();
+  }, [connected, load, jira.lastSyncAt, changed]);
+
+  const projects =
+    board?.projects ?? [...new Set([...jira.projects, ...Object.keys(jira.projectFolders)])].sort();
+  const agile = board?.agile === true && board.board !== undefined;
+  const chooseBoard = async (boardId: number) => {
+    if (!board?.project) return;
+    const ack = await request({ type: "jira_board_set", project: board.project, boardId });
+    if (ack.ok) await load();
+    else setError(ack.error ?? t("The board could not be chosen."));
+  };
+
+  return (
+    <div className="board-page jira-board-page">
+      <div className="title-row">
+        <h1>Jira</h1>
         <div className="title-actions">
-          {projects.length > 1 && (
+          {connected && projects.length > 1 && (
             <select
               aria-label={t("Project")}
-              value={project}
+              value={project || (agile ? (board?.project ?? "") : "")}
               onChange={(event) => setProject(event.target.value)}
             >
-              <option value="">{t("All projects")}</option>
+              {!agile && <option value="">{t("All projects")}</option>}
               {projects.map((key) => (
                 <option key={key} value={key}>
                   {key}
@@ -542,7 +984,30 @@ function JiraBoard({ workspace }: { workspace: WorkspaceState }) {
               ))}
             </select>
           )}
-          {jira.state !== "off" && (
+          {agile && board && board.boards.length > 1 && (
+            <select
+              aria-label={t("Jira board")}
+              value={board.board?.id}
+              onChange={(event) => void chooseBoard(Number(event.target.value))}
+            >
+              {board.boards.map((known) => (
+                <option key={known.id} value={known.id}>
+                  {known.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {agile && (
+            <button
+              type="button"
+              className="chip jira-mine"
+              aria-pressed={mine}
+              onClick={() => setMine((now) => !now)}
+            >
+              {t("Only mine")}
+            </button>
+          )}
+          {connected && (
             <IconButton
               label={
                 jira.state === "syncing"
@@ -579,8 +1044,8 @@ function JiraBoard({ workspace }: { workspace: WorkspaceState }) {
       {settingsOpen && (
         <div className="jira-settings">
           <ConnectionSection jira={jira} />
-          {jira.state !== "off" && <SyncSection jira={jira} />}
-          {jira.state !== "off" && <FoldersSection jira={jira} />}
+          {connected && <SyncSection jira={jira} />}
+          {connected && <FoldersSection jira={jira} />}
         </div>
       )}
       {error && (
@@ -588,58 +1053,25 @@ function JiraBoard({ workspace }: { workspace: WorkspaceState }) {
           {error}
         </p>
       )}
-      {jira.state !== "off" && issues.length === 0 && (
-        <p className="muted empty-line">{t("No issues are assigned to you right now.")}</p>
+      {connected && board === undefined && !error && <p className="muted empty-line">{t("Reading Jira…")}</p>}
+      {connected && board && agile && (
+        <AgileBoard
+          key={board.board?.id}
+          board={board as JiraBoardView & { board: JiraBoardInfo }}
+          mine={mine}
+          reload={reload}
+          onMoved={load}
+        />
       )}
-      {(columns.length > 0 || open) && (
-        <div className="jira-board-body">
-          <div className="board">
-            {columns.map((column) => {
-              const cards = shown.filter((view) => statusOf(view) === column.name);
-              return (
-                <section
-                  key={column.name}
-                  className="board-column"
-                  aria-label={column.name}
-                  data-category={column.category}
-                  data-over={over === column.name || undefined}
-                  onDragOver={(event) => {
-                    if (!event.dataTransfer.types.includes(ISSUE_TYPE)) return;
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = "move";
-                    setOver(column.name);
-                  }}
-                  onDragLeave={(event) => {
-                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(undefined);
-                  }}
-                  onDrop={(event) => {
-                    setOver(undefined);
-                    const taskId = event.dataTransfer.getData(ISSUE_TYPE);
-                    if (!taskId) return;
-                    event.preventDefault();
-                    drop(taskId, column.name, { x: event.clientX, y: event.clientY });
-                  }}
-                >
-                  <header className="board-column-head">
-                    <span className="jira-column-name">{column.name}</span>
-                    <span className="num muted">{cards.length}</span>
-                  </header>
-                  <ul className="board-cards">
-                    {cards.map((view) => (
-                      <IssueCard
-                        key={view.task.id}
-                        view={view}
-                        selected={view.task.id === selected}
-                        onOpen={() => setSelected(view.task.id === selected ? undefined : view.task.id)}
-                      />
-                    ))}
-                  </ul>
-                </section>
-              );
-            })}
-          </div>
-          {open && <IssueDrawer key={open.task.id} view={open} onClose={() => setSelected(undefined)} />}
-        </div>
+      {connected && board && !agile && (
+        <>
+          <p className="jira-sprint-line muted">
+            {board.agile
+              ? t("No Jira board found: issues are shown by status.")
+              : t("This Jira site has no Jira Software: issues are shown by status.")}
+          </p>
+          <StatusBoard workspace={workspace} project={project} />
+        </>
       )}
     </div>
   );

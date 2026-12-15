@@ -1,7 +1,8 @@
 /**
  * A fake Jira Cloud for tests and visual checks: a local Bun server with the REST v3 calls Vidar makes
- * (myself, search/jql, issue, comments, transitions, a project's statuses), Basic auth, and a log of every
- * request. Never a real Jira.
+ * (myself, search/jql, issue, comments, transitions, a project's statuses), Jira Software's Agile calls
+ * (boards, a board's configuration, sprints, a sprint's issues, a board's issues and backlog; all 404 when
+ * `agile` is off), Basic auth, and a log of every request. Never a real Jira.
  */
 import type { AdfNode } from "./adf.ts";
 
@@ -24,9 +25,31 @@ export interface FakeIssue {
   updated?: string;
   /** In the search's scope (assigned to the account, not done long ago). */
   assigned?: boolean;
+  /** Who it is assigned to when not the account; unassigned without. */
+  otherAssignee?: string;
+  /** The sprint it is in; without one (or in a future sprint) it is in its board's backlog unless done. */
+  sprint?: number;
   /** What Jira offers from the current status; applying one changes the status. */
   transitions?: FakeTransition[];
   comments?: { id: string; author: string; authorId: string; created: string; body: AdfNode }[];
+}
+
+/** A board of a project: its columns name the statuses (by name here, by id in Jira's answer). */
+export interface FakeBoard {
+  id: number;
+  name: string;
+  type: "scrum" | "kanban" | "simple";
+  project: string;
+  columns: { name: string; statuses: string[] }[];
+}
+
+export interface FakeSprint {
+  id: number;
+  boardId: number;
+  name: string;
+  state: "active" | "closed" | "future";
+  startDate?: string;
+  endDate?: string;
 }
 
 /** One issue type's statuses of a project, as `/project/{key}/statuses` lists them. */
@@ -61,6 +84,12 @@ export class FakeJira {
    * have or lead to, as one issue type.
    */
   readonly statuses = new Map<string, FakeIssueTypeStatuses[]>();
+  readonly boards: FakeBoard[] = [];
+  readonly sprints: FakeSprint[] = [];
+  /** Off: the site has no Jira Software, and every Agile call answers 404. */
+  agile = true;
+  /** Jira's status ids, given to each status name as it is first seen. */
+  readonly #statusIds = new Map<string, string>();
   #server: ReturnType<typeof Bun.serve> | undefined;
   #nextComment = 100;
 
@@ -93,15 +122,33 @@ export class FakeJira {
     await this.#server?.stop(true);
   }
 
+  /** The id Jira gives a status name. */
+  statusId(name: string): string {
+    let id = this.#statusIds.get(name);
+    if (id === undefined) {
+      id = String(10_000 + this.#statusIds.size);
+      this.#statusIds.set(name, id);
+    }
+    return id;
+  }
+
   #fields(issue: FakeIssue) {
     return {
       summary: issue.summary,
       description: issue.description ?? null,
-      status: { name: issue.status, statusCategory: { key: issue.category } },
+      status: {
+        id: this.statusId(issue.status),
+        name: issue.status,
+        statusCategory: { key: issue.category },
+      },
       issuetype: { name: issue.issueType ?? "Task" },
       priority: issue.priority ? { name: issue.priority } : null,
       assignee:
-        issue.assigned === false ? null : { displayName: this.displayName, accountId: FAKE_ACCOUNT_ID },
+        issue.assigned !== false
+          ? { displayName: this.displayName, accountId: FAKE_ACCOUNT_ID }
+          : issue.otherAssignee
+            ? { displayName: issue.otherAssignee, accountId: `acc-${issue.otherAssignee.toLowerCase()}` }
+            : null,
       updated: issue.updated ?? "2026-11-20T09:30:00.000+0300",
       project: { key: issue.key.slice(0, issue.key.indexOf("-")) },
     };
@@ -120,6 +167,7 @@ export class FakeJira {
     if (authorization !== expected)
       return Response.json({ errorMessages: ["Unauthorized"] }, { status: 401 });
 
+    if (url.pathname.startsWith("/rest/agile/1.0/")) return this.#agileCall(request.method, url);
     const path = url.pathname.replace(/^\/rest\/api\/3/, "");
     if (path === "/myself" && request.method === "GET")
       return Response.json({
@@ -207,7 +255,7 @@ export class FakeJira {
           transitions: (issue.transitions ?? []).map((t) => ({
             id: t.id,
             name: t.name,
-            to: { name: t.to, statusCategory: { key: t.category } },
+            to: { id: this.statusId(t.to), name: t.to, statusCategory: { key: t.category } },
           })),
         });
       case "POST /transitions": {
@@ -223,6 +271,104 @@ export class FakeJira {
       }
       default:
         return Response.json({ errorMessages: ["Not found."] }, { status: 404 });
+    }
+  }
+
+  /** The issues a board query's JQL keeps: the account's, and not done; anything else in it is ignored. */
+  #jql(issues: FakeIssue[], url: URL): FakeIssue[] {
+    const jql = url.searchParams.get("jql") ?? "";
+    return issues.filter(
+      (issue) =>
+        (!jql.includes("assignee = currentUser()") || issue.assigned !== false) &&
+        (!jql.includes("statusCategory != Done") || issue.category !== "done"),
+    );
+  }
+
+  /** One page of a list, by `startAt` and `maxResults` (at most `pageSize`). */
+  #page(url: URL, list: "values" | "issues", items: unknown[]): Response {
+    const startAt = Number(url.searchParams.get("startAt") ?? 0);
+    const maxResults = Math.min(Number(url.searchParams.get("maxResults") ?? 50), this.pageSize);
+    const page = items.slice(startAt, startAt + maxResults);
+    return Response.json({
+      startAt,
+      maxResults,
+      total: items.length,
+      isLast: startAt + maxResults >= items.length,
+      [list]: page,
+    });
+  }
+
+  #agileCall(method: string, url: URL): Response {
+    if (!this.agile || method !== "GET")
+      return Response.json({ errorMessages: ["Not found."] }, { status: 404 });
+    const path = url.pathname.replace(/^\/rest\/agile\/1\.0/, "");
+    const issues = (list: FakeIssue[]) =>
+      this.#page(
+        url,
+        "issues",
+        this.#jql(list, url).map((issue) => ({ id: issue.id, key: issue.key, fields: this.#fields(issue) })),
+      );
+    if (path === "/board") {
+      const project = url.searchParams.get("projectKeyOrId");
+      return this.#page(
+        url,
+        "values",
+        this.boards
+          .filter((board) => !project || board.project === project)
+          .map((board) => ({
+            id: board.id,
+            name: board.name,
+            type: board.type,
+            location: { projectKey: board.project },
+          })),
+      );
+    }
+    const sprintIssues = /^\/sprint\/(\d+)\/issue$/.exec(path);
+    if (sprintIssues) {
+      const id = Number(sprintIssues[1]);
+      return issues([...this.issues.values()].filter((issue) => issue.sprint === id));
+    }
+    const match = /^\/board\/(\d+)\/(configuration|sprint|issue|backlog)$/.exec(path);
+    const board = match ? this.boards.find((known) => known.id === Number(match[1])) : undefined;
+    if (!match || !board)
+      return Response.json({ errorMessages: ["The board does not exist."] }, { status: 404 });
+    const ofProject = [...this.issues.values()].filter((issue) => issue.key.startsWith(`${board.project}-`));
+    switch (match[2]) {
+      case "configuration":
+        return Response.json({
+          id: board.id,
+          name: board.name,
+          columnConfig: {
+            columns: board.columns.map((column) => ({
+              name: column.name,
+              statuses: column.statuses.map((name) => ({ id: this.statusId(name) })),
+            })),
+          },
+        });
+      case "sprint": {
+        if (board.type === "kanban")
+          return Response.json({ errorMessages: ["The board does not support sprints"] }, { status: 400 });
+        const states = (url.searchParams.get("state") ?? "active,closed,future").split(",");
+        return this.#page(
+          url,
+          "values",
+          this.sprints
+            .filter((sprint) => sprint.boardId === board.id && states.includes(sprint.state))
+            .map(({ boardId, ...sprint }) => ({ ...sprint, originBoardId: boardId })),
+        );
+      }
+      case "issue":
+        return issues(ofProject);
+      default: {
+        const active = new Set(
+          this.sprints.filter((sprint) => sprint.state !== "future").map((sprint) => sprint.id),
+        );
+        return issues(
+          ofProject.filter(
+            (issue) => issue.category !== "done" && (issue.sprint === undefined || !active.has(issue.sprint)),
+          ),
+        );
+      }
     }
   }
 }

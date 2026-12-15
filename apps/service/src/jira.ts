@@ -7,7 +7,10 @@
  * Vidar's. A task's column follows Jira only when Jira's status category changes, so a card the user put
  * in Review stays there until Jira moves on. Each project's statuses are kept for the Jira board's columns.
  * A Jira task's assignment (its repository, and the bot or chat it was handed to, `jira_assignments`) is
- * Vidar's own and never written to Jira; whoever gets the issue gets its brief (`jira-brief.ts`).
+ * Vidar's own and never written to Jira; whoever gets the issue gets its brief (`jira-brief.ts`). The Jira
+ * page's board comes from Jira Software's Agile API (`/rest/agile/1.0`), read when the page asks: a
+ * project's board, its columns, the issues of its active sprints (or a kanban board's open ones) and its
+ * backlog.
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -19,10 +22,15 @@ import {
   type EngineId,
   JIRA_DEFAULT_INTERVAL_MINUTES,
   type JiraAssignment,
+  type JiraBoardColumn,
+  type JiraBoardInfo,
+  type JiraBoardIssue,
+  type JiraBoardView,
   type JiraColumn,
   type JiraComment,
   type JiraHandoff,
   type JiraIssueDetail,
+  type JiraSprint,
   type JiraState,
   type JiraStatusCategory,
   type JiraStatusInfo,
@@ -48,6 +56,11 @@ const SETTINGS_ID = "jira";
 /** Assigned to the owner and not done, plus what they finished in the last two weeks. */
 export const JIRA_SCOPE_JQL =
   "assignee = currentUser() AND (statusCategory != Done OR resolved >= -14d) ORDER BY updated DESC";
+/** A kanban board's issues: those not done, plus those done in the last two weeks. */
+export const JIRA_KANBAN_JQL = "statusCategory != Done OR resolved >= -14d";
+const MINE_JQL = "assignee = currentUser()";
+/** What the board's cards show; the description is read when an issue is opened. */
+const BOARD_FIELDS = ["summary", "status", "issuetype", "priority", "assignee", "updated", "project"];
 const FIELDS = [
   "summary",
   "status",
@@ -92,6 +105,18 @@ interface JiraSettings {
   error?: string;
   /** Each project's statuses and when Jira listed them. */
   statuses?: Record<string, { at: string; list: JiraStatusInfo[] }>;
+  /** The board the Jira page shows for a project, when the owner chose one. */
+  boards?: Record<string, number>;
+}
+
+/** Jira answered with an error status; `status` tells a missing Jira Software (404) from the rest. */
+export class JiraHttpError extends RequestError {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
 }
 
 // What Vidar reads of Jira's answers; everything is checked on arrival.
@@ -140,9 +165,11 @@ interface Issue {
   project: string;
   issueType: string;
   status: string;
+  statusId: string;
   statusCategory: JiraStatusCategory;
   priority?: string;
   assignee?: string;
+  assigneeId?: string;
   updated: string;
 }
 
@@ -153,6 +180,7 @@ function parseIssue(raw: unknown): Issue | undefined {
   if (!KEY.test(key) || text(issue.id) === "") return undefined;
   const priority = text(obj(fields.priority).name);
   const assignee = text(obj(fields.assignee).displayName);
+  const assigneeId = text(obj(fields.assignee).accountId);
   return {
     id: text(issue.id),
     key,
@@ -161,11 +189,34 @@ function parseIssue(raw: unknown): Issue | undefined {
     project: text(obj(fields.project).key) || key.slice(0, key.lastIndexOf("-")),
     issueType: text(obj(fields.issuetype).name) || "Issue",
     status: text(obj(fields.status).name) || "Unknown",
+    statusId: text(obj(fields.status).id),
     statusCategory: category(fields.status),
     ...(priority ? { priority } : {}),
     ...(assignee ? { assignee } : {}),
+    ...(assigneeId ? { assigneeId } : {}),
     updated: isoTime(fields.updated),
   };
+}
+
+/** The issue a request names: a Jira task, or a board issue by key; exactly one (`JiraManager.#target`). */
+export interface IssueRef {
+  taskId?: string;
+  key?: string;
+}
+
+/** A board with the project Jira says it belongs to. */
+export interface SiteBoard extends JiraBoardInfo {
+  project: string;
+}
+
+/** Jira's numeric ids (boards, sprints); anything else is dropped. */
+const numeric = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isInteger(value) ? value : undefined;
+
+/** A sprint's start or end; Jira leaves them out of a sprint that has not started. */
+function sprintDate(value: unknown): string | undefined {
+  const parsed = new Date(text(value));
+  return text(value) === "" || Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
 }
 
 /** A comment as Jira has it, its body as Markdown. */
@@ -182,7 +233,13 @@ function parseTransition(raw: unknown): JiraTransition | undefined {
   const to = obj(transition.to);
   const id = text(transition.id);
   if (id === "") return undefined;
-  return { id, name: text(transition.name) || text(to.name), to: text(to.name), toCategory: category(to) };
+  return {
+    id,
+    name: text(transition.name) || text(to.name),
+    to: text(to.name),
+    toId: text(to.id),
+    toCategory: category(to),
+  };
 }
 
 /**
@@ -204,9 +261,13 @@ export function jiraSite(raw: string): string {
   return url.origin;
 }
 
-/** Jira's REST API v3 for one account. Errors are `RequestError`s whose text never holds the token. */
+/**
+ * Jira's REST API v3 and Jira Software's Agile API for one account. Errors are `RequestError`s whose text
+ * never holds the token.
+ */
 export class JiraClient {
   readonly #root: string;
+  readonly #agile: string;
   readonly #auth: string;
 
   constructor(
@@ -216,13 +277,19 @@ export class JiraClient {
     private readonly timeoutMs = 15_000,
   ) {
     this.#root = `${site}/rest/api/3`;
+    this.#agile = `${site}/rest/agile/1.0`;
     this.#auth = `Basic ${Buffer.from(`${email}:${token}`).toString("base64")}`;
   }
 
-  async #api(route: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<unknown> {
+  async #api(
+    route: string,
+    method: "GET" | "POST" = "GET",
+    body?: unknown,
+    root = this.#root,
+  ): Promise<unknown> {
     let response: Response;
     try {
-      response = await fetch(this.#root + route, {
+      response = await fetch(root + route, {
         method,
         headers: {
           Authorization: this.#auth,
@@ -251,7 +318,10 @@ export class JiraClient {
       ].filter(Boolean);
       const detail = messages.join(" ").slice(0, 300);
       if (response.status === 401) throw new RequestError("Jira refused the e-mail and API token.");
-      throw new RequestError(`Jira answered HTTP ${response.status}${detail ? `: ${detail}` : "."}`);
+      throw new JiraHttpError(
+        `Jira answered HTTP ${response.status}${detail ? `: ${detail}` : "."}`,
+        response.status,
+      );
     }
     const raw = await response.text();
     return raw === "" ? undefined : JSON.parse(raw);
@@ -356,6 +426,96 @@ export class JiraClient {
     await this.#api(`/issue/${encodeURIComponent(key)}/transitions`, "POST", {
       transition: { id: transitionId },
     });
+  }
+
+  /** Every item of an Agile API list (`values` or `issues`), page by page with `startAt`. */
+  async #agileAll(route: string, list: "values" | "issues"): Promise<unknown[]> {
+    const found: unknown[] = [];
+    const join = route.includes("?") ? "&" : "?";
+    for (;;) {
+      const page = obj(
+        await this.#api(
+          `${route}${join}startAt=${found.length}&maxResults=100`,
+          "GET",
+          undefined,
+          this.#agile,
+        ),
+      );
+      const items = Array.isArray(page[list]) ? (page[list] as unknown[]) : [];
+      found.push(...items);
+      const total = Number(page.total);
+      if (items.length === 0 || page.isLast === true || (Number.isFinite(total) && found.length >= total))
+        return found;
+    }
+  }
+
+  /** A project's boards, or every board the account sees without one. A 404 means no Jira Software. */
+  async boards(project?: string): Promise<SiteBoard[]> {
+    const query = project ? `?projectKeyOrId=${encodeURIComponent(project)}` : "";
+    return (await this.#agileAll(`/board${query}`, "values")).flatMap((raw) => {
+      const board = obj(raw);
+      const id = numeric(board.id);
+      if (id === undefined) return [];
+      return [
+        {
+          id,
+          name: text(board.name) || `Board ${id}`,
+          type: text(board.type) || "kanban",
+          project: text(obj(board.location).projectKey) || (project ?? ""),
+        },
+      ];
+    });
+  }
+
+  /** The board's columns in its order, each with the ids of the statuses it holds. */
+  async columns(boardId: number): Promise<JiraBoardColumn[]> {
+    const config = obj(await this.#api(`/board/${boardId}/configuration`, "GET", undefined, this.#agile));
+    const columns = obj(config.columnConfig).columns;
+    return (Array.isArray(columns) ? columns.map(obj) : []).map((column) => ({
+      name: text(column.name),
+      statusIds: (Array.isArray(column.statuses) ? column.statuses.map(obj) : [])
+        .map((status) => text(status.id))
+        .filter(Boolean),
+    }));
+  }
+
+  /** The board's active sprints. Jira answers 400 for a board without sprints (kanban). */
+  async activeSprints(boardId: number): Promise<JiraSprint[]> {
+    return (await this.#agileAll(`/board/${boardId}/sprint?state=active`, "values")).flatMap((raw) => {
+      const sprint = obj(raw);
+      const id = numeric(sprint.id);
+      if (id === undefined || text(sprint.state) !== "active") return [];
+      const startDate = sprintDate(sprint.startDate);
+      const endDate = sprintDate(sprint.endDate);
+      return [
+        {
+          id,
+          name: text(sprint.name) || `Sprint ${id}`,
+          ...(startDate ? { startDate } : {}),
+          ...(endDate ? { endDate } : {}),
+        },
+      ];
+    });
+  }
+
+  async #agileIssues(route: string, jql: string | undefined): Promise<Issue[]> {
+    const query = `fields=${BOARD_FIELDS.join(",")}${jql ? `&jql=${encodeURIComponent(jql)}` : ""}`;
+    return (await this.#agileAll(`${route}?${query}`, "issues")).flatMap((raw) => parseIssue(raw) ?? []);
+  }
+
+  /** A sprint's issues, those the query keeps. */
+  sprintIssues(sprintId: number, jql?: string): Promise<Issue[]> {
+    return this.#agileIssues(`/sprint/${sprintId}/issue`, jql);
+  }
+
+  /** A board's issues (its filter), those the query keeps. */
+  boardIssues(boardId: number, jql?: string): Promise<Issue[]> {
+    return this.#agileIssues(`/board/${boardId}/issue`, jql);
+  }
+
+  /** A board's backlog: what is in no active sprint and not done, those the query keeps. */
+  backlog(boardId: number, jql?: string): Promise<Issue[]> {
+    return this.#agileIssues(`/board/${boardId}/backlog`, jql);
   }
 }
 
@@ -731,11 +891,29 @@ export class JiraManager {
     return issue;
   }
 
-  async issue(taskId: string): Promise<JiraIssueDetail> {
-    const link = this.#linked(taskId);
+  /**
+   * The issue a request names: a Jira task's (its link), or a board issue by key (linked when a task
+   * mirrors it).
+   */
+  #target(ref: IssueRef): { key: string; link?: JiraLinkRow } {
+    if ((ref.taskId === undefined) === (ref.key === undefined))
+      throw new RequestError("Name the issue by its task or by its key.");
+    if (ref.taskId !== undefined) {
+      const link = this.#linked(ref.taskId);
+      return { key: link.jira.key, link };
+    }
+    const key = (ref.key as string).trim().toUpperCase();
+    if (!KEY.test(key)) throw new RequestError(`${ref.key} is not a Jira issue key.`);
+    const link = this.#deps.db.listJiraLinks().find((known) => known.jira.key === key);
+    return link ? { key, link } : { key };
+  }
+
+  async issue(ref: IssueRef): Promise<JiraIssueDetail> {
+    const target = this.#target(ref);
+    const client = this.#require();
     const [issue, comments] = await Promise.all([
-      this.#refresh(link),
-      this.#require().comments(link.jira.key),
+      target.link ? this.#refresh(target.link) : client.issue(target.key),
+      client.comments(target.key),
     ]);
     return {
       key: issue.key,
@@ -759,8 +937,8 @@ export class JiraManager {
     };
   }
 
-  async comment(taskId: string, markdown: string): Promise<void> {
-    const key = this.#linked(taskId).jira.key;
+  async comment(ref: IssueRef, markdown: string): Promise<void> {
+    const { key } = this.#target(ref);
     await this.#require().addComment(key, markdown);
     this.#record(key, "comment", markdown, "you");
   }
@@ -770,8 +948,8 @@ export class JiraManager {
     this.#deps.db.day.addJiraActivity({ at: new Date().toISOString(), key, kind, text, by });
   }
 
-  async transitions(taskId: string): Promise<JiraTransition[]> {
-    return this.#require().transitions(this.#linked(taskId).jira.key);
+  async transitions(ref: IssueRef): Promise<JiraTransition[]> {
+    return this.#require().transitions(this.#target(ref).key);
   }
 
   /**
@@ -792,7 +970,7 @@ export class JiraManager {
       }
       return undefined;
     }
-    const all = await this.transitions(taskId);
+    const all = await this.#require().transitions(link.jira.key);
     const into = all.filter((transition) => COLUMN[transition.toCategory] === column);
     if (into.length === 0) {
       const offered = all.map((transition) => `${transition.name} → ${transition.to}`).join(", ");
@@ -801,21 +979,131 @@ export class JiraManager {
       );
     }
     if (into.length > 1) return into;
-    await this.#apply(link, into[0] as JiraTransition);
+    await this.#apply({ key: link.jira.key, link }, into[0] as JiraTransition);
     return undefined;
   }
 
-  async transition(taskId: string, transitionId: string): Promise<void> {
-    const link = this.#linked(taskId);
-    const chosen = (await this.transitions(taskId)).find((transition) => transition.id === transitionId);
+  async transition(ref: IssueRef, transitionId: string): Promise<void> {
+    const target = this.#target(ref);
+    const chosen = (await this.#require().transitions(target.key)).find(
+      (transition) => transition.id === transitionId,
+    );
     if (!chosen) throw new RequestError("Jira no longer offers this transition; the issue may have changed.");
-    await this.#apply(link, chosen);
+    await this.#apply(target, chosen);
   }
 
-  async #apply(link: JiraLinkRow, transition: JiraTransition): Promise<void> {
-    await this.#require().transition(link.jira.key, transition.id);
-    this.#record(link.jira.key, "move", transition.to, "you");
-    await this.#refresh(link);
+  /** Applies a transition and, for a Jira task, reads its issue back. */
+  async #apply(target: { key: string; link?: JiraLinkRow }, transition: JiraTransition): Promise<void> {
+    await this.#require().transition(target.key, transition.id);
+    this.#record(target.key, "move", transition.to, "you");
+    if (target.link) await this.#refresh(target.link);
+  }
+
+  /** The projects the Jira page offers: those of the synced issues and those with a default folder. */
+  #projects(): string[] {
+    const projects = new Set(this.#deps.db.listJiraLinks().map((link) => link.jira.project));
+    for (const project of Object.keys(this.#settings.projectFolders)) projects.add(project);
+    return [...projects].sort();
+  }
+
+  /** Board issues as the page shows them, with the Jira task that mirrors each, if any. */
+  #boardIssues(site: string, issues: readonly Issue[]): JiraBoardIssue[] {
+    const tasks = new Map(this.#deps.db.listJiraLinks().map((link) => [link.issueId, link.taskId]));
+    const seen = new Set<string>();
+    return issues.flatMap((issue): JiraBoardIssue[] => {
+      if (seen.has(issue.id)) return [];
+      seen.add(issue.id);
+      const taskId = tasks.get(issue.id);
+      return [
+        {
+          key: issue.key,
+          url: `${site}/browse/${issue.key}`,
+          summary: issue.summary,
+          project: issue.project,
+          issueType: issue.issueType,
+          status: issue.status,
+          statusId: issue.statusId,
+          statusCategory: issue.statusCategory,
+          ...(issue.priority ? { priority: issue.priority } : {}),
+          ...(issue.assignee ? { assignee: issue.assignee } : {}),
+          mine: issue.assigneeId !== undefined && issue.assigneeId === this.#settings.accountId,
+          updated: issue.updated,
+          ...(taskId === undefined ? {} : { taskId }),
+        },
+      ];
+    });
+  }
+
+  /**
+   * The Jira page's board, read from Jira Software now: the project's chosen board, else its first scrum
+   * board, else its first; its columns; the issues of its active sprints (issues of closed sprints never
+   * show), or a kanban board's not-done and recently done ones. `mine` keeps the owner's. Without Jira
+   * Software (the Agile API answers 404) `agile` is false.
+   */
+  async board(params: { project?: string; mine: boolean }): Promise<JiraBoardView> {
+    const client = this.#require();
+    const projects = this.#projects();
+    const asked = params.project?.trim().toUpperCase();
+    const project = asked || projects[0];
+    const empty = {
+      projects,
+      ...(project ? { project } : {}),
+      boards: [],
+      columns: [],
+      sprints: [],
+      issues: [],
+    };
+    let found: SiteBoard[];
+    try {
+      found = await client.boards(project);
+    } catch (error) {
+      if (error instanceof JiraHttpError && error.status === 404) return { agile: false, ...empty };
+      throw error;
+    }
+    const boards = found.map(({ id, name, type }) => ({ id, name, type }));
+    const stored = project ? this.#settings.boards?.[project] : undefined;
+    const board =
+      boards.find((known) => known.id === stored) ??
+      boards.find((known) => known.type === "scrum") ??
+      boards[0];
+    if (!board) return { agile: true, ...empty };
+    const shown = project ?? found.find((known) => known.id === board.id)?.project;
+    const mine = params.mine ? MINE_JQL : undefined;
+    const columns = await client.columns(board.id);
+    let sprints: JiraSprint[] | undefined;
+    if (board.type !== "kanban")
+      try {
+        sprints = await client.activeSprints(board.id);
+      } catch (error) {
+        // A board without sprints (a team-managed kanban board) shows its issues like a kanban board's.
+        if (!(error instanceof JiraHttpError && error.status === 400)) throw error;
+      }
+    const issues = sprints
+      ? (await Promise.all(sprints.map((sprint) => client.sprintIssues(sprint.id, mine)))).flat()
+      : await client.boardIssues(board.id, mine ? `${mine} AND (${JIRA_KANBAN_JQL})` : JIRA_KANBAN_JQL);
+    return {
+      agile: true,
+      projects,
+      ...(shown ? { project: shown } : {}),
+      boards,
+      board,
+      columns,
+      sprints: sprints ?? [],
+      issues: this.#boardIssues(client.site, issues),
+    };
+  }
+
+  /** The board's backlog: never in its columns. `mine` keeps the owner's. */
+  async backlog(boardId: number, mine: boolean): Promise<JiraBoardIssue[]> {
+    const client = this.#require();
+    return this.#boardIssues(client.site, await client.backlog(boardId, mine ? MINE_JQL : undefined));
+  }
+
+  /** Which of a project's boards the Jira page shows. */
+  setBoard(project: string, boardId: number): void {
+    this.#settings.boards = { ...this.#settings.boards, [project.trim().toUpperCase()]: boardId };
+    this.#save();
+    this.#deps.changed();
   }
 
   /**

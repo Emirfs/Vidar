@@ -3397,19 +3397,26 @@ export function startService({
       case "jira_project_folder":
         jira.setProjectFolder(request.project, request.folder);
         return undefined;
+      case "jira_board":
+        return { jiraBoard: await jira.board(request) };
+      case "jira_backlog":
+        return { jiraBacklog: await jira.backlog(request.boardId, request.mine) };
+      case "jira_board_set":
+        jira.setBoard(request.project, request.boardId);
+        return undefined;
       case "jira_issue":
-        return { jiraIssue: await jira.issue(request.taskId) };
+        return { jiraIssue: await jira.issue(request) };
       case "jira_comment":
-        await jira.comment(request.taskId, request.text);
+        await jira.comment(request, request.text);
         return undefined;
       case "jira_transitions":
-        return { transitions: await jira.transitions(request.taskId) };
+        return { transitions: await jira.transitions(request) };
       case "jira_move": {
         const transitions = await jira.move(request.taskId, request.status);
         return transitions ? { transitions } : undefined;
       }
       case "jira_transition":
-        await jira.transition(request.taskId, request.transitionId);
+        await jira.transition(request, request.transitionId);
         return undefined;
       case "jira_assign": {
         const warning = jira.assign(request.taskId, request);

@@ -520,6 +520,196 @@ test("the Jira board's columns: each project's statuses, merged over issue types
   close();
 });
 
+/** A scrum board and a kanban board on ABC, Turkish columns, a closed sprint, an active one, and a backlog. */
+function sprintBoard() {
+  const columns = [
+    { name: "Yapılacaklar", statuses: ["Yapılacaklar"] },
+    { name: "Devam Ediyor", statuses: ["Devam Ediyor"] },
+    { name: "İncelemede", statuses: ["İncelemede"] },
+    { name: "Tamam", statuses: ["Tamam"] },
+  ];
+  jira.boards.push(
+    { id: 7, name: "ABC akış", type: "kanban", project: "ABC", columns },
+    { id: 9, name: "ABC sprintleri", type: "scrum", project: "ABC", columns },
+    { id: 12, name: "XYZ", type: "scrum", project: "XYZ", columns },
+  );
+  jira.sprints.push(
+    { id: 1, boardId: 9, name: "Sprint 1", state: "closed" },
+    {
+      id: 2,
+      boardId: 9,
+      name: "Sprint 2",
+      state: "active",
+      startDate: "2026-12-01T09:00:00.000Z",
+      endDate: "2026-12-14T17:00:00.000Z",
+    },
+    { id: 3, boardId: 9, name: "Sprint 3", state: "future" },
+  );
+  Object.assign(jira.issues.get("ABC-1") ?? {}, { status: "Yapılacaklar", sprint: 2 });
+  Object.assign(jira.issues.get("ABC-2") ?? {}, { status: "Devam Ediyor", sprint: 2 });
+  const toReview = {
+    id: "21",
+    name: "İncelemeye gönder",
+    to: "İncelemede",
+    category: "indeterminate",
+  } as const;
+  jira.add({
+    id: "10004",
+    key: "ABC-3",
+    summary: "Someone else's review",
+    status: "Devam Ediyor",
+    category: "indeterminate",
+    sprint: 2,
+    assigned: false,
+    otherAssignee: "Ayşe",
+    transitions: [toReview],
+  });
+  jira.add({
+    id: "10005",
+    key: "ABC-4",
+    summary: "Done last sprint",
+    status: "Tamam",
+    category: "done",
+    sprint: 1,
+  });
+  jira.add({ id: "10006", key: "ABC-5", summary: "Mine, later", status: "Yapılacaklar", category: "new" });
+  jira.add({
+    id: "10007",
+    key: "ABC-6",
+    summary: "Someone's, later",
+    status: "Yapılacaklar",
+    category: "new",
+    sprint: 3,
+    assigned: false,
+  });
+}
+
+test("the Jira page's board is the project's scrum board: its columns, the active sprint only, the backlog apart", async () => {
+  sprintBoard();
+  const { c, close } = await client();
+  await connectJira(c);
+  const tasks = await synced(c, ["ABC-1", "ABC-2", "ABC-4", "ABC-5"]);
+  const keys = (issues: { key: string }[] | undefined) => issues?.map((issue) => issue.key).sort();
+
+  const mine = await c.request({ type: "jira_board", mine: true });
+  expect(mine).toMatchObject({ ok: true });
+  const board = mine.jiraBoard;
+  expect(board).toMatchObject({
+    agile: true,
+    projects: ["ABC", "XYZ"],
+    project: "ABC",
+    // The first scrum board, though a kanban board comes first.
+    board: { id: 9, name: "ABC sprintleri", type: "scrum" },
+    boards: [
+      { id: 7, name: "ABC akış", type: "kanban" },
+      { id: 9, name: "ABC sprintleri", type: "scrum" },
+    ],
+    sprints: [
+      { id: 2, name: "Sprint 2", startDate: "2026-12-01T09:00:00.000Z", endDate: "2026-12-14T17:00:00.000Z" },
+    ],
+  });
+  expect(board?.columns).toEqual(
+    ["Yapılacaklar", "Devam Ediyor", "İncelemede", "Tamam"].map((name) => ({
+      name,
+      statusIds: [jira.statusId(name)],
+    })),
+  );
+  // The closed sprint's issue and the backlog's never show; neither does someone else's while "only mine".
+  expect(keys(board?.issues)).toEqual(["ABC-1", "ABC-2"]);
+  expect(board?.issues.find((issue) => issue.key === "ABC-1")).toMatchObject({
+    status: "Yapılacaklar",
+    statusId: jira.statusId("Yapılacaklar"),
+    mine: true,
+    taskId: tasks.get("ABC-1")?.task.id,
+  });
+
+  // Everyone's: someone else's issue shows, read only (no task).
+  const all = (await c.request({ type: "jira_board", mine: false })).jiraBoard;
+  expect(keys(all?.issues)).toEqual(["ABC-1", "ABC-2", "ABC-3"]);
+  const theirs = all?.issues.find((issue) => issue.key === "ABC-3");
+  expect(theirs).toMatchObject({ mine: false, assignee: "Ayşe" });
+  expect(theirs?.taskId).toBeUndefined();
+
+  // The backlog: what is in no started sprint and not done, the owner's first.
+  expect(keys((await c.request({ type: "jira_backlog", boardId: 9, mine: true })).jiraBacklog)).toEqual([
+    "ABC-5",
+  ]);
+  expect(keys((await c.request({ type: "jira_backlog", boardId: 9, mine: false })).jiraBacklog)).toEqual([
+    "ABC-5",
+    "ABC-6",
+  ]);
+
+  // Another project names its own board.
+  expect((await c.request({ type: "jira_board", project: "XYZ", mine: true })).jiraBoard).toMatchObject({
+    project: "XYZ",
+    board: { id: 12 },
+    issues: [],
+  });
+  expect(jiraWrites()).toHaveLength(0);
+  close();
+});
+
+test("a chosen kanban board shows its open issues, and a site without Jira Software says so", async () => {
+  sprintBoard();
+  const { c, close } = await client();
+  await connectJira(c);
+  await synced(c, ["ABC-1"]);
+  expect(await c.request({ type: "jira_board_set", project: "ABC", boardId: 7 })).toMatchObject({ ok: true });
+  expect(db.getGatewayConfig("jira")).toMatchObject({ boards: { ABC: 7 } });
+  const before = jira.requests.length;
+  const board = (await c.request({ type: "jira_board", project: "ABC", mine: true })).jiraBoard;
+  expect(board).toMatchObject({ board: { id: 7, type: "kanban" }, sprints: [] });
+  // Not done: the closed sprint's done issue stays out here too.
+  expect(board?.issues.map((issue) => issue.key).sort()).toEqual(["ABC-1", "ABC-2", "ABC-5"]);
+  const asked = jira.requests.slice(before).map((r) => r.path);
+  expect(asked.some((path) => path.includes("/sprint"))).toBe(false);
+  expect(asked.find((path) => path.startsWith("/rest/agile/1.0/board/7/issue"))).toContain(
+    `jql=${encodeURIComponent("assignee = currentUser() AND (statusCategory != Done OR resolved >= -14d)")}`,
+  );
+
+  jira.agile = false;
+  expect((await c.request({ type: "jira_board", mine: true })).jiraBoard).toMatchObject({
+    agile: false,
+    projects: ["ABC", "XYZ"],
+    issues: [],
+  });
+  close();
+});
+
+test("an issue without a task opens, lists and applies its transitions by key, and stays without a task", async () => {
+  sprintBoard();
+  const { c, close } = await client();
+  await connectJira(c);
+  await synced(c, ["ABC-1"]);
+  expect(await c.request({ type: "jira_issue", key: "ABC-3" })).toMatchObject({
+    ok: true,
+    jiraIssue: { key: "ABC-3", summary: "Someone else's review", assignee: "Ayşe" },
+  });
+  const listed = await c.request({ type: "jira_transitions", key: "ABC-3" });
+  expect(listed.transitions).toEqual([
+    {
+      id: "21",
+      name: "İncelemeye gönder",
+      to: "İncelemede",
+      toId: jira.statusId("İncelemede"),
+      toCategory: "indeterminate",
+    },
+  ]);
+  expect(await c.request({ type: "jira_transition", key: "ABC-3", transitionId: "21" })).toMatchObject({
+    ok: true,
+  });
+  expect(jira.issues.get("ABC-3")?.status).toBe("İncelemede");
+  expect(db.listJiraLinks().some((link) => link.jira.key === "ABC-3")).toBe(false);
+  // One of them, never both or none.
+  const id = db.listJiraLinks().find((link) => link.jira.key === "ABC-1")?.taskId as string;
+  expect(await c.request({ type: "jira_transitions", taskId: id, key: "ABC-1" })).toMatchObject({
+    ok: false,
+    error: "Name the issue by its task or by its key.",
+  });
+  expect(await c.request({ type: "jira_issue" })).toMatchObject({ ok: false });
+  close();
+});
+
 test("an issue's folder and repository are checked, kept in Vidar and never written to Jira", async () => {
   const { c, close } = await client();
   await connectJira(c);

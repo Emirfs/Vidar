@@ -1,6 +1,41 @@
 import { expect, test } from "bun:test";
 import type { RunSummary, TaskView } from "@vidar/protocol";
-import { boardColumns, issueApprovals } from "./jiraBoard.ts";
+import { boardColumns, issueApprovals, placeIssues } from "./jiraBoard.ts";
+
+test("a board's issues go to the column holding their status id, in the board's order; unmapped ones stay off", () => {
+  const columns = [
+    { name: "Yapılacaklar", statusIds: ["1", "5"] },
+    { name: "Devam Ediyor", statusIds: ["2"] },
+    { name: "İncelemede", statusIds: ["3"] },
+    { name: "Tamam", statusIds: ["4"] },
+  ];
+  const issues = [
+    { key: "ABC-1", statusId: "2" },
+    { key: "ABC-2", statusId: "5" },
+    { key: "ABC-3", statusId: "1" },
+    // A status no column holds ("Engellendi" on a board that never mapped it).
+    { key: "ABC-4", statusId: "9" },
+    { key: "ABC-5", statusId: "4" },
+  ];
+  const keys = (moved?: Record<string, string>) =>
+    placeIssues(columns, issues, moved).map(({ column, issues: cards }) => [
+      column.name,
+      cards.map((card) => card.key),
+    ]);
+  expect(keys()).toEqual([
+    ["Yapılacaklar", ["ABC-2", "ABC-3"]],
+    ["Devam Ediyor", ["ABC-1"]],
+    ["İncelemede", []],
+    ["Tamam", ["ABC-5"]],
+  ]);
+  // A card dropped on a column waits there for Jira, whatever its status says.
+  expect(keys({ "ABC-1": "İncelemede" })).toEqual([
+    ["Yapılacaklar", ["ABC-2", "ABC-3"]],
+    ["Devam Ediyor", []],
+    ["İncelemede", ["ABC-1"]],
+    ["Tamam", ["ABC-5"]],
+  ]);
+});
 
 test("columns follow the category, then Jira's order, with every project's names once and unlisted ones added", () => {
   const columns = boardColumns(
