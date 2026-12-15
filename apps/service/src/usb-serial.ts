@@ -156,6 +156,20 @@ function processLink(
   } satisfies SerialLink;
 }
 
+/**
+ * Why the port listing failed, in a few words: PowerShell's exit code, a timeout, or the error's first line.
+ * The full `Command failed: powershell …` message repeats the whole script and a stack.
+ */
+export function listFailure(error: unknown): string {
+  const failed = error as { code?: unknown; killed?: unknown; stderr?: unknown } | undefined;
+  if (failed?.killed === true) return "timed out";
+  const stderr = typeof failed?.stderr === "string" ? failed.stderr.trim().split(/\r?\n/, 1)[0] : "";
+  if (typeof failed?.code === "number") return `exited ${failed.code}${stderr ? `: ${stderr}` : ""}`;
+  if (typeof failed?.code === "string") return failed.code;
+  const message = error instanceof Error ? error.message : String(error);
+  return message.trim().split(/\r?\n/, 1)[0] ?? message;
+}
+
 export const systemSerial: SerialSystem = {
   async list() {
     if (process.platform === "win32") {
@@ -293,6 +307,8 @@ export class SerialHub {
   #listTimer: ReturnType<typeof setInterval> | undefined;
   #publishTimer: ReturnType<typeof setInterval> | undefined;
   #listing = false;
+  /** Why the last listing failed, to log a failure once instead of on every poll. */
+  #listError: string | undefined;
   readonly #now: () => number;
 
   constructor(private readonly deps: SerialHubDeps) {
@@ -333,8 +349,15 @@ export class SerialHub {
       try {
         ports = await this.deps.system.list();
       } catch (error) {
-        console.error("Listing serial ports failed:", error);
+        // One short line when the reason changes; the poll tries again every few seconds.
+        const reason = listFailure(error);
+        if (reason !== this.#listError) console.error(`Listing serial ports failed: ${reason}`);
+        this.#listError = reason;
         return;
+      }
+      if (this.#listError !== undefined) {
+        console.log("Listing serial ports works again.");
+        this.#listError = undefined;
       }
       const before = JSON.stringify(this.#ports);
       this.#ports = ports;

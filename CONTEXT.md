@@ -133,7 +133,7 @@ Prerequisites: Bun, plus Rust (rustup) and the MSVC Build Tools for the desktop 
 | `bun run build:desktop` | Builds the desktop app |
 | `bun run check` | Type check, Biome lint/format check, tests |
 | `bun run service` | Runs the service without reload (`VIDAR_PROJECT_ROOTS` sets the folders scanned for git repositories; default every local fixed disk, the home folder off Windows) |
-| `bun run service:autostart install \| uninstall \| status` | Starts the service hidden at Windows sign-in via a VBScript in the user's Startup folder; logs to `service.log` in the data folder |
+| `bun run service:autostart install \| uninstall \| status` | Starts the service hidden at Windows sign-in via a VBScript in the user's Startup folder; logs to `service.log` in the data folder (each line timestamped; failed chat, run, bot and model turns write one `failure` line, see `docs/learn/how-do-i-read-the-service-log.md`) |
 | `bun run vidar worker join <url> <code> [name] \| leave \| status` | Makes the service running on this computer a worker of the main service at `<url>` (its remote address), with the code from the main computer's Team page |
 
 ## Caveats
@@ -142,6 +142,7 @@ Prerequisites: Bun, plus Rust (rustup) and the MSVC Build Tools for the desktop 
 - **WhatsApp through Baileys** is unofficial and can get the number banned; use a secondary number. Its "Message yourself" chat does not ring the phone: pair another number for notifications that do. The Cloud API path is official but needs a Meta Business account, and its webhook needs a public HTTPS address: the service is loopback-only, so a tunnel must forward to `http://127.0.0.1:7420/webhooks/whatsapp` until remote access (F7) exists. Meta lets a business write freely only within 24 hours of the user's last message.
 - **Voice downloads on first use:** whisper.cpp (pinned release `b5907`, Windows and Linux builds) and the model (75 MB to 1.5 GB) from GitHub and Hugging Face, and a static ffmpeg (about 180 MB) when none is on PATH. Text to speech uses System.Speech through `powershell.exe`, which lists the desktop (SAPI) voices only, not every voice Windows Settings shows.
 - **Line endings are LF in every checkout** (`.gitattributes`), whatever `core.autocrlf` says: Biome formats with LF and tests compare fixtures byte for byte, so a CRLF checkout fails `bun run check`.
+- **The service log is stdout and stderr.** `installTimestamps` (`apps/service/src/log.ts`) puts the local time in front of every console line; `logFailure` writes one `failure kind=… id=… class=… message="…"` line per failed chat turn, run turn, bot turn or model call, with credentials masked and never the prompt. New logging goes through `console` (or `logFailure`), never straight to `process.stdout`, or it loses its time.
 - **Multica code must not be copied** (ADR 0004).
 - **Windows PTY:** `Bun.Terminal` runs through ConPTY (oven-sh/bun#29522); colors, Unicode and resize were verified in the F0 spike. It is used only for the raw drawer. Do not hard-code `pwsh`, because it may not be installed.
 - **omp falls back between providers by itself** and reports it with `retry_fallback_*` events. Vidar records the fallback and does not stack its own on top.

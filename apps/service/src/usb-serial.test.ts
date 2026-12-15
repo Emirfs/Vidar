@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -261,4 +261,34 @@ test("what a board prints while identify boots it is kept for the device found",
   };
   await hub.identify();
   expect(hub.read("fa-1").map((l) => l.text)).toContain("rst:0x15 (USB_UART_CHIP_RESET)");
+});
+
+test("a failing port listing logs one short line until it works again", async () => {
+  const failing = Object.assign(
+    new Error("Command failed: powershell.exe -NoProfile -Command …\n    at stack"),
+    {
+      code: 66,
+      stderr: "Get-CimInstance : Invalid class\r\nAt line:1 char:1",
+    },
+  );
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  const back = spyOn(console, "log").mockImplementation(() => {});
+  const listing = system.list;
+  try {
+    system.list = async () => {
+      throw failing;
+    };
+    await hub.refresh();
+    await hub.refresh();
+    system.list = listing;
+    await hub.refresh();
+    expect(logged.mock.calls).toEqual([
+      ["Listing serial ports failed: exited 66: Get-CimInstance : Invalid class"],
+    ]);
+    expect(back.mock.calls).toEqual([["Listing serial ports works again."]]);
+  } finally {
+    system.list = listing;
+    logged.mockRestore();
+    back.mockRestore();
+  }
 });
