@@ -264,10 +264,11 @@ export class DeviceAgents {
 
   /**
    * A message from another agent: it reaches the device's agent even while that agent is off (asking it is
-   * using it); a paused agent gets it once it is unpaused. Resolves with the device's chat.
+   * using it); a paused agent gets it once it is unpaused. Resolves with the device's chat; `reached` hears
+   * whether it was handed to that chat.
    */
-  async message(deviceId: string, text: string): Promise<string> {
-    return this.deps.bots.message(await this.#botOf(deviceId), text);
+  async message(deviceId: string, text: string, reached?: (reached: boolean) => void): Promise<string> {
+    return this.deps.bots.message(await this.#botOf(deviceId), text, reached);
   }
 
   /** The agent says its goal is done (`device_goal`); false when it had none in progress. */

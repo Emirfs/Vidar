@@ -32,7 +32,6 @@ const message = (
     direction,
     peer,
     text,
-    hop: 1,
   });
 
 const lead = { kind: "bot", id: "lead", title: "Lead" } as const;
@@ -158,9 +157,9 @@ describe("latestSteps", () => {
 describe("latestSteps leaves out", () => {
   test("the delivery of a message the ← line already shows, and reads a plan's steps", () => {
     const items: TimelineItem[] = [
-      item(1, { kind: "wake", trigger: "agent", text: "[Message from Lead (bot:lead)] Check box 1" }),
-      { key: "d", at: at(1), role: "user", text: "[Message] [Message from Lead (bot:lead)]\n\nCheck box 1" },
-      { key: "e", at: at(1), role: "user", text: "[Message from Lead (bot:lead)]\n\nCheck box 1" },
+      item(1, { kind: "wake", trigger: "agent", text: "[vidar] @lead (bot) says: Check box 1" }),
+      { key: "d", at: at(1), role: "user", text: "[Message] [vidar] @lead (bot) says: Check box 1" },
+      { key: "e", at: at(1), role: "user", text: "[vidar] @lead (bot) says: Check box 1" },
       item(2, {
         kind: "tool_call",
         callId: "t0",
@@ -195,7 +194,6 @@ const sent = (
     direction,
     peer,
     text,
-    hop: 1,
     ...(wait ? { wait } : {}),
   });
 
@@ -247,7 +245,7 @@ describe("workOn", () => {
         key: "deliver",
         at: at(1),
         role: "user",
-        text: "[Message from My chat (chat:me)]\n\nWrite today's date",
+        text: "[vidar] @my-chat (Vidar) says: Write today's date (it waits for your answer: give it in your reply)",
       },
       item(2, { kind: "thinking", text: "The user wants the date" }),
       item(2, { kind: "tool_call", callId: "c1", name: "Bash", input: { command: "date" } }),

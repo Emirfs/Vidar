@@ -77,8 +77,14 @@ How a message travels:
 Chats also keep the device tools, so simple reads stay direct. The prompt asks them to hand long or
 state-changing work on a board to that board's own agent.
 
-A chain carries a hop count and stops after 8 (`AGENT_HOPS`), so two agents cannot answer each other until
-the plan runs out. This is the one limit, and it is there for cost, not for safety.
+A chain carried a hop count and stopped after 8, so two agents could not answer each other until the plan
+ran out. This was the one limit, and it was there for cost, not for safety.
+
+**Amended (protocol 89):** the hop chain is gone. Agents write to each other by handle, every message is a
+row with a delivery state in a thread per pair, it reaches the receiver only after its turn ends, and a loop
+guard holds a pair that writes more than 6 messages a minute or 12 since the owner last stepped in, until
+the owner lets it continue or drops what it held. Receivers read `[vidar] @<sender> (<engine>) says: …`.
+See `docs/learn/how-do-agents-write-to-each-other.md`.
 
 ## 5. Seeing it
 

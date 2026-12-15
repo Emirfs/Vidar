@@ -178,6 +178,8 @@ function approvalsFrom(controls: unknown): { approvals?: ApprovalMode } {
 
 export class RunManager {
   readonly #loaded = new Map<string, LoadedRun>();
+  /** Queued messages whose sender wants to know whether they reached the model, by queue id. */
+  readonly #tracked = new Map<string, (reached: boolean) => void>();
   readonly #engines: Map<EngineId, Engine>;
   readonly #releaseAfterMs: number;
   readonly #retryAfterMs: number;
@@ -253,18 +255,31 @@ export class RunManager {
 
   /**
    * The next message. At rest it starts a turn (a run whose engine was released resumes it first); while
-   * a turn works it waits in the run's queue, as a steer unless `mode` says follow-up.
+   * a turn works it waits in the run's queue, as a steer unless `mode` says follow-up. `reached` hears once
+   * whether it reached the model (false: it was taken out of the queue first).
    */
-  send(runId: string, text: string, mode?: QueueMode): void {
+  send(runId: string, text: string, mode?: QueueMode, reached?: (reached: boolean) => void): void {
     const loaded = this.#loaded.get(runId);
     if (loaded) {
-      if (isBusy(loaded.row.status)) this.#enqueue(loaded, text, mode ?? "steer");
-      else this.#deliver(loaded, text, this.#controls(runId));
+      if (isBusy(loaded.row.status)) this.#enqueue(loaded, text, mode ?? "steer", reached);
+      else {
+        reached?.(true);
+        this.#deliver(loaded, text, this.#controls(runId));
+      }
       return;
     }
     const row = this.db.getRun(runId);
     if (!row) throw new RequestError("This conversation no longer exists.");
     this.#resume(row, text, 0);
+    reached?.(true);
+  }
+
+  /** Tells a queued message's sender whether it reached the model. */
+  #tellQueued(id: string, reached: boolean): void {
+    const tracked = this.#tracked.get(id);
+    if (!tracked) return;
+    this.#tracked.delete(id);
+    tracked(reached);
   }
 
   /** Drops a queued message before it reaches the model. */
@@ -275,6 +290,7 @@ export class RunManager {
     if (!loaded || !message || (message.handed && loaded.handle.unqueue?.(id) !== true))
       throw new RequestError("This message already reached the agent.");
     loaded.queue.splice(index, 1);
+    this.#tellQueued(id, false);
     this.listener.changed();
   }
 
@@ -294,7 +310,7 @@ export class RunManager {
    * Queues a message of a busy run. An engine that queues gets it at once and reports its delivery; during
    * an automatic retry, or for other engines, it waits here until the run is at rest (`#flush`).
    */
-  #enqueue(loaded: LoadedRun, text: string, mode: QueueMode): void {
+  #enqueue(loaded: LoadedRun, text: string, mode: QueueMode, reached?: (reached: boolean) => void): void {
     const controls = this.#controls(loaded.row.id);
     const message: QueuedRunMessage = {
       id: crypto.randomUUID(),
@@ -304,6 +320,7 @@ export class RunManager {
       handed: loaded.handle.unqueue !== undefined && loaded.retry === undefined,
     };
     loaded.queue.push(message);
+    if (reached) this.#tracked.set(message.id, reached);
     if (message.handed) loaded.handle.send(text, controls, { id: message.id, mode });
     this.listener.changed();
   }
@@ -314,6 +331,7 @@ export class RunManager {
     const message = loaded.queue[index];
     if (!message) return;
     loaded.queue.splice(index, 1);
+    this.#tellQueued(id, true);
     // The user went on: earlier failures and retries no longer count.
     this.#failures.set(loaded.row.id, null);
     loaded.retries = 0;
@@ -327,6 +345,7 @@ export class RunManager {
     const index = loaded.queue.findIndex((message) => !message.handed);
     const [first] = index === -1 ? [] : loaded.queue.splice(index, 1);
     if (!first) return;
+    this.#tellQueued(first.id, true);
     this.#deliver(loaded, first.text, first.controls);
     this.#handOver(loaded);
     this.listener.changed();
@@ -440,7 +459,7 @@ export class RunManager {
     // A pending automatic retry must not fire while the engine stops (Claude Code may take seconds).
     clearTimeout(loaded.retry);
     loaded.retry = undefined;
-    loaded.queue.length = 0;
+    for (const message of loaded.queue.splice(0)) this.#tellQueued(message.id, false);
     await loaded.handle.stop();
     if (this.#loaded.get(runId) !== loaded) return;
     // A forwarded run already reported the worker's own `cancelled`.
@@ -781,7 +800,7 @@ export class RunManager {
       // Messages sent during the wait go on with the new engine.
       const resumed = this.#loaded.get(loaded.row.id);
       if (resumed !== undefined && resumed !== loaded) {
-        resumed.queue.push(...loaded.queue);
+        resumed.queue.push(...loaded.queue.splice(0));
         this.#handOver(resumed);
       }
     } catch (error) {
@@ -806,7 +825,7 @@ export class RunManager {
     loaded.questions.clear();
     loaded.undoable.clear();
     loaded.helpers.clear();
-    loaded.queue.length = 0;
+    for (const message of loaded.queue.splice(0)) this.#tellQueued(message.id, false);
     this.listener.changed();
     // Undefined only while the engine is still starting; `#load` stops it then.
     return loaded.handle === undefined ? Promise.resolve() : loaded.handle.stop().catch(() => {});

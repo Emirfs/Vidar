@@ -63,6 +63,7 @@ import {
   SpendIcon,
   SplitDownIcon,
   SplitRightIcon,
+  TalkIcon,
   TeamIcon,
   TerminalIcon,
   ZoomIcon,
@@ -93,6 +94,7 @@ import { SettingsFrame, type SettingsPage } from "./Settings.tsx";
 import { money, SpendPage } from "./SpendPage.tsx";
 import { IN_TAURI, useShortcut } from "./shortcuts.ts";
 import { type Connection, useStore } from "./store.tsx";
+import { TalkPage } from "./TalkPage.tsx";
 import { TaskPage } from "./TaskPage.tsx";
 import { TeamPage } from "./TeamPage.tsx";
 import {
@@ -220,6 +222,14 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
     }
     case "agents":
       return { title: "Agent map", icon: <AgentIcon /> };
+    case "talk": {
+      const held = workspace?.talk.threads.filter((thread) => thread.held).length ?? 0;
+      return {
+        title: "Agent conversations",
+        icon: <TalkIcon />,
+        ...(held > 0 ? { meta: plural(held, "{count} held", "{count} held") } : {}),
+      };
+    }
     case "bots": {
       const bot = view.botId ? workspace?.bots.find((b) => b.id === view.botId) : undefined;
       return bot
@@ -423,6 +433,9 @@ function PaneBody({
     case "agents":
       // A full-height canvas with its own inspector, like the notebook.
       return <AgentCanvas />;
+    case "talk":
+      // A full-height list and thread, like the notebook.
+      return <TalkPage thread={view.thread} />;
     case "bots":
       return (
         <Page>

@@ -77,6 +77,11 @@ export class Inbox {
     return stored;
   }
 
+  /** Archives the waiting item `add` marked with `waitingOn`: what it waited for was settled. */
+  settle(waitingOn: string): void {
+    this.#resolve({ exact: waitingOn });
+  }
+
   read(ids: readonly string[], read: boolean): void {
     this.db.setInboxRead(ids, read ? new Date().toISOString() : undefined);
     this.listener.changed();

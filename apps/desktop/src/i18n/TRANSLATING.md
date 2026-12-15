@@ -43,6 +43,9 @@ Use these words consistently:
 | English | Turkish |
 |---|---|
 | chat, conversation | sohbet |
+| conversation between agents (the Agent conversations page) | konuşma (the page: Konuşmalar); never sohbet, which is a chat |
+| handle (the name agents write to) | kullanıcı adı |
+| held (a message the loop guard keeps) / let it continue | bekletildi / devam etsin |
 | run | çalıştırma |
 | agent | ajan |
 | helper | yardımcı |

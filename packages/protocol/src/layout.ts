@@ -43,6 +43,8 @@ export const PaneView = z.discriminatedUnion("page", [
   }),
   /** The Agents canvas: every agent at work and what passes between them. */
   z.object({ page: z.literal("agents") }),
+  /** Conversations between the owner's agents, a thread per pair; `thread` opens one. */
+  z.object({ page: z.literal("talk"), thread: z.string().optional() }),
   /** The operations board (ADR 0022, phase 7): the field, the team and the reports on one screen; `reportId` opens one. */
   z.object({ page: z.literal("operations"), reportId: z.string().optional() }),
   /** The bots (ADR 0022); `botId` opens one of them. */

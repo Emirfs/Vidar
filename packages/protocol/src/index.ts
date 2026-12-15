@@ -192,6 +192,7 @@ import {
   TodoItem,
 } from "./runs.ts";
 import { Schedule, ScheduleView } from "./schedules.ts";
+import { TalkDrop, TalkResume, TalkSend, TalkView } from "./talk.ts";
 import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
 import { InvitedRole, TeamView } from "./team.ts";
 import { TestHost } from "./test-hosts.ts";
@@ -243,6 +244,7 @@ export * from "./remote.ts";
 export * from "./rooms.ts";
 export * from "./runs.ts";
 export * from "./schedules.ts";
+export * from "./talk.ts";
 export * from "./tasks.ts";
 export * from "./team.ts";
 export * from "./test-hosts.ts";
@@ -250,7 +252,7 @@ export * from "./tester.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 88;
+export const PROTOCOL_VERSION = 89;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1104,6 +1106,9 @@ export const ClientMessage = z.discriminatedUnion("type", [
   BotRemove,
   BotLessonRemove,
   BotRetry,
+  TalkSend,
+  TalkResume,
+  TalkDrop,
   SiteSave,
   SiteRemove,
   BoxProfileSet,
@@ -1606,6 +1611,8 @@ export const WorkspaceState = z.object({
   cad: CadView,
   /** Dev servers started from Vidar (ADR 0026, phase 4); the owner's only. */
   devServers: z.array(DevServerView).optional(),
+  /** Conversations between the owner's agents, and the agents that can talk; the owner's only (others get none). */
+  talk: TalkView,
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 

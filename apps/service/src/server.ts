@@ -43,6 +43,8 @@ import {
   type RunEvent,
   type ServiceMessage,
   type ServiceStatus,
+  TALK_PAIR_PER_MINUTE,
+  TALK_WITHOUT_OWNER,
   type UiCall,
   type UiElement,
   type UiPin,
@@ -493,6 +495,13 @@ export function startService({
       designs: designs.visibleTo(actor),
       cad: solidcraft.view(),
       devServers: owner ? devServers.list() : [],
+      talk: owner
+        ? agents.talk()
+        : {
+            agents: [],
+            threads: [],
+            limits: { pairPerMinute: TALK_PAIR_PER_MINUTE, withoutOwner: TALK_WITHOUT_OWNER },
+          },
       reach: owner
         ? reports.view()
         : { settings: DEFAULT_REACH_SETTINGS, reports: [], escalations: [], held: 0, quietNow: false },
@@ -1531,8 +1540,13 @@ export function startService({
     deviceChat: (deviceId) => startDeviceChat(deviceId),
     bots: {
       list: () => bots.list(),
-      message: (botId, text) => bots.message(botId, text),
+      message: (botId, text, reached) => bots.message(botId, text, reached),
       chatOf: async (botId) => bots.chatOf(botId),
+    },
+    // A held conversation waits for the owner like an approval: the gateways and the phone hear of it.
+    inbox: {
+      add: (item, waitingOn) => inbox.add(item, OWNER_USER_ID, waitingOn),
+      settle: (waitingOn) => inbox.settle(waitingOn),
     },
     owner: OWNER_USER_ID,
     changed: publishState,
@@ -3253,6 +3267,14 @@ export function startService({
         return undefined;
       case "bot_retry":
         await bots.retry(request.botId);
+        return undefined;
+      case "talk_send":
+        return { createdId: String(await agents.ownerSend(request.to, request.text, request.thread)) };
+      case "talk_resume":
+        await agents.resume(request.thread);
+        return undefined;
+      case "talk_drop":
+        agents.drop(request.thread);
         return undefined;
       case "device_notes_read":
         return { deviceNotes: deviceAgents.readNotes(request.deviceId, request.revision) };

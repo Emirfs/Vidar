@@ -54,6 +54,7 @@ import {
   type TaskRun,
   WorkOrder,
 } from "@vidar/protocol";
+import { AGENT_MESSAGES_MIGRATION, type AgentMessageStore, agentMessageStore } from "./agent-talk.ts";
 import {
   CLAUDE_CODE_IMPORTS_MIGRATION,
   IMPORTS_MIGRATION,
@@ -642,6 +643,8 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
      agent_id TEXT,
      handed_at TEXT
    ) WITHOUT ROWID;`,
+  // 53: messages between agents and the owner's lines in their threads, with delivery states (ADR 0021).
+  AGENT_MESSAGES_MIGRATION,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -916,6 +919,8 @@ export interface ServiceDatabase {
   readonly parts: PartStore;
   readonly uiFlows: UiFlowStore;
   readonly findings: FindingStore;
+  /** Messages between agents, a thread per pair (ADR 0021). */
+  readonly agentMessages: AgentMessageStore;
   countWorkspaces(): number;
   /** The user's notes, pinned first, then the most recently changed. */
   listNotes(userId: string): NoteSummary[];
@@ -2200,6 +2205,7 @@ export function openDatabase(path: string): ServiceDatabase {
     parts: partStore(db),
     uiFlows: uiFlowStore(db),
     findings: findingStore(db),
+    agentMessages: agentMessageStore(db),
     countWorkspaces: () => countWorkspaces.get()?.count ?? 0,
     memoryRoute: (userId) => {
       const raw = readRoute.get(userId)?.memory_route;

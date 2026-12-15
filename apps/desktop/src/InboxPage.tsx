@@ -47,6 +47,7 @@ function targetOf(item: InboxItem): PaneView {
   if (item.taskId) return { page: "task", taskId: item.taskId };
   if (item.runId) return { page: "run", runId: item.runId };
   if (item.chatId) return { page: "chat", chatId: item.chatId };
+  if (item.thread) return { page: "talk", thread: item.thread };
   if (item.kind === "budget") return { page: "spend" };
   if (item.kind === "notice") return { page: "field", tab: "notices" };
   if (item.kind === "report")

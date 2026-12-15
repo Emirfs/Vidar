@@ -89,6 +89,8 @@ export const InboxKind = z.enum([
   "notice",
   "report",
   "goal",
+  /** The loop guard held a conversation between two agents (`thread`); it waits for the owner. */
+  "talk",
 ]);
 export type InboxKind = z.infer<typeof InboxKind>;
 
@@ -122,6 +124,8 @@ export const InboxItem = z.object({
   reportId: z.string().optional(),
   /** A `goal` item: the bot whose goal waits for the owner's review, or is stuck (ADR 0038). */
   botId: z.string().optional(),
+  /** A `talk` item: the held thread (`TalkThread.key`). */
+  thread: z.string().optional(),
   readAt: z.iso.datetime().optional(),
   /** Archived items leave the inbox; an answered approval is archived by itself. */
   archivedAt: z.iso.datetime().optional(),
