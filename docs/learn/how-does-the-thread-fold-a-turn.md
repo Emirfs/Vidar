@@ -56,4 +56,9 @@ folds to how long it thought, and the stored thought replaces it.
 The look settings set `data-thinking` on `<html>`. `useThinkingMode` watches that attribute with one
 shared `MutationObserver`: `hidden` drops the thinking folds, `open` starts them open, anything else folds
 them. The classes `.turn`, `.turn-user`, `.turn-agent`, `.turn-think` and `.turn-tools` are the hooks the
-chat styles use; `.turn-face` is the empty slot at the head of a turn where a face goes.
+chat styles (Okuyucu, Omurga, Konsol in `styles/look.css`) use.
+
+## Whose turn
+Each turn's first fold starts with the conversation's face (`TurnFace`, from `chatFace` in `Face.tsx`, size
+xs): the bot's or the box's colour, Vidar's grey otherwise. The live turn shows the conversation's mood now
+(busy, waiting); earlier turns are awake. A face in the slot hides the small thinking ring beside it.

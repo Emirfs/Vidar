@@ -1438,7 +1438,7 @@ function RunThread({
           />
         ),
       )}
-      {busy && <LiveThinking stream={`run:${run.id}`} />}
+      {busy && <LiveThinking host={host} />}
       {speaker.error && (
         <li className="timeline-error" role="alert">
           {speaker.error}

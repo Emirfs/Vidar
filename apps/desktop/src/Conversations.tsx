@@ -1325,7 +1325,7 @@ function Conversation({
                     threadRow(entry.item)
                   ),
                 )}
-                {chat.status === "working" && <LiveThinking stream={`chat:${chat.id}`} />}
+                {chat.status === "working" && <LiveThinking host={host} />}
                 {chat.status === "working" && <DraftAnswer chatId={chat.id} />}
                 {speaker.error && (
                   <li className="timeline-error" role="alert">

@@ -6,18 +6,12 @@
  */
 import { type RunEvent, toolInputLine } from "@vidar/protocol";
 import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
+import { chatFace, Face } from "./Face.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { ChevronIcon, DocIcon } from "./icons.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { peek } from "./Peek.tsx";
-import {
-  atRest,
-  type CardHost,
-  type EventIndex,
-  summaryOf,
-  type ToolKind,
-  toolKind,
-} from "./RunView.tsx";
+import { atRest, type CardHost, type EventIndex, summaryOf, type ToolKind, toolKind } from "./RunView.tsx";
 import { useStore, useStream } from "./store.tsx";
 import { failureReason } from "./threadNoise.ts";
 import { type DiffLine, editCounts, editDiff, type Turn, type TurnStep } from "./turnFold.ts";
@@ -300,31 +294,39 @@ function ToolFold<T>({
 }
 
 /**
- * One agent turn. Its folds open while it is live or when it failed; `face` fills the slot at the head of its
- * first fold. `renderItem` draws what shows as it is (answers, cards, notes, errors), each with its key.
+ * The conversation's face at the head of a turn (`chatFace`): its mood now while the turn is live, awake on
+ * the turns before.
+ */
+function TurnFace({ host, live }: { host: CardHost; live: boolean }) {
+  const { workspace } = useStore();
+  const look = workspace ? chatFace(summaryOf(host), workspace) : undefined;
+  return (
+    <span className="turn-face" aria-hidden="true">
+      {look && <Face hue={look.hue} mood={live ? look.mood : "awake"} seed={look.seed} size="xs" />}
+    </span>
+  );
+}
+
+/**
+ * One agent turn. Its folds open while it is live or when it failed; the conversation's face heads its first
+ * fold. `renderItem` draws what shows as it is (answers, cards, notes, errors), each with its key.
  */
 export function AgentTurn<T>({
   turn,
   host,
   index,
-  face,
   renderItem,
 }: {
   turn: Turn<T>;
   host: CardHost;
   index: EventIndex;
-  face?: ReactNode;
   renderItem: (item: T) => ReactNode;
 }) {
   const mode = useThinkingMode();
   const onFile = usePeekFile(host);
   const open = turn.live || turn.failed;
   const thinks = turn.thoughts.length > 0 && mode !== "hidden";
-  const slot = (
-    <span className="turn-face" aria-hidden="true">
-      {face}
-    </span>
-  );
+  const slot = <TurnFace host={host} live={turn.live} />;
   return (
     <li className="turn turn-agent" data-live={turn.live || undefined} data-failed={turn.failed || undefined}>
       {!thinks && turn.steps.length === 0 && slot}
@@ -355,11 +357,11 @@ const clock = (ms: number): string => {
 };
 
 /**
- * What the agent is thinking right now (`stream`: `chat:<id>` or `run:<id>`), open with a running clock;
- * once its answer starts, folded to how long it thought. The stored thought replaces it when the call ends.
+ * What the conversation's agent is thinking right now, open with a running clock; once its answer starts,
+ * folded to how long it thought. The stored thought replaces it when the call ends.
  */
-export function LiveThinking({ stream }: { stream: string }) {
-  const live = useStream(stream);
+export function LiveThinking({ host }: { host: CardHost }) {
+  const live = useStream(host.kind === "run" ? `run:${host.run.id}` : `chat:${host.chat.id}`);
   const mode = useThinkingMode();
   const thinking = live?.thinking ?? "";
   const answering = (live?.text ?? "") !== "";
@@ -380,7 +382,7 @@ export function LiveThinking({ stream }: { stream: string }) {
       <div className="turn-think" data-live={answering ? undefined : "true"}>
         <details open={!answering || mode === "open" || undefined}>
           <summary className="turn-fold-head">
-            <span className="turn-face" aria-hidden="true" />
+            <TurnFace host={host} live />
             <span className="turn-spin" aria-hidden="true" />
             <span className="turn-fold-label">
               {answering ? (

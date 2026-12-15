@@ -4231,57 +4231,6 @@ h1 {
   margin-top: 4px;
 }
 
-.checkpoint-card {
-  display: grid;
-  gap: 8px;
-  padding: 12px 16px;
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
-.checkpoint-card[data-undone] {
-  color: var(--muted);
-}
-
-.checkpoint-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.checkpoint-files {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.checkpoint-files li {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  min-width: 0;
-}
-
-.checkpoint-path {
-  font: calc(12.5px * var(--text-scale)) / 1.5 var(--font);
-  overflow-wrap: anywhere;
-}
-
-.checkpoint-change {
-  flex: none;
-  width: 56px;
-  color: var(--muted);
-  font-size: var(--fs-small);
-}
-
-.checkpoint-change[data-change="deleted"] {
-  color: var(--negative);
-}
-
 .timeline-divider {
   display: flex;
   align-items: center;
@@ -11460,26 +11409,7 @@ select option {
   }
 }
 
-/* In a conversation's thread: a thought folded away, what woke a device agent, a message between agents. */
-.thread-thinking {
-  color: var(--muted);
-  font-size: calc(13px * var(--text-scale));
-}
-
-.thread-thinking summary {
-  cursor: pointer;
-  font-style: italic;
-}
-
-.thread-thinking p {
-  margin: 6px 0 0;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--ground);
-  font-style: italic;
-  white-space: pre-wrap;
-}
-
+/* In a conversation's thread: what woke a device agent, a message between agents. */
 .thread-wake {
   display: flex;
   align-items: baseline;
@@ -15864,52 +15794,6 @@ select option {
   font: var(--work-mono) / 1.55 var(--font-mono);
 }
 
-/* A thought: a row like a tool's, its text in a well under it. */
-.chat-thread .thread-thinking {
-  font-size: var(--work-size);
-}
-
-.chat-thread .thread-thinking summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 26px;
-  padding: 3px 6px 3px 2px;
-  border-radius: 8px;
-  list-style: none;
-}
-
-.chat-thread .thread-thinking summary::-webkit-details-marker {
-  display: none;
-}
-
-.chat-thread .thread-thinking summary::before {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1px solid var(--glass-line);
-  border-radius: 6px;
-  background: var(--work-chip);
-  font-style: normal;
-  content: "∴";
-}
-
-.chat-thread .thread-thinking summary:hover {
-  background: var(--raised);
-  color: var(--text);
-}
-
-.chat-thread .thread-thinking p {
-  margin: 4px 0 6px 30px;
-  padding: 9px 12px;
-  border: 1px solid var(--glass-line);
-  border-radius: 8px;
-  background: var(--work-well);
-  line-height: 1.6;
-}
-
 /* An approval already answered is one line of the log, under the call it was about (whose row already
    shows the command): who decided and how. One still waiting keeps its card. */
 .chat-thread .approval-card:not([data-pending]) {
@@ -15938,20 +15822,18 @@ select option {
 }
 
 /* Rows of work that follow each other stack into one log, a hairline rail through their icons. */
-.chat-thread .chat-event:has(> :is(.tool, .thread-thinking, .approval-card:not([data-pending]))) {
+.chat-thread .chat-event:has(> :is(.tool, .approval-card:not([data-pending]))) {
   position: relative;
 }
 
 .chat-thread
-  .chat-event:has(> :is(.tool, .thread-thinking, .approval-card:not([data-pending])))
-  + .chat-event:has(> :is(.tool, .thread-thinking, .approval-card:not([data-pending]))) {
+  .chat-event:has(> :is(.tool, .approval-card:not([data-pending])))
+  + .chat-event:has(> :is(.tool, .approval-card:not([data-pending]))) {
   margin-top: calc(2px - var(--thread-gap));
 }
 
 .chat-thread
-  .chat-event:has(> :is(.tool, .thread-thinking)):has(
-    + .chat-event > :is(.tool, .thread-thinking, .approval-card:not([data-pending]))
-  )::before {
+  .chat-event:has(> .tool):has(+ .chat-event > :is(.tool, .approval-card:not([data-pending])))::before {
   position: absolute;
   top: 24px;
   bottom: -5px;
@@ -15964,7 +15846,7 @@ select option {
 
 .chat-thread
   .chat-event:has(> .approval-card:not([data-pending])):has(
-    + .chat-event > :is(.tool, .thread-thinking, .approval-card:not([data-pending]))
+    + .chat-event > :is(.tool, .approval-card:not([data-pending]))
   )::before {
   position: absolute;
   top: 0;
@@ -15977,8 +15859,7 @@ select option {
 }
 
 /* What the agent says between its calls is narration: smaller and quieter than the answer, close to the work. */
-.chat-thread
-  .chat-msg-assistant:has(+ .chat-event > :is(.tool, .thread-thinking, .approval-card:not([data-pending]))) {
+.chat-thread .chat-msg-assistant:has(+ .chat-event > :is(.tool, .approval-card:not([data-pending]))) {
   --read-size: var(--work-size);
   --read-text: var(--narration-text);
   --read-strong: color-mix(in srgb, var(--text) 80%, transparent);
@@ -15986,34 +15867,28 @@ select option {
 }
 
 .chat-thread
-  .chat-msg-assistant:has(+ .chat-event > :is(.tool, .thread-thinking, .approval-card:not([data-pending])))
+  .chat-msg-assistant:has(+ .chat-event > :is(.tool, .approval-card:not([data-pending])))
   .markdown {
   line-height: 1.6;
 }
 
 .chat-thread
-  .chat-msg-assistant:has(+ .chat-event > :is(.tool, .thread-thinking, .approval-card:not([data-pending])))
+  .chat-msg-assistant:has(+ .chat-event > :is(.tool, .approval-card:not([data-pending])))
   .chat-msg-meta {
   display: none;
 }
 
-.chat-thread
-  .chat-msg-assistant
-  + .chat-event:has(> :is(.tool, .thread-thinking, .approval-card:not([data-pending]))) {
+.chat-thread .chat-msg-assistant + .chat-event:has(> :is(.tool, .approval-card:not([data-pending]))) {
   margin-top: calc(8px - var(--thread-gap));
 }
 
-.chat-thread
-  .chat-event:has(> :is(.tool, .thread-thinking, .approval-card:not([data-pending])))
-  + .chat-msg-assistant {
+.chat-thread .chat-event:has(> :is(.tool, .approval-card:not([data-pending]))) + .chat-msg-assistant {
   margin-top: calc(16px - var(--thread-gap));
 }
 
 .chat-thread
-  .chat-event:has(> :is(.tool, .thread-thinking, .approval-card:not([data-pending])))
-  + .chat-msg-assistant:has(
-    + .chat-event > :is(.tool, .thread-thinking, .approval-card:not([data-pending]))
-  ) {
+  .chat-event:has(> :is(.tool, .approval-card:not([data-pending])))
+  + .chat-msg-assistant:has(+ .chat-event > :is(.tool, .approval-card:not([data-pending]))) {
   margin-top: calc(10px - var(--thread-gap));
 }
 
@@ -16641,8 +16516,7 @@ button.connection-row:hover {
   margin-bottom: 0.6em;
 }
 
-:root[data-density="compact"] .chat-thread .tool summary,
-:root[data-density="compact"] .chat-thread .thread-thinking summary {
+:root[data-density="compact"] .chat-thread .tool summary {
   min-height: 22px;
   padding-top: 1px;
   padding-bottom: 1px;
@@ -19681,92 +19555,6 @@ body,
   }
 }
 
-/* Tool calls in a row, folded into one line (Conversations.tsx `StepFold`): a quiet raised row, the calls
- * under it when opened. */
-.step-fold {
-  list-style: none;
-}
-
-.step-fold > details > summary {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 7px 12px;
-  border-radius: 10px;
-  background: var(--well);
-  color: var(--muted);
-  font-size: var(--fs-small);
-  cursor: pointer;
-  list-style: none;
-  transition: background-color var(--fast) var(--ease);
-}
-
-.step-fold > details > summary::-webkit-details-marker {
-  display: none;
-}
-
-.step-fold > details > summary:hover {
-  background: var(--hover);
-}
-
-.step-fold-mark {
-  flex: none;
-  width: 12px;
-  color: var(--done);
-  text-align: center;
-}
-
-.step-fold[data-state="running"] .step-fold-mark {
-  color: var(--live);
-}
-
-.step-fold[data-state="failed"] .step-fold-mark {
-  color: var(--error);
-}
-
-.step-fold-count {
-  flex: none;
-  color: var(--text);
-}
-
-.step-fold-names {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--meta);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.step-fold-chevron {
-  display: inline-grid;
-  flex: none;
-  margin-left: auto;
-  color: var(--meta);
-  transition: transform var(--base) var(--ease);
-}
-
-.step-fold > details[open] > summary .step-fold-chevron {
-  transform: rotate(180deg);
-}
-
-.step-fold-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  margin: 6px 0 0 12px;
-  padding: 2px 0 2px 14px;
-  border-left: 1px solid var(--line);
-  list-style: none;
-  animation: side-enter 260ms var(--ease) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .step-fold-list {
-    animation: none;
-  }
-}
-
 /* ==========================================================================================================
  * One sign of work (ADR 0043). The working wave: the ramp `. : - = + *`, each character rising and
  * brightening in turn; a working row or tab shows one `*` doing the same. Every other pulse, breath and ring
@@ -20016,16 +19804,6 @@ body,
   .peek-backdrop {
     animation: none;
   }
-}
-
-/* Inside a fold the rows stack a little apart, never over each other: the log's pull-up above (0,7,0) is for
- * rows in the thread itself, so this repeats a class to outrank it. */
-.chat-thread
-  .step-fold
-  .step-fold-list
-  > .chat-event.chat-event.chat-event
-  + .chat-event.chat-event.chat-event {
-  margin-top: 2px;
 }
 
 /* "Where you left off" under the start screen's composer: what waits for you first, a click opens it. */
@@ -20551,9 +20329,7 @@ body,
  * starts to stream. The finished answer replaces its own draft, so it does not move again. Only the last
  * few rows: opening a long chat does not animate its whole history. */
 .chat-thread
-  > :is(.chat-msg-user, .chat-event, .step-fold, .timeline-note, .timeline-error, .news-run):nth-last-child(
-    -n + 6
-  ),
+  > :is(.chat-msg-user, .chat-event, .timeline-note, .timeline-error, .news-run):nth-last-child(-n + 6),
 .chat-thread > li[aria-live="polite"] {
   animation: vidar-rise 260ms var(--ease) both;
 }
