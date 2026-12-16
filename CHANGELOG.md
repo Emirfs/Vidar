@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.10.0](https://github.com/Emirfs/Vidar/compare/v0.9.0...v0.10.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* show which bots recalled each memory card ([#114](https://github.com/Emirfs/Vidar/issues/114))
+
+### Features
+
+* show which bots recalled each memory card ([#114](https://github.com/Emirfs/Vidar/issues/114)) ([4a1a001](https://github.com/Emirfs/Vidar/commit/4a1a0017da17271e1f246e667d2b6c9bc6d97f54))
+
+
+### Fixes
+
+* **service:** answer a malformed request's id with a failed ack ([#111](https://github.com/Emirfs/Vidar/issues/111)) ([77f3a29](https://github.com/Emirfs/Vidar/commit/77f3a29abcbd52304f060e51921320733fce8c46))
+* **service:** never let a rewritten bun.lock block an update ([#112](https://github.com/Emirfs/Vidar/issues/112)) ([8cdedf6](https://github.com/Emirfs/Vidar/commit/8cdedf61c25b0888ebd5691e472534093c618e90))
+
 ## [0.9.0](https://github.com/Emirfs/Vidar/compare/v0.8.0...v0.9.0) (2026-12-15)
 
 
