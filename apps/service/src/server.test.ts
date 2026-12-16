@@ -99,6 +99,26 @@ test("requests before hello and malformed frames get errors, not silence", async
   client.close();
 });
 
+test("a malformed request with an id gets a failed ack for that id at once", async () => {
+  const client = await connect();
+  client.send(hello);
+  await client.next("welcome");
+  client.send({ type: "ledger_query", id: "shape", from: 42 });
+  const shape = await client.next("ack", (a) => a.id === "shape");
+  expect(shape.ok).toBe(false);
+  expect(shape.error).toContain("ledger_query");
+  expect(shape.error).toContain("from");
+  client.send({ type: "no_such_request", id: "unknown" });
+  expect(await client.next("ack", (a) => a.id === "unknown")).toMatchObject({
+    ok: false,
+    error: 'Unknown request type "no_such_request".',
+  });
+  // A valid request on the same socket is answered as before.
+  const from = new Date(Date.now() - 3_600_000).toISOString();
+  expect(await client.request({ type: "ledger_query", from })).toMatchObject({ ok: true });
+  client.close();
+});
+
 test("other clients see the client count change on connect and disconnect", async () => {
   const first = await connect();
   first.send(hello);
@@ -1170,7 +1190,7 @@ test("the tab and pane layout is shared with every window, kept across restarts,
   // A ratio outside 0.1–0.9 is rejected before it reaches the database.
   const broken: unknown = JSON.parse(JSON.stringify(layout).replace('"ratio":0.4', '"ratio":2'));
   first.send({ type: "layout_set", id: "bad", layout: broken });
-  expect(await first.next("error")).toMatchObject({ code: "bad_frame" });
+  expect(await first.next("ack", (a) => a.id === "bad")).toMatchObject({ ok: false });
   first.close();
   second.close();
 

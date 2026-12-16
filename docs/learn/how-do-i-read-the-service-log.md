@@ -50,7 +50,13 @@ PowerShell for the ports; when that fails (exit code 66 from `Get-CimInstance` i
 short line with the reason, `Listing serial ports failed: exited 66: …`, and stays quiet while the reason
 stays the same. When listing works again it says `Listing serial ports works again.`
 
-## 4. Finding why it stopped
+## 4. A message the protocol does not allow
+A window or the CLI sending a message the protocol does not allow (an older client after a request changed
+shape, a typo in a request type) writes one line per message, with the request type and the first problem
+the schema found: `Refused a client frame: Bad ledger_query request: from: Invalid input: expected string,
+received number.` The sender gets the same text back as the failed answer to its request.
+
+## 5. Finding why it stopped
 Search the file for `failure ` around the time it stopped, then for the `id` on that line: the run or chat
 with that id shows the same failure, with the usual fix next to it. No `failure` line and no
 `listening on` line after the last one usually means the process itself ended; the launcher starts it again

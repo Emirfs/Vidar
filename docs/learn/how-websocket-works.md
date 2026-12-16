@@ -24,7 +24,7 @@ Every message is one line of JSON with a `type`. The list of allowed messages li
 changes, the service and every client change in the same commit.
 
 ## Three habits that keep it robust
-1. **Check every message on arrival.** A frame is just text; it could be anything. `parseFrame` checks it against the schema (a Zod schema) and drops what does not fit. The service answers a bad frame with an `error` message instead of crashing.
+1. **Check every message on arrival.** A frame is just text; it could be anything. `parseFrame` checks it against the schema (a Zod schema) and drops what does not fit. The service never leaves a bad frame unanswered: `clientFrameProblem` names what was wrong (`Bad ledger_query request: from: Invalid input: expected string, received number.`, `Unknown request type "x".`), the service prints it to its log as `Refused a client frame: …`, and answers. A frame with a request `id` gets a failed `ack` for that id (`ok: false`, the problem as `error`), the same answer a request that fails inside the service gets, so the app or CLI waiting on that id stops waiting at once instead of timing out. A frame without an id gets a `bad_frame` `error` message.
 2. **Say hello first, with a version.** The app sends its protocol version. If the service speaks another one, it answers `protocol_mismatch` and hangs up, and the app shows "Needs update" instead of failing in strange ways later.
 3. **Expect the line to drop.** `useService.ts` reconnects by itself: after 1 s, then 2, 4, 8, up to 15 s between tries. When the service comes back, the app is live again without a reload.
 
