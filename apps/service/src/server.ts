@@ -87,6 +87,7 @@ import { FieldOps } from "./field-ops.ts";
 import { FieldScanner } from "./field-scan.ts";
 import { suggestFiles } from "./files-suggest.ts";
 import { FINDING_PATH, type Finding, Findings } from "./findings.ts";
+import { FreshStart } from "./fresh-start.ts";
 import { Gates } from "./gates.ts";
 import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";
 import { GitOperations, readGit } from "./git.ts";
@@ -1742,6 +1743,49 @@ export function startService({
     event.kind === "message"
       ? `### ${event.role === "user" ? "User" : "Assistant"}\n${event.text}`
       : undefined;
+  /**
+   * A chat as the distiller reads it. A bot's or a device's chat keeps its own notebook and lessons, so a
+   * quiet spell does not fill the user's memory with it; only the owner's distil-everything (`everything`,
+   * ADR 0049) reads it, its cards tagged with the bot's or the box's name.
+   */
+  const chatSource = (id: string, everything: boolean): DistillSource | undefined => {
+    const row = db.getChat(id);
+    if (!row) return undefined;
+    const bot = bots.botOfChat(id);
+    const device = bot || espDevices.count === 0 ? undefined : espDevices.deviceOfChat(id);
+    if ((bot || device) && !everything) return undefined;
+    const projectId = projectOfFolder(row.cwd);
+    const tag = bot?.name ?? device?.label;
+    return {
+      ref: `chat:${id}`,
+      ownerUserId: row.ownerUserId,
+      model: row.model,
+      ...(row.accountId ? { accountId: row.accountId } : {}),
+      ...(projectId === undefined ? {} : { projectId }),
+      ...(tag ? { tags: [tag] } : {}),
+      read: (afterSeq) => chatTranscript(db, id, afterSeq),
+    };
+  };
+  /** A run of Vidar's own engine on this computer as the distiller reads it; other runs are not read. */
+  const runSource = (id: string): DistillSource | undefined => {
+    const row = db.getRun(id);
+    const owner = runs.ownerOf(id);
+    if (!row || owner === undefined || row.engine !== "vidar" || row.machineId !== undefined)
+      return undefined;
+    const projectId = projectOfFolder(row.cwd);
+    return {
+      ref: `run:${id}`,
+      ownerUserId: owner,
+      model: row.requestedModel ?? row.model ?? "",
+      ...(row.accountId ? { accountId: row.accountId } : {}),
+      ...(projectId === undefined ? {} : { projectId }),
+      read: (afterSeq) =>
+        db.listEvents(id).flatMap((stored) => {
+          const text = stored.seq > afterSeq ? runText(stored.event) : undefined;
+          return text === undefined ? [] : [{ seq: stored.seq, text }];
+        }),
+    };
+  };
   distiller = new Distiller(db, llm, memories, (ref) => {
     const [kind, id = ""] = ref.split(":", 2) as [string, string];
     if (kind === "chat") return chatSource(id, false);

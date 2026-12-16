@@ -125,6 +125,13 @@ import {
 } from "./field.ts";
 import { NoticeStatus, StockDraft, WorkOrderDraft, WorkOrderStatus } from "./field-ops.ts";
 import {
+  FRESH_START_REQUESTS,
+  FreshStartClearReport,
+  FreshStartCounts,
+  FreshStartMessage,
+  FreshStartProgress,
+} from "./fresh-start.ts";
+import {
   GatewayId,
   GatewayNotify,
   TelegramView,
