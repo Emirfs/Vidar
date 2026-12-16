@@ -4,6 +4,7 @@ import {
   type ChatSummary,
   type ClientRequest,
   type DeviceEvent,
+  type FreshStartProgress,
   type LedgerReport,
   type LoginEvent,
   type ModelView,
@@ -71,6 +72,8 @@ export interface ServiceStore {
   ledger?: LedgerReport;
   /** Each day's Today page this window asked for (`today_get`) or the service pushed while making it. */
   today: ReadonlyMap<string, TodayView>;
+  /** Distilling everything as the service last said (`fresh_start`, ADR 0049); the owner's. */
+  freshStart?: FreshStartProgress;
   /** Recent events of each ESP device since this window connected, newest last (heartbeats included). */
   deviceEvents: ReadonlyMap<string, readonly DeviceEvent[]>;
   /** What each device printed on its USB serial port since this window opened. */
@@ -229,6 +232,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const [logins, setLogins] = useState<ReadonlyMap<string, LoginState>>(new Map());
   const [ledger, setLedger] = useState<LedgerReport>();
   const [today, setToday] = useState<ReadonlyMap<string, TodayView>>(new Map());
+  const [freshStart, setFreshStart] = useState<FreshStartProgress>();
   const [deviceEvents, setDeviceEvents] = useState<ReadonlyMap<string, readonly DeviceEvent[]>>(new Map());
   const [deviceSerial, setDeviceSerial] = useState<ReadonlyMap<string, readonly SerialLine[]>>(new Map());
   const [agentProfiles, setAgentProfiles] = useState<ReadonlyMap<string, AgentProfiles>>(new Map());
@@ -386,6 +390,9 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
             break;
           case "today":
             setToday((map) => new Map(map).set(message.view.day, message.view));
+            break;
+          case "fresh_start":
+            setFreshStart(message.progress);
             break;
           case "pong":
             break;
@@ -546,6 +553,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
           logins,
           ledger,
           today,
+          freshStart,
           deviceEvents,
           deviceSerial,
           agentProfiles,

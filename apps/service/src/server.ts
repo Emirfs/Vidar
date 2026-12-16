@@ -78,7 +78,7 @@ import { DevServers, devScripts } from "./dev-servers.ts";
 import { DeviceAgents } from "./device-agents.ts";
 import { DeviceHomes, openFolder } from "./device-homes.ts";
 import { Devices } from "./devices.ts";
-import { chatTranscript, Distiller } from "./distill.ts";
+import { chatTranscript, Distiller, type DistillSource } from "./distill.ts";
 import { readDoc, readDocAsset } from "./docs.ts";
 import { EngineeringManager } from "./engineering.ts";
 import { DeviceManager, type DeviceManagerOptions, deviceEventText } from "./esp-devices.ts";
@@ -1744,45 +1744,31 @@ export function startService({
       : undefined;
   distiller = new Distiller(db, llm, memories, (ref) => {
     const [kind, id = ""] = ref.split(":", 2) as [string, string];
-    if (kind === "chat") {
-      const row = db.getChat(id);
-      // A bot's or a device's chat keeps its own notebook and lessons; it does not fill the user's memory.
-      if (!row || bots.botOfChat(id) || (espDevices.count > 0 && espDevices.deviceOfChat(id)))
-        return undefined;
-      const projectId = projectOfFolder(row.cwd);
-      return {
-        ref,
-        ownerUserId: row.ownerUserId,
-        model: row.model,
-        ...(row.accountId ? { accountId: row.accountId } : {}),
-        ...(projectId === undefined ? {} : { projectId }),
-        read: (afterSeq) => chatTranscript(db, id, afterSeq),
-      };
-    }
-    if (kind === "run") {
-      const row = db.getRun(id);
-      const owner = runs.ownerOf(id);
-      if (!row || owner === undefined || row.engine !== "vidar" || row.machineId !== undefined)
-        return undefined;
-      const projectId = projectOfFolder(row.cwd);
-      return {
-        ref,
-        ownerUserId: owner,
-        model: row.requestedModel ?? row.model ?? "",
-        ...(row.accountId ? { accountId: row.accountId } : {}),
-        ...(projectId === undefined ? {} : { projectId }),
-        read: (afterSeq) =>
-          db.listEvents(id).flatMap((stored) => {
-            const text = stored.seq > afterSeq ? runText(stored.event) : undefined;
-            return text === undefined ? [] : [{ seq: stored.seq, text }];
-          }),
-      };
-    }
+    if (kind === "chat") return chatSource(id, false);
+    if (kind === "run") return runSource(id);
     if (kind === "claude-code") return claudeCodeMemory.source(id);
     return undefined;
   });
   /** Claude Code's sessions distilled into cards once quiet, and the last 30 days once (ADR 0047). */
   const claudeCodeMemory = new ClaudeCodeMemory(db, chatImports, distiller);
+  /** Everything into memory, then the chats cleared (ADR 0049); the owner's. */
+  const freshStart = new FreshStart({
+    db,
+    imports: chatImports,
+    distiller,
+    memories,
+    chatSource: (chatId) => chatSource(chatId, true),
+    sessionSource: (sessionId) => claudeCodeMemory.source(sessionId),
+    runSource,
+    bots,
+    deviceExists: (deviceId) => espDevices.get(deviceId) !== undefined,
+    deviceChat: (chatId) => espDevices.count > 0 && espDevices.deviceOfChat(chatId) !== undefined,
+    gatewayChats: () => gateways().flatMap((gateway) => (gateway.chatId ? [gateway.chatId] : [])),
+    deleteChats: (chatIds) => chats.deleteMany(chatIds),
+    projectOf: projectOfFolder,
+    dataDir,
+    progress: (progress) => publish({ type: "fresh_start", progress }, (actor) => actor.role === "owner"),
+  });
   claudeCodeSync.onSession = (sessionId) => claudeCodeMemory.touched(sessionId);
   claudeCodeSync.onScanned = () =>
     void claudeCodeMemory.catchUp().catch((error: unknown) => console.warn("Claude Code memory:", error));
@@ -2857,6 +2843,19 @@ export function startService({
         return undefined;
       case "chat_search":
         return { chatHits: chatImports.search(actor.userId, request.query, 30) };
+      case "fresh_start_counts":
+        return {
+          freshStartCounts: freshStart.counts(),
+          ...(freshStart.progress ? { freshStart: freshStart.progress } : {}),
+        };
+      case "fresh_start_distill":
+        void freshStart.start(request.capUsd);
+        return undefined;
+      case "fresh_start_stop":
+        freshStart.stop();
+        return undefined;
+      case "fresh_start_clear":
+        return { freshStartClear: await freshStart.clear(request.keepBotIds, request.dryRun) };
       case "claude_code_session": {
         const chatId = chatImports.sessionChat(actor.userId, request.sessionId);
         if (chatId === undefined || db.getChat(chatId) === undefined)
@@ -3907,6 +3906,7 @@ export function startService({
     stop: async () => {
       repositoryScanner.stop();
       memorySelector.stop();
+      freshStart.stop();
       distiller?.stop();
       consultations.stop();
       cadRelay.stop();

@@ -1096,6 +1096,8 @@ export interface ServiceDatabase {
    * out (ADR 0047): their text is for search, recall and memory, not the conversation list.
    */
   listChats(limit: number, userId?: string): ChatRow[];
+  /** Every chat of `userId`, Claude Code session copies included, newest message first. */
+  listAllChats(userId: string): ChatRow[];
   /** Deletes the chat and its messages. */
   deleteChat(id: string): void;
   /** Keeps a shortened part of a conversation (ADR 0028); `messages` is JSON. */
@@ -1116,6 +1118,8 @@ export interface ServiceDatabase {
   /** Replaces a stored message's payload, e.g. the user's message as the model got it. */
   setChatMessagePayload(chatId: string, seq: number, payload: unknown): void;
   listChatMessages(chatId: string): ChatMessageRow[];
+  /** The text of the chat's prompts and answers after `afterSeq`, oldest first: what the distiller reads. */
+  chatTexts(chatId: string, afterSeq: number): { seq: number; role: "user" | "assistant"; text: string }[];
   /** The chat's last `limit` messages, oldest first. */
   listChatMessagesTail(chatId: string, limit: number): ChatMessageRow[];
   /**
@@ -1337,6 +1341,8 @@ export interface ServiceDatabase {
   removeDeviceAgentData(deviceId: string): void;
   /** Account metadata for packages/llm; never holds secrets. */
   readonly accounts: AccountMetaStore;
+  /** Writes a copy of the whole database to `path` (`VACUUM INTO`); throws when it cannot. */
+  backup(path: string): void;
   close(): void;
 }
 
@@ -1538,6 +1544,9 @@ export function openDatabase(path: string): ServiceDatabase {
   const listChatsOf = db.query<ChatRecord, [string, number]>(
     `SELECT * FROM chats WHERE owner_user_id = ? AND ${listed} ORDER BY updated_at DESC LIMIT ?`,
   );
+  const listAllChats = db.query<ChatRecord, [string]>(
+    "SELECT * FROM chats WHERE owner_user_id = ? ORDER BY updated_at DESC",
+  );
   const deleteChat = db.query("DELETE FROM chats WHERE id = $id");
   const deleteArchives = db.query("DELETE FROM context_archive WHERE session_id = $id");
   const putArchive = db.query(
@@ -1616,6 +1625,9 @@ export function openDatabase(path: string): ServiceDatabase {
     [string, number]
   >(
     "SELECT seq, at, role, text, model, payload, event, attachments FROM chat_messages WHERE chat_id = ? ORDER BY seq DESC LIMIT ?",
+  );
+  const chatTexts = db.query<{ seq: number; role: "user" | "assistant"; text: string }, [string, number]>(
+    "SELECT seq, role, text FROM chat_messages WHERE chat_id = ? AND seq > ? AND role IN ('user', 'assistant') ORDER BY seq",
   );
   const chatMessageOf = (row: {
     seq: number;
@@ -2522,6 +2534,7 @@ export function openDatabase(path: string): ServiceDatabase {
     },
     listChats: (limit, userId) =>
       (userId === undefined ? listChats.all(limit) : listChatsOf.all(userId, limit)).map(toChatRow),
+    listAllChats: (userId) => listAllChats.all(userId).map(toChatRow),
     deleteChat: (id) => {
       deleteChat.run({ id });
       deleteArchives.run({ id });
@@ -2572,6 +2585,7 @@ export function openDatabase(path: string): ServiceDatabase {
     setChatMessagePayload: (chatId, seq, payload) =>
       setChatMessagePayload.run({ chatId, seq, payload: JSON.stringify(payload) }),
     listChatMessages: (chatId) => listChatMessages.all(chatId).flatMap(chatMessageOf),
+    chatTexts: (chatId, afterSeq) => chatTexts.all(chatId, afterSeq),
     listChatMessagesTail: (chatId, limit) =>
       listChatMessagesTail.all(chatId, limit).reverse().flatMap(chatMessageOf),
     getLayout: (userId) => {
@@ -3118,6 +3132,9 @@ export function openDatabase(path: string): ServiceDatabase {
       });
     },
     accounts,
+    backup: (path) => {
+      db.run("VACUUM INTO ?", [path]);
+    },
     close: () => db.close(),
   };
 }

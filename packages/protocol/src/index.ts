@@ -250,6 +250,7 @@ export * from "./engineering.ts";
 export * from "./failures.ts";
 export * from "./field.ts";
 export * from "./field-ops.ts";
+export * from "./fresh-start.ts";
 export * from "./gateways.ts";
 export * from "./git.ts";
 export * from "./github.ts";
@@ -281,7 +282,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 110;
+export const PROTOCOL_VERSION = 111;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1049,6 +1050,10 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("claude_code_sync", IMPORT_REQUESTS.claude_code_sync),
   request("chat_search", IMPORT_REQUESTS.chat_search),
   request("claude_code_session", IMPORT_REQUESTS.claude_code_session),
+  request("fresh_start_counts", FRESH_START_REQUESTS.fresh_start_counts),
+  request("fresh_start_distill", FRESH_START_REQUESTS.fresh_start_distill),
+  request("fresh_start_stop", FRESH_START_REQUESTS.fresh_start_stop),
+  request("fresh_start_clear", FRESH_START_REQUESTS.fresh_start_clear),
   request("mail_client_set", MAIL_REQUESTS.mail_client_set),
   request("mail_login", MAIL_REQUESTS.mail_login),
   request("mail_imap_add", MAIL_REQUESTS.mail_imap_add),
@@ -1450,6 +1455,12 @@ export const AckMessage = z.object({
   sessionChatId: z.string().optional(),
   /** Set by `chat_search`. */
   chatHits: z.array(ChatSearchHit).optional(),
+  /** Set by `fresh_start_counts`. */
+  freshStartCounts: FreshStartCounts.optional(),
+  /** Set by `fresh_start_counts`: distilling everything as it last stood, once it ran since the service started. */
+  freshStart: FreshStartProgress.optional(),
+  /** Set by `fresh_start_clear`. */
+  freshStartClear: FreshStartClearReport.optional(),
   memories: z.array(MemoryEntry).max(30).optional(),
   /** Set by `memory_list`: who recalled the cards in `memories`, at most `RECALLERS_PER_CARD` each. */
   memoryRecalls: z
@@ -1865,6 +1876,7 @@ export const ServiceMessage = z.discriminatedUnion("type", [
   UiPinsMessage,
   UiFlowsMessage,
   TodayMessage,
+  FreshStartMessage,
 ]);
 export type ServiceMessage = z.infer<typeof ServiceMessage>;
 

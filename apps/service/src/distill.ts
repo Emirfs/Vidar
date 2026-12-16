@@ -103,8 +103,7 @@ export function chatTranscript(
   afterSeq: number,
 ): { seq: number; text: string }[] {
   return db
-    .listChatMessages(chatId)
-    .filter((m) => m.seq > afterSeq && (m.role === "user" || m.role === "assistant"))
+    .chatTexts(chatId, afterSeq)
     .map((m) => ({ seq: m.seq, text: `### ${m.role === "user" ? "User" : "Assistant"}\n${m.text}` }));
 }
 
@@ -161,9 +160,20 @@ export interface Distilled {
   costUsd: number;
 }
 
+/** How one distillation is asked for: by the owner's distil-everything, with its own source and stop. */
+export interface DistillOptions {
+  /** Read this instead of what `sources` gives for the ref (a bot's chat, which the quiet path leaves out). */
+  source?: DistillSource;
+  /** Ends it after the call in flight, and that call too where the model allows. */
+  signal?: AbortSignal;
+}
+
 export class Distiller {
   readonly #timers = new Map<string, ReturnType<typeof setTimeout>>();
-  readonly #running = new Set<string>();
+  /** The distillation in flight per ref: a second one waits for it, then reads only what is still new. */
+  readonly #running = new Map<string, Promise<Distilled>>();
+  /** Holds in force (`hold`): quiet spells wait while one is. */
+  #holds = 0;
 
   constructor(
     private readonly db: ServiceDatabase,
@@ -180,18 +190,37 @@ export class Distiller {
     if (status !== "idle") return;
     const timer = setTimeout(() => {
       this.#timers.delete(ref);
-      void this.distill(ref).catch(() => {});
+      // The owner's distil-everything holds the distiller: this conversation waits another quiet spell.
+      if (this.held) this.status(ref, "idle");
+      else void this.distill(ref).catch(() => {});
     }, this.afterMs);
     timer.unref?.();
     this.#timers.set(ref, timer);
   }
 
   /**
+   * Keeps the quiet spells' distillations and Claude Code's passes (`held`) out of the way of the owner's
+   * distil-everything, which pays for its calls under its own cap. Returns the release.
+   */
+  hold(): () => void {
+    this.#holds++;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.#holds--;
+    };
+  }
+
+  get held(): boolean {
+    return this.#holds > 0;
+  }
+
+  /**
    * How much the conversation said since its last distillation that a distillation would read (characters;
    * 0 when it is too little to be worth a call): what a dry run counts.
    */
-  pending(ref: string): number {
-    const source = this.sources(ref);
+  pending(ref: string, source = this.sources(ref)): number {
     if (source === undefined) return 0;
     const mark = Number(this.db.getUiValue(markKey(ref)) ?? 0) || 0;
     let chars = 0;
@@ -201,27 +230,34 @@ export class Distiller {
 
   /**
    * Distils what the conversation said since last time, in parts of `MAX_CHARS`, oldest first, so a long
-   * stretch is not cut to its end; resolves with the cards written and what the calls cost.
+   * stretch is not cut to its end; resolves with the cards written and what the calls cost. One ref is
+   * distilled once at a time: a second call waits for the first and then reads only what is still new.
    */
-  async distill(ref: string): Promise<Distilled> {
-    const done: Distilled = { cards: 0, costUsd: 0 };
-    if (this.#running.has(ref)) return done;
-    const source = this.sources(ref);
-    if (source === undefined) return done;
-    this.#running.add(ref);
+  async distill(ref: string, options: DistillOptions = {}): Promise<Distilled> {
+    for (let running = this.#running.get(ref); running; running = this.#running.get(ref))
+      await running.catch(() => {});
+    const source = options.source ?? this.sources(ref);
+    if (source === undefined) return { cards: 0, costUsd: 0 };
+    const run = this.#rounds(ref, source, options.signal);
+    this.#running.set(ref, run);
     try {
-      for (let round = 0; round < MAX_ROUNDS; round++) {
-        const mark = Number(this.db.getUiValue(markKey(ref)) ?? 0) || 0;
-        const part = partOf(source.read(mark));
-        if (part === undefined || part.text.length < MIN_CHARS) break;
-        const cards = await this.#distillPart(source, ref, part, done);
-        if (cards === undefined) break;
-        done.cards += cards;
-      }
-      return done;
+      return await run;
     } finally {
       this.#running.delete(ref);
     }
+  }
+
+  async #rounds(ref: string, source: DistillSource, signal: AbortSignal | undefined): Promise<Distilled> {
+    const done: Distilled = { cards: 0, costUsd: 0 };
+    for (let round = 0; round < MAX_ROUNDS && !signal?.aborted; round++) {
+      const mark = Number(this.db.getUiValue(markKey(ref)) ?? 0) || 0;
+      const part = partOf(source.read(mark));
+      if (part === undefined || part.text.length < MIN_CHARS) break;
+      const cards = await this.#distillPart(source, ref, part, done, signal);
+      if (cards === undefined) break;
+      done.cards += cards;
+    }
+    return done;
   }
 
   /**
@@ -233,6 +269,7 @@ export class Distiller {
     ref: string,
     part: { text: string; lastSeq: number },
     spent: Distilled,
+    stop: AbortSignal | undefined,
   ): Promise<number | undefined> {
     // Newest first. A project's cards are all shown, not only the recent ones, so a backfill of its old
     // sessions does not write again what an older card already says.
@@ -252,7 +289,7 @@ export class Distiller {
       model: route?.model ?? source.model,
       ...((route?.accountId ?? source.accountId) ? { accountId: route?.accountId ?? source.accountId } : {}),
       sessionId: `distill:${ref}`,
-      signal: AbortSignal.timeout(180_000),
+      signal: stop ? AbortSignal.any([AbortSignal.timeout(180_000), stop]) : AbortSignal.timeout(180_000),
       context: {
         systemPrompt: DISTILL_PROMPT,
         // Thinking counts against the output limit, and some models always think: a small limit cut every

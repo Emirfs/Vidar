@@ -241,6 +241,10 @@ _Avoid_: reader (anyone may open the memory page), user (the user's own chats co
 The one model call that turns a conversation which has been quiet for ten minutes into at most eight memory cards, reading what was said since the last distillation, oldest part first. Conversations are Vidar's chats and runs and Claude Code's sessions (ADR 0047), whose last 30 days are also distilled once, within a budget. Cards that look like secrets are refused.
 _Avoid_: summary (a summary replaces part of a conversation; distillation keeps facts for later ones)
 
+**Start fresh**:
+The owner's two steps to begin again (ADR 0049): **distil everything** (every chat, the bots' and boxes' included, every Claude Code session copy whatever its age and every run, one by one under a cost cap, bot lessons as cards first), then **clear the chats** (a backup of the database first, then every chat deleted but the kept bots', the boxes', the gateways' and the pinned ones, and the bots not kept removed). A cleared Claude Code session stays out of later reads until Claude Code writes to it again.
+_Avoid_: reset (nothing but chats and bots goes), wipe
+
 **Notebook**:
 One user's private Markdown notes in the app, each with a title, pinnable, tagged by the `#tags` in its text, searchable over titles and whole texts, saved by itself a moment after typing stops; a save from a stale revision is refused, never written over the newer one. Text not yet saved waits as a draft in the browser's local storage. Shown in the **notes app** (Notes on the rail), together with the memory cards (ADR 0048); no agent reads it, and only a selection added with **Add to memory** becomes a card.
 _Avoid_: context notes (the agent's notebook inside one conversation)

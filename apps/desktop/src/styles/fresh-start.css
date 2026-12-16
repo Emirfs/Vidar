@@ -1,0 +1,149 @@
+/* ==========================================================================================================
+ * Start fresh (`FreshStartSettings.tsx`, ADR 0049): the counts, the two steps with the cap and the live bar,
+ * the bots to keep, the confirm and the backup's path. Imported before look.css, so the glass look re-points
+ * the tokens used here.
+ * ======================================================================================================== */
+
+.fresh-start {
+  display: grid;
+  gap: 14px;
+}
+
+.fresh-start-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  margin: 0;
+  font-size: var(--fs-body);
+}
+
+.fresh-start-counts [data-tone="attention"] {
+  color: var(--attention);
+}
+
+.fresh-start-counts [data-tone="done"] {
+  color: var(--done);
+}
+
+.fresh-start-step {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--well);
+}
+
+.fresh-start-step h3 {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.fresh-start-step > .button {
+  justify-self: start;
+}
+
+.fresh-start-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.fresh-start-cap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fresh-start-cap input {
+  width: 9ch;
+}
+
+.fresh-start-progress {
+  display: grid;
+  gap: 6px;
+}
+
+.fresh-start-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--muted) 22%, transparent);
+}
+
+.fresh-start-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--signal);
+  transition: width 240ms var(--ease);
+}
+
+.fresh-start-progress[data-state="finished"] .fresh-start-bar > span {
+  background: var(--done);
+}
+
+.fresh-start-progress:is([data-state="capped"], [data-state="stopped"]) .fresh-start-bar > span {
+  background: var(--attention);
+}
+
+.fresh-start-progress[data-state="failed"] .fresh-start-bar > span {
+  background: var(--negative);
+}
+
+.fresh-start-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.fresh-start-title {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fresh-start-warning {
+  margin: 0;
+  color: var(--attention);
+  font-size: var(--fs-small);
+}
+
+.fresh-start-bots {
+  gap: 6px;
+}
+
+.fresh-start-bots .muted {
+  font-size: var(--fs-small);
+}
+
+.fresh-start-confirm,
+.fresh-start-done {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+}
+
+.fresh-start-confirm {
+  border-color: color-mix(in srgb, var(--negative) 45%, transparent);
+}
+
+.fresh-start-confirm p,
+.fresh-start-done p {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.fresh-start-done code {
+  overflow-wrap: anywhere;
+}
