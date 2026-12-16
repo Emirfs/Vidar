@@ -13,7 +13,7 @@ import {
 } from "@vidar/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { locale, plural, t } from "./i18n.tsx";
-import { type Ack, useStore } from "./store.tsx";
+import { type Ack, useFreshStart, useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 
 const usd = (value: number) =>
@@ -40,7 +40,8 @@ function ending(progress: FreshStartProgress): string | undefined {
 }
 
 export function FreshStartSettings() {
-  const { workspace, request, freshStart: live } = useStore();
+  const { workspace, request } = useStore();
+  const live = useFreshStart();
   const [counts, setCounts] = useState<FreshStartCounts>();
   const [last, setLast] = useState<FreshStartProgress>();
   const [cap, setCap] = useState(String(FRESH_START_CAP_USD));

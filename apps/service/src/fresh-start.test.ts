@@ -214,7 +214,6 @@ test("everything is distilled: old Claude Code sessions too, distilled chats ski
     "distill:chat:c-gone",
     "distill:claude-code:s-old",
   ]);
-  expect(progress.some((p) => p.state === "running" && p.title === "Chat c-gone")).toBe(true);
   const all = memories.search(OWNER_USER_ID, "", undefined, 100);
   expect(all.find((card) => card.source === "claude-code:s-old")?.tags).toContain("claude-code");
   expect(all.find((card) => card.source === "chat:c-gone")?.tags).toContain("scout");
@@ -246,6 +245,18 @@ test("distilling everything stops at the cap and holds the quiet path off meanwh
   expect(calls).toHaveLength(2);
   expect(distiller.held).toBe(false);
   expect(fresh.counts().notInMemory).toBe(1);
+});
+
+test("progress goes out a few times a second while it runs, and its end at once", async () => {
+  for (let i = 0; i < 40; i++)
+    chat(`c-${i}`, `2026-11-${String(10 + (i % 20)).padStart(2, "0")}T10:00:00.000Z`);
+  const started = Date.now();
+  const end = await fresh.start(30);
+  const elapsed = Date.now() - started;
+  expect(end).toMatchObject({ state: "finished", done: 40, total: 40 });
+  expect(progress.at(-1)).toMatchObject({ state: "finished", done: 40 });
+  // The first, one per quarter second at most, and the end.
+  expect(progress.length).toBeLessThanOrEqual(2 + Math.ceil(elapsed / 250));
 });
 
 test("a source the model gives nothing readable for is counted and left for the next run", async () => {

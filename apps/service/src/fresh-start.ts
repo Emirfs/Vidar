@@ -32,6 +32,8 @@ import { RequestError } from "./runs.ts";
 
 /** Runs read at most, newest first. */
 const RUNS_READ = 10_000;
+/** Progress goes out at most this often while it runs (about four a second); how it ends goes out at once. */
+export const PROGRESS_EVERY_MS = 250;
 
 export interface FreshStartDeps {
   db: ServiceDatabase;
@@ -56,8 +58,9 @@ export interface FreshStartDeps {
   projectOf(folder: string | undefined): string | undefined;
   /** Where `backup-<time>` folders go. */
   dataDir: string;
-  /** Distilling everything moved on. */
+  /** Distilling everything moved on; at most every `progressEveryMs` while it runs. */
   progress(progress: FreshStartProgress): void;
+  progressEveryMs?: number;
   now?: () => Date;
 }
 
@@ -74,6 +77,9 @@ const pad = (value: number) => String(value).padStart(2, "0");
 
 export class FreshStart {
   #progress: FreshStartProgress | undefined;
+  /** When progress last went out, and the send waiting for its turn. */
+  #sentAt = 0;
+  #pending: ReturnType<typeof setTimeout> | undefined;
   #stop: AbortController | undefined;
   #clearing = false;
 
@@ -146,6 +152,13 @@ export class FreshStart {
   /** Stops distilling everything after the call in flight. */
   stop(): void {
     this.#stop?.abort();
+  }
+
+  /** The service stops: nothing more goes out. */
+  close(): void {
+    this.stop();
+    clearTimeout(this.#pending);
+    this.#pending = undefined;
   }
 
   /**
@@ -326,6 +339,19 @@ export class FreshStart {
 
   #publish(progress: FreshStartProgress): void {
     this.#progress = { ...progress };
-    this.deps.progress(this.#progress);
+    const wait = this.#sentAt + (this.deps.progressEveryMs ?? PROGRESS_EVERY_MS) - Date.now();
+    if (progress.state === "running" && wait > 0) {
+      this.#pending ??= setTimeout(() => this.#send(), wait);
+      this.#pending.unref?.();
+      return;
+    }
+    this.#send();
+  }
+
+  #send(): void {
+    clearTimeout(this.#pending);
+    this.#pending = undefined;
+    this.#sentAt = Date.now();
+    if (this.#progress) this.deps.progress(this.#progress);
   }
 }

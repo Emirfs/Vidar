@@ -38,7 +38,14 @@ Settings › Agent › Behaviour gets an owner-only panel, **Start fresh**, with
 - Bot lessons (`bot_lessons`) become `lesson` cards first, without a model call, tagged with the bot's name,
   in the project of the bot's folder (`distilled:bot-lesson:<bot>:<lesson>` marks each one).
 - Progress is a `fresh_start` event to the owner's windows: done of total, spent of the cap, cards written,
-  the source being read, and how it ended.
+  the source being read, and how it ended. It goes out at most four times a second (`PROGRESS_EVERY_MS`),
+  how it ended at once. The app keeps it out of the store's context, like a streaming answer, and redraws
+  the bar at most every 300 ms.
+- Every card written changes the state, and a state frame is the whole state: a fast model made hundreds
+  of large frames a second, enough to fill a slow window's socket until frames, the last progress among
+  them, were dropped. Once a burst runs past 20 frames (`STATE_BURST`), its state frames go out at most every
+  100 ms (`STATE_EVERY_MS`), the last one always; shorter bursts still go out frame by frame. The app's shared layout follows the service's layout by
+  its content, not by the identity of each frame's copy, so a burst no longer sets it once per frame.
 
 ### 2. Clear the chats
 

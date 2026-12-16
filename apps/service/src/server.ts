@@ -232,6 +232,10 @@ const RECENT_FOLDERS = 12;
  * a window (a pane opens beside the conversation only while that conversation is on screen).
  */
 const CAD_PANE_WAIT_MS = 15_000;
+/** State frames of a long burst go out at most this often; a short one goes out frame by frame. */
+const STATE_EVERY_MS = 100;
+/** Frames a burst sends as they come before it is held to `STATE_EVERY_MS`. */
+const STATE_BURST = 20;
 /** How long the agent waits for a window to open the preview pane it asked for (ADR 0026). */
 const UI_PANE_WAIT_MS = 15_000;
 /** At most this many designs come back from one recall. */
@@ -609,30 +613,49 @@ export function startService({
   const ownersRun = (runId: string) => runs.ownerOf(runId) === OWNER_USER_ID;
   const ownersChat = (chatId: string) => chats.ownerOf(chatId) === OWNER_USER_ID;
 
-  // Coalesces bursts (a usage event right after a status change) into one state frame per user.
+  // Coalesces bursts (a usage event right after a status change) into one state frame per user. A frame is
+  // the whole state, so once a burst runs past `STATE_BURST` frames (a distillation writing card after card,
+  // ADR 0049) at most one goes out every `STATE_EVERY_MS`, the last one always: hundreds of large frames a
+  // second filled a slow window's socket until the service dropped frames, the last progress among them.
   let stateQueued = false;
+  let stateSentAt = 0;
+  /** Frames sent in the burst going on: each one less than two `STATE_EVERY_MS` after the one before. */
+  let stateBurst = 0;
+  let stateTimer: ReturnType<typeof setTimeout> | undefined;
+  let stateClosed = false;
   const publishState = () => {
-    if (stateQueued) return;
+    if (stateQueued || stateClosed) return;
     stateQueued = true;
-    queueMicrotask(() => {
-      stateQueued = false;
-      server.publish(
-        CLIENTS_TOPIC,
-        JSON.stringify({ type: "state", state: state(LOCAL_OWNER) } satisfies ServiceMessage),
-      );
-      const frames = new Map<string, string>();
-      for (const ws of sockets) {
-        const actor = ws.data.userId === undefined ? undefined : actorOf(ws);
-        if (!actor) continue;
-        let frame = frames.get(actor.userId);
-        if (frame === undefined) {
-          frame = JSON.stringify({ type: "state", state: state(actor) } satisfies ServiceMessage);
-          frames.set(actor.userId, frame);
-        }
-        ws.send(frame);
-      }
-    });
+    const wait = stateBurst >= STATE_BURST ? stateSentAt + STATE_EVERY_MS - Date.now() : 0;
+    if (wait <= 0) queueMicrotask(sendState);
+    else {
+      stateTimer = setTimeout(sendState, wait);
+      stateTimer.unref?.();
+    }
   };
+  function sendState(): void {
+    stateTimer = undefined;
+    stateQueued = false;
+    if (stateClosed) return;
+    const now = Date.now();
+    stateBurst = now - stateSentAt < 2 * STATE_EVERY_MS ? stateBurst + 1 : 0;
+    stateSentAt = now;
+    server.publish(
+      CLIENTS_TOPIC,
+      JSON.stringify({ type: "state", state: state(LOCAL_OWNER) } satisfies ServiceMessage),
+    );
+    const frames = new Map<string, string>();
+    for (const ws of sockets) {
+      const actor = ws.data.userId === undefined ? undefined : actorOf(ws);
+      if (!actor) continue;
+      let frame = frames.get(actor.userId);
+      if (frame === undefined) {
+        frame = JSON.stringify({ type: "state", state: state(actor) } satisfies ServiceMessage);
+        frames.set(actor.userId, frame);
+      }
+      ws.send(frame);
+    }
+  }
 
   const team = new Team(db, publishState);
   /** Designs made in the CAD pane (ADR 0023) and the SolidCraft editor that shows them. */
@@ -3950,7 +3973,10 @@ export function startService({
     stop: async () => {
       repositoryScanner.stop();
       memorySelector.stop();
-      freshStart.stop();
+      // Frames held back for their turn are not sent: the database closes after this.
+      stateClosed = true;
+      clearTimeout(stateTimer);
+      freshStart.close();
       distiller?.stop();
       consultations.stop();
       cadRelay.stop();
