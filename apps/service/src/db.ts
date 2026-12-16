@@ -78,6 +78,7 @@ import { NOTE_SEARCH_MIGRATION, noteSearch } from "./note-search.ts";
 import { PARTS_MIGRATION, type PartStore, partStore } from "./parts.ts";
 import { type MemoryPool, memoryPool, POOL_MIGRATION } from "./pool.ts";
 import { PUSH_MIGRATION, type PushStore, pushStore } from "./push.ts";
+import { RETRO_MIGRATION, type RetroStore, retroStore } from "./retro.ts";
 import { type ProjectRooms, projectRooms, ROOM_MIGRATION } from "./rooms.ts";
 import { UI_FLOWS_MIGRATION, type UiFlowStore, uiFlowStore } from "./ui-flows.ts";
 import { UI_PINS_MIGRATION, type UiPinStore, uiPinStore } from "./ui-pins.ts";
@@ -742,6 +743,8 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
    CREATE TRIGGER IF NOT EXISTS memory_recaller_removed AFTER DELETE ON bots BEGIN
      DELETE FROM memory_recalls WHERE recaller = old.id;
    END;`,
+  // 63: the retro (ADR 0050): friction signals from the owner's conversations, and the findings they became.
+  RETRO_MIGRATION,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -1021,6 +1024,8 @@ export interface ServiceDatabase {
   readonly parts: PartStore;
   readonly uiFlows: UiFlowStore;
   readonly findings: FindingStore;
+  /** The retro's signals and findings (ADR 0050). */
+  readonly retro: RetroStore;
   /** Messages between agents, a thread per pair (ADR 0021). */
   readonly agentMessages: AgentMessageStore;
   /** The Today page's records by time range, its summaries and settings. */
@@ -2364,6 +2369,7 @@ export function openDatabase(path: string): ServiceDatabase {
     parts: partStore(db),
     uiFlows: uiFlowStore(db),
     findings: findingStore(db),
+    retro: retroStore(db),
     agentMessages: agentMessageStore(db),
     day: dayStore(db),
     countWorkspaces: () => countWorkspaces.get()?.count ?? 0,

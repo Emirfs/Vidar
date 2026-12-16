@@ -428,6 +428,9 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   soul_save: "owner",
   // Approving starts a run on the owner's repository; rejecting teaches the tester.
   finding_decide: "owner",
+  // The retro reads the owner's own conversations; approving merges into Vidar's repository (ADR 0050).
+  retro_finding_decide: "owner",
+  retro_run: "owner",
   // They write and remove files on this computer, in any folder.
   agent_profile_save: "owner",
   agent_profile_delete: "owner",

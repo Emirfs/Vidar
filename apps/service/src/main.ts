@@ -60,6 +60,8 @@ const service = startService({
   secrets,
   // A test Vidar's web app runs on a port of its own; its data is sample data.
   loopbackOrigins: setting("ALLOW_ORIGINS") === "loopback",
+  // Only the owner's service merges the retro's fixes on Vidar's repository (ADR 0050).
+  retroWatch: !fake,
   // A test Vidar runs from a worktree the tester bot keeps up to date; only the owner's service updates itself.
   selfUpdate: fake
     ? undefined

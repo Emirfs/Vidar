@@ -11,6 +11,7 @@ import { JiraIssuePanel, JiraTaskActions } from "./JiraTask.tsx";
 import { JiraKey } from "./jira.tsx";
 import { useNav } from "./nav.tsx";
 import { matchesQuery, Picker } from "./Picker.tsx";
+import { RetroFindingPanel } from "./RetroPanels.tsx";
 import { useStore } from "./store.tsx";
 import { FindingPanel } from "./TesterPanels.tsx";
 import {
@@ -112,8 +113,8 @@ export function TaskPage({ taskId }: { taskId: string }) {
           >
             {t("Delete")}
           </button>
-          {/* A finding's card is started by approving its fix, on a branch of its own (ADR 0042). */}
-          {!task.findingId && (
+          {/* A finding's card is started by approving its fix, on a branch of its own (ADR 0042, ADR 0050). */}
+          {!task.findingId && !task.retroFindingId && (
             <button
               type="button"
               className="button button-primary"
@@ -177,7 +178,7 @@ export function TaskPage({ taskId }: { taskId: string }) {
           </dd>
         </dl>
         {/* A finding's card shows its finding below; its description is for the fix run. */}
-        {!jira && !task.findingId && (
+        {!jira && !task.findingId && !task.retroFindingId && (
           <p className="task-description">
             {task.description || <span className="muted">{t("No description.")}</span>}
           </p>
@@ -185,6 +186,7 @@ export function TaskPage({ taskId }: { taskId: string }) {
       </section>
 
       {task.findingId && <FindingPanel findingId={task.findingId} />}
+      {task.retroFindingId && <RetroFindingPanel findingId={task.retroFindingId} />}
 
       {jira && <JiraIssuePanel taskId={taskId} jira={jira} runs={view.runs} fallback={task.description} />}
 
@@ -200,7 +202,13 @@ export function TaskPage({ taskId }: { taskId: string }) {
                 ? workspace.findings?.find((f) => f.id === task.findingId)?.state !== "open"
                   ? t("No result yet.")
                   : t("Approve the fix: when its run's turn ends, the result lands here and in the inbox.")
-                : t("Start the task: when its run's turn ends, the result lands here and in the inbox.")}
+                : task.retroFindingId
+                  ? workspace.retroFindings?.find((f) => f.id === task.retroFindingId)?.state !== "open"
+                    ? t("No result yet.")
+                    : t(
+                        "Decide the finding above: an approved code fix's result lands here and in the inbox.",
+                      )
+                  : t("Start the task: when its run's turn ends, the result lands here and in the inbox.")}
           </p>
         ) : (
           <ul className="inbox-list">

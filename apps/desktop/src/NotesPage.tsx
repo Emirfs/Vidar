@@ -84,6 +84,7 @@ import {
   tagColour,
   useNotes,
 } from "./notesStore.ts";
+import { RetroPanel } from "./RetroPanels.tsx";
 import { useStore } from "./store.tsx";
 import { TeamPool } from "./TeamPool.tsx";
 
@@ -1703,6 +1704,7 @@ function MemoryPanes({
               </>
             )}
             <MemoryChanges canChange={writable} />
+            <RetroPanel />
             {writable && route !== undefined && <MemorySelection route={route} saved={onRoute} query="" />}
           </div>
         </aside>

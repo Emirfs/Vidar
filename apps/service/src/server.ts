@@ -115,9 +115,11 @@ import { Reach } from "./reach.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
 import { changeRepository, inspectRepository } from "./repository.ts";
 import { RepositoryScanner } from "./repository-scan.ts";
+import { RETRO_WATCH_MINUTES, Retro, retroFixPrompt } from "./retro.ts";
 import { RolloutManager } from "./rollouts.ts";
 import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
+import { SERVICE_CHECKOUT } from "./self-update.ts";
 import { adoptDownloads, CAD_PATH, SolidCraft } from "./solidcraft.ts";
 import { draftSoul, type SoulSources, writeSoul } from "./soul.ts";
 import { StatusWidget } from "./status-widget.ts";
@@ -153,6 +155,11 @@ export interface ServiceOptions {
    * Vidar) the request is refused.
    */
   selfUpdate?: (version: string) => Promise<void>;
+  /**
+   * Follows the retro's fixes and starts its weekly turn (ADR 0050): merges green pull requests on Vidar's
+   * repository. Off in tests and in a test Vidar.
+   */
+  retroWatch?: boolean;
   db: ServiceDatabase;
   version: string;
   engines: readonly Engine[];
@@ -297,6 +304,7 @@ export function startService({
   jira: jiraOptions,
   loopbackOrigins = false,
   selfUpdate,
+  retroWatch = false,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   const memorySelector = new MemorySelector(db, ledger);
@@ -562,6 +570,8 @@ export function startService({
             gates: gates.get(),
             tester: tester.view(),
             findings: findings.views(),
+            retro: retro.view(),
+            retroFindings: retro.views(),
           }
         : {}),
     };
@@ -1702,6 +1712,71 @@ export function startService({
   });
 
   /**
+   * The retro (ADR 0050): friction from the owner's distilled conversations, grouped weekly into findings; a
+   * memory finding becomes a pinned preference, a code finding a pull request on Vidar's own repository that
+   * Vidar merges as its GitHub App once its checks pass.
+   */
+  const retro = new Retro({
+    store: db.retro,
+    llm,
+    route: () => db.memoryRoute(OWNER_USER_ID),
+    ui: {
+      get: (key) => db.getUiValue(key),
+      set: (key, value) => db.setUiValue(key, value),
+      remove: (key) => db.deleteUiValue(key),
+    },
+    tasks: {
+      set: (task, _schedule, ownerUserId) => tasks.set(task, undefined, ownerUserId),
+      move: (taskId, status) => tasks.move(taskId, status),
+    },
+    inbox: ({ title, detail, taskId }) =>
+      void inbox.add({ kind: "task", tone: "waiting", title, detail, taskId }, OWNER_USER_ID),
+    remember: (finding) =>
+      memories.retain(OWNER_USER_ID, finding.suggestion, ["retro"], {
+        kind: "preference",
+        title: finding.title,
+        pinned: true,
+        source: `retro:${finding.id}`,
+      }).id,
+    startFix: async (finding, branch) => {
+      const folder = join(dataDir, "fixes", `${finding.id}-${finding.attempts ?? 1}`);
+      await testerExec(["git", "fetch", "origin"], { cwd: SERVICE_CHECKOUT });
+      const added = await testerExec(["git", "worktree", "add", "-B", branch, folder, "origin/main"], {
+        cwd: SERVICE_CHECKOUT,
+      });
+      if (added.code !== 0)
+        throw new RequestError(`git worktree add: ${(added.stderr || added.stdout).trim()}`);
+      const route = db.memoryRoute(OWNER_USER_ID);
+      const accountId = route ? route.accountId : finding.accountId;
+      const params = {
+        engine: "vidar" as const,
+        cwd: folder,
+        prompt: retroFixPrompt(finding, branch),
+        model: route?.model ?? finding.model,
+        ...(accountId ? { accountId } : {}),
+        ownerUserId: OWNER_USER_ID,
+      };
+      const pinned = await runControls.pin(params, { approvals: "yolo" });
+      return finding.taskId
+        ? tasks.startQuiet(finding.taskId, { ...params, ...pinned })
+        : runs.start({ ...params, ...pinned });
+    },
+    repo: SERVICE_CHECKOUT,
+    exec: testerExec,
+    merge: async (repo, number, { sha, title }) => {
+      await github
+        .access(
+          () => "all",
+          () => "own",
+          "retro",
+        )
+        .merge(repo, number, { method: "squash", sha, title });
+    },
+    changed: publishState,
+    ownerUserId: OWNER_USER_ID,
+  });
+
+  /**
    * An approved finding's fix (ADR 0042 §6): a worktree of the repository on `fix/finding-<id>` from
    * origin/main, and a run of Vidar's agent in it, in YOLO with the gates on, linked to the finding's card.
    */
@@ -1740,6 +1815,7 @@ export function startService({
     fieldOps.cardSaved(task, before);
     bots.cardChanged(task, before);
     findings.cardMoved(task, before);
+    retro.cardMoved(task, before);
   };
 
   /** The tester's watch on main (ADR 0042 §6): merged fixes are marked fixed and the tester is woken. */
@@ -1836,6 +1912,13 @@ export function startService({
     dataDir,
     progress: (progress) => publish({ type: "fresh_start", progress }, (actor) => actor.role === "owner"),
   });
+  distiller.onFriction = (source, friction) => retro.signal(source, friction);
+  const retroTimer = retroWatch
+    ? setInterval(
+        () => void retro.watch().catch((error: unknown) => console.warn("retro watch:", error)),
+        RETRO_WATCH_MINUTES * 60_000,
+      )
+    : undefined;
   claudeCodeSync.onSession = (sessionId) => claudeCodeMemory.touched(sessionId);
   claudeCodeSync.onScanned = () =>
     void claudeCodeMemory.catchUp().catch((error: unknown) => console.warn("Claude Code memory:", error));
@@ -3036,6 +3119,13 @@ export function startService({
         await findings.decide(request.findingId, request.decision, request.note);
         // Approved: the fix's run, to open beside the card.
         return request.decision === "approve" ? findings.runOf(request.findingId) : undefined;
+      case "retro_finding_decide":
+        // Approved code: the fix's run, to open beside the card.
+        return await retro.decide(request.findingId, request.decision, request.note);
+      case "retro_run":
+        // Answered once it started; the retro panel shows how it ends.
+        void retro.run();
+        return undefined;
       case "bot_tester_create":
         return bots.createTester(request.model, request.accountId, tester.settings().everyMinutes);
       case "soul_draft": {
@@ -3146,9 +3236,17 @@ export function startService({
         return scheduler.runNow(request.scheduleId);
       case "task_set": {
         // Only the tester's findings link a card to a finding; an edit keeps the link the card has.
-        const { findingId: _given, ...task } = request.task;
-        const linked = tasks.views().find((view) => view.task.id === task.id)?.task.findingId;
-        tasks.set(linked ? { ...task, findingId: linked } : task, undefined, actor.userId);
+        const { findingId: _given, retroFindingId: _retro, ...task } = request.task;
+        const linked = tasks.views().find((view) => view.task.id === task.id)?.task;
+        tasks.set(
+          {
+            ...task,
+            ...(linked?.findingId ? { findingId: linked.findingId } : {}),
+            ...(linked?.retroFindingId ? { retroFindingId: linked.retroFindingId } : {}),
+          },
+          undefined,
+          actor.userId,
+        );
         return undefined;
       }
       case "task_move":
@@ -3163,7 +3261,7 @@ export function startService({
       case "task_start": {
         const task = db.getTask(request.taskId)?.task;
         // A finding's card is started by approving its fix: on a branch of its own, with the tester checking it.
-        if (task?.findingId)
+        if (task?.findingId || task?.retroFindingId)
           throw new RequestError(
             "Approve the finding's fix on its card instead: it runs on a branch of its own.",
           );
@@ -3987,6 +4085,7 @@ export function startService({
       await devServers.stopAll();
       await tester.env.close();
       clearInterval(testerWatch);
+      clearInterval(retroTimer);
       await headless.stop();
       logins.cancelAll();
       gitOperations.cancelAll();

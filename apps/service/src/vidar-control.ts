@@ -77,6 +77,8 @@ const NEVER: ReadonlyMap<string, string> = new Map([
     "chat_plan_approve",
     "run_plan_approve",
     "finding_decide",
+    "retro_finding_decide",
+    "retro_run",
     "talk_resume",
     "talk_drop",
   ].map(

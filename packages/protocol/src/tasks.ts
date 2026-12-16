@@ -37,6 +37,8 @@ export const Task = z.object({
   botId: z.string().optional(),
   /** The tester's finding the card is for (ADR 0042 §5): the card shows its pictures and the decision. */
   findingId: z.string().optional(),
+  /** The retro's finding the card is for (ADR 0050): the card shows it and the owner's decision. */
+  retroFindingId: z.string().optional(),
   status: TaskStatus,
   priority: TaskPriority,
   labels: z.array(z.string().trim().min(1).max(40)).max(20),
