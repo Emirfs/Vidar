@@ -234,6 +234,8 @@ export interface Connection {
 
 /** How many recent run folders the state offers to the folder picker. */
 const RECENT_FOLDERS = 12;
+/** How often the providers are asked for models the catalog lacks. */
+const MODEL_REFRESH_HOURS = 6;
 /**
  * With a window open but no pane on the design, how long the agent waits for one before it works without
  * a window (a pane opens beside the conversation only while that conversation is on screen).
@@ -597,6 +599,22 @@ export function startService({
     publishState();
     void modelsMessage().then(publish);
   };
+  /**
+   * Offers the models the providers started serving after the catalog was written (`discover.ts` in
+   * `@vidar/llm`): at start, every few hours and when an account is added.
+   */
+  const refreshModels = () =>
+    void llm
+      .refreshModels?.()
+      .then(({ changed, failed }) => {
+        for (const failure of failed) console.warn("Listing models failed:", failure);
+        if (!changed) return;
+        modelsCache = undefined;
+        void modelsMessage().then(publish);
+      })
+      .catch((error: unknown) => console.warn("Refreshing models failed:", error));
+  refreshModels();
+  const modelRefresh = setInterval(refreshModels, MODEL_REFRESH_HOURS * 3_600_000);
 
   const send = (ws: ServerWebSocket<Connection>, message: ServiceMessage) => ws.send(JSON.stringify(message));
   /** Who a socket acts for: the owner on loopback, else its device's user; undefined once they were removed. */
@@ -2825,6 +2843,7 @@ export function startService({
       case "account_add_key":
         await llm.addApiKey(request);
         accountsChanged();
+        refreshModels();
         return undefined;
       case "account_add_local":
         await llm.addLocal(request);
@@ -2837,7 +2856,9 @@ export function startService({
           (id, result) => {
             ws.data.logins.delete(id);
             send(ws, { type: "login_done", loginId: id, ...result });
-            if (result.ok) accountsChanged();
+            if (!result.ok) return;
+            accountsChanged();
+            refreshModels();
           },
         );
         ws.data.logins.add(loginId);
@@ -4086,6 +4107,7 @@ export function startService({
       await tester.env.close();
       clearInterval(testerWatch);
       clearInterval(retroTimer);
+      clearInterval(modelRefresh);
       await headless.stop();
       logins.cancelAll();
       gitOperations.cancelAll();

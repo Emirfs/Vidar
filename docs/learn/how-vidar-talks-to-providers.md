@@ -21,6 +21,12 @@ Each file does two things: it turns Vidar's conversation into the provider's JSO
 (`catalog-data.ts`) says which protocol serves which model; `providers.ts` adds the address and the
 headers (which key header, which extra headers Copilot wants).
 
+A model that came out after the catalog was written is found by `discover.ts`: every 6 hours the service
+asks each provider with an account for its model list, and OpenRouter's public list
+(`openrouter.ai/api/v1/models`) for that model's limits, prices, reasoning and tool use. A model is offered
+only when OpenRouter knows its prices and it calls tools and answers in text, so an image or speech model, or
+one whose bill Vidar could not count, never reaches the model picker. The catalog's own row always wins.
+
 ## Streaming with server-sent events
 Nobody wants to wait a minute for a whole answer, so every request asks for a stream. The provider
 keeps the HTTP response open and writes small text records as the model produces them:

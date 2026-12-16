@@ -1,6 +1,7 @@
 /**
  * Vidar's model catalog: every model offered per provider and wire protocol, with its limits and list prices
- * in dollars per million tokens. Update it when providers add, rename or reprice models.
+ * in dollars per million tokens. Models a provider adds later are found by `discover.ts`; a row here wins over
+ * what it found, so update a row when a provider renames or reprices a model.
  *
  * A row is [id, name, context window, max output tokens, flags, input, output, cache read, cache write];
  * flags: "r" = reasoning model, "i" = accepts images.
@@ -75,6 +76,7 @@ export const CATALOG_SECTIONS: readonly CatalogSection[] = [
       ["gpt-6.1-terra", "GPT-6.1 Terra", 272_000, 128_000, "ri", 1, 5, 0.05, 1.25],
       ["gpt-6.2-astra", "GPT-6.2 Astra", 272_000, 128_000, "ri", 8, 40, 0.4, 10],
       ["gpt-6.2-sol", "GPT-6.2 Sol", 272_000, 128_000, "ri", 2, 10, 0.1, 2.5],
+      ["gpt-6.3-astra", "GPT-6.3 Astra", 272_000, 128_000, "ri", 8, 40, 0.4, 10],
       ["gpt-daybreak-blue-latest", "Daybreak Blue", 1_050_000, 128_000, "ri", 4, 20, 0.4, 5],
       ["gpt-daybreak-red-latest", "Daybreak Red", 400_000, 128_000, "ri", 12.5, 75, 1.25, 15.625],
       ["o1", "o1", 200_000, 100_000, "ri", 15, 60, 7.5, 0],
@@ -1830,6 +1832,18 @@ export const CATALOG_SECTIONS: readonly CatalogSection[] = [
         1.25,
       ],
       ["openai/gpt-6.2-sol:batch", "OpenAI: GPT-6.2 Sol (batch)", 1_050_000, 128_000, "ri", 1, 5, 0.05, 1.25],
+      ["openai/gpt-6.3-astra", "OpenAI: GPT-6.3 Astra", 1_050_000, 128_000, "ri", 8, 40, 0.4, 10],
+      [
+        "openai/gpt-6.3-astra:batch",
+        "OpenAI: GPT-6.3 Astra (batch)",
+        1_050_000,
+        128_000,
+        "ri",
+        4,
+        20,
+        0.2,
+        5,
+      ],
       ["openai/gpt-audio", "OpenAI: GPT Audio", 128_000, 16_384, "", 2.5, 10, 0, 0],
       ["openai/gpt-audio-mini", "OpenAI: GPT Audio Mini", 128_000, 16_384, "", 0.6, 2.4, 0, 0],
       ["openai/gpt-chat-latest", "OpenAI: GPT Chat Latest", 400_000, 128_000, "i", 5, 30, 0.5, 0],
@@ -2221,6 +2235,7 @@ export const CATALOG_SECTIONS: readonly CatalogSection[] = [
       ["gpt-6.1-terra", "GPT-6.1 Terra", 1_050_000, 128_000, "ri", 1, 5, 0.05, 1.25],
       ["gpt-6.2-astra", "GPT-6.2 Astra", 1_050_000, 128_000, "ri", 8, 40, 0.4, 10],
       ["gpt-6.2-sol", "GPT-6.2 Sol", 1_050_000, 128_000, "ri", 2, 10, 0.1, 2.5],
+      ["gpt-6.3-astra", "GPT-6.3 Astra", 1_050_000, 128_000, "ri", 8, 40, 0.4, 10],
       ["grok-4.5", "Grok 4.5", 500_000, 128_000, "ri", 2, 6, 0.5, 0],
       ["grok-4.6", "Grok 4.6", 500_000, 128_000, "ri", 2, 6, 0.5, 0],
       ["grok-4.7", "Grok 4.7", 500_000, 128_000, "ri", 2, 6, 0.5, 0],
@@ -2280,6 +2295,7 @@ export const PRICE_TIERS: readonly (readonly [string, PriceTier])[] = [
   ["openai/gpt-6.1-terra", [272_000, 2, 7.5, 0.1, 2.5]],
   ["openai/gpt-6.2-astra", [272_000, 16, 60, 0.8, 20]],
   ["openai/gpt-6.2-sol", [272_000, 4, 15, 0.2, 5]],
+  ["openai/gpt-6.3-astra", [272_000, 16, 60, 0.8, 20]],
   ["openai/gpt-daybreak-blue-latest", [272_000, 8, 30, 0.8, 10]],
   ["google/deep-research-max-preview-04-2026", [200_000, 4, 18, 0.4, 0]],
   ["google/deep-research-preview-04-2026", [200_000, 4, 18, 0.4, 0]],
@@ -2352,6 +2368,8 @@ export const PRICE_TIERS: readonly (readonly [string, PriceTier])[] = [
   ["openrouter/openai/gpt-6.2-sol-pro", [272_000, 4, 15, 0.2, 5]],
   ["openrouter/openai/gpt-6.2-sol-pro:batch", [272_000, 2, 7.5, 0.1, 2.5]],
   ["openrouter/openai/gpt-6.2-sol:batch", [272_000, 2, 7.5, 0.1, 2.5]],
+  ["openrouter/openai/gpt-6.3-astra", [272_000, 16, 60, 0.8, 20]],
+  ["openrouter/openai/gpt-6.3-astra:batch", [272_000, 8, 30, 0.4, 10]],
   ["openrouter/qwen/qwen-plus", [256_000, 0.78, 2.34, 0.156, 0.975]],
   ["openrouter/qwen/qwen3-coder-flash", [32_000, 0.325, 1.625, 0.065, 0.40625]],
   ["openrouter/qwen/qwen3-coder-flash", [128_000, 0.52, 2.6, 0.104, 0.65]],
@@ -2383,6 +2401,7 @@ export const PRICE_TIERS: readonly (readonly [string, PriceTier])[] = [
   ["github-copilot/gpt-6.1-terra", [272_000, 2, 7.5, 0.1, 2.5]],
   ["github-copilot/gpt-6.2-astra", [272_000, 16, 60, 0.8, 20]],
   ["github-copilot/gpt-6.2-sol", [272_000, 4, 15, 0.2, 5]],
+  ["github-copilot/gpt-6.3-astra", [272_000, 16, 60, 0.8, 20]],
   ["github-copilot/grok-4.5", [200_000, 4, 12, 1, 0]],
   ["github-copilot/grok-4.6", [200_000, 4, 12, 1, 0]],
   ["github-copilot/grok-4.7", [200_000, 4, 12, 1, 0]],

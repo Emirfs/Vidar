@@ -1,5 +1,6 @@
 import { costOf, type ModelSpec } from "./catalog.ts";
 import { type Credential, CredentialVault } from "./credentials.ts";
+import { discoveredSpecs, openRouterIndex } from "./discover.ts";
 import { type AccountFailure, classifyFailure } from "./failures.ts";
 import { type AssistantMessage, type AssistantMessageEvent, emptyUsage } from "./messages.ts";
 import {
@@ -22,6 +23,7 @@ import type {
   Llm,
   ModelCall,
   ModelInfo,
+  ModelRefresh,
   ProviderInfo,
   SecretStore,
 } from "./types.ts";
@@ -33,8 +35,24 @@ export interface LlmDeps {
   secrets: SecretStore;
   /** Providers offered besides `local`; defaults to the built-in set. Tests pass scripted providers here. */
   providers?: readonly Provider[];
-  /** Reads plan usage endpoints (`usage.ts`); tests pass recorded answers. Defaults to `fetch`. */
+  /** Reads plan usage endpoints (`usage.ts`) and model lists (`discover.ts`); tests pass recorded answers. */
   fetch?: typeof fetch;
+  /**
+   * Keeps the models `refreshModels` found, so they stay callable after a restart before the next refresh.
+   * Without it they live until the process ends.
+   */
+  modelCache?: { read(): unknown; write(value: Record<string, readonly ModelSpec[]>): void };
+}
+
+/** A stored discovery as `refreshModels` wrote it; anything else reads as nothing found. */
+function readModelCache(value: unknown): Map<string, readonly ModelSpec[]> {
+  const found = new Map<string, readonly ModelSpec[]>();
+  if (typeof value !== "object" || value === null) return found;
+  for (const [provider, models] of Object.entries(value)) {
+    if (Array.isArray(models) && models.every((m) => typeof m?.id === "string" && typeof m?.api === "string"))
+      found.set(provider, models as ModelSpec[]);
+  }
+  return found;
 }
 
 /**
@@ -156,6 +174,58 @@ export function createLlm(deps: LlmDeps): Llm {
   /** Calls each account is serving right now. */
   const inFlight = new Map<string, number>();
   liftContradictedLocks(meta, Date.now());
+  /** Models providers listed that the catalog lacks (`discover.ts`), by provider. */
+  let discovered = readModelCache(deps.modelCache?.read());
+  /** Each provider's catalog models followed by its discovered ones; rebuilt when a refresh finds others. */
+  let offered = new Map<string, readonly ModelSpec[]>();
+  const rebuildOffered = () => {
+    offered = new Map();
+    for (const [id, provider] of catalog) {
+      const extra = discovered.get(id);
+      offered.set(id, extra?.length ? [...provider.models(), ...extra] : provider.models());
+    }
+  };
+  rebuildOffered();
+  const modelsOf = (provider: Provider) => offered.get(provider.id) ?? provider.models();
+  let refreshing: Promise<ModelRefresh> | undefined;
+
+  /**
+   * Asks each provider with a usable account for its models and keeps those the catalog lacks. A provider
+   * that does not answer keeps what it listed last time; OpenRouter not answering changes nothing.
+   */
+  async function refreshModels(signal: AbortSignal): Promise<ModelRefresh> {
+    const fetchFn = deps.fetch ?? fetch;
+    const listers = new Map<Provider, Account>();
+    for (const account of accounts()) {
+      const provider = catalog.get(account.provider);
+      if (provider?.listModels && !account.needsLogin && !listers.has(provider))
+        listers.set(provider, account);
+    }
+    if (listers.size === 0) return { changed: false, failed: [] };
+    const index = await openRouterIndex(fetchFn, signal);
+    const next = new Map(discovered);
+    const failed: string[] = [];
+    await Promise.all(
+      [...listers].map(async ([provider, account]) => {
+        try {
+          const credential = await vault.usable(account.id, provider.oauth?.refresh, provider.name, signal);
+          const listed = await provider.listModels?.(credential, fetchFn, signal, index);
+          const known = new Set(provider.models().map((m) => m.id));
+          next.set(provider.id, discoveredSpecs(provider.id, listed ?? [], index, known));
+        } catch (error) {
+          if (signal.aborted) throw error;
+          failed.push(`${provider.name}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }),
+    );
+    const before = JSON.stringify(Object.fromEntries(discovered));
+    const after = Object.fromEntries(next);
+    if (JSON.stringify(after) === before) return { changed: false, failed };
+    discovered = next;
+    rebuildOffered();
+    deps.modelCache?.write(after);
+    return { changed: true, failed };
+  }
 
   const accounts = () =>
     [...meta.list()].sort((a, b) => a.provider.localeCompare(b.provider) || a.order - b.order);
@@ -244,7 +314,7 @@ export function createLlm(deps: LlmDeps): Llm {
   ): Promise<Attempt> {
     const provider =
       account.provider === LOCAL_PROVIDER ? locals.get(account.id) : catalog.get(account.provider);
-    const model = provider?.models().find((m) => m.id === modelId);
+    const model = provider && modelsOf(provider).find((m) => m.id === modelId);
     if (!provider || !model) {
       const message = errorMessage(
         account.provider,
@@ -362,7 +432,7 @@ export function createLlm(deps: LlmDeps): Llm {
     if (provider !== LOCAL_PROVIDER) {
       const entry = catalog.get(provider);
       if (!entry) return fail(provider, modelId, `Unknown provider "${provider}"`);
-      if (!entry.models().some((m) => m.id === modelId)) {
+      if (!modelsOf(entry).some((m) => m.id === modelId)) {
         return fail(provider, modelId, `${entry.name} has no model "${modelId}"`);
       }
     }
@@ -506,7 +576,7 @@ export function createLlm(deps: LlmDeps): Llm {
       };
       for (const [id, provider] of catalog) {
         if (!providers.has(id)) continue;
-        for (const m of provider.models()) {
+        for (const m of modelsOf(provider)) {
           add({
             ref: `${id}/${m.id}`,
             provider: id,
@@ -640,12 +710,19 @@ export function createLlm(deps: LlmDeps): Llm {
       if (target !== LOCAL_PROVIDER) {
         const entry = requireProvider(target);
         const modelId = model.slice(target.length + 1);
-        if (!entry.models().some((m) => m.id === modelId))
+        if (!modelsOf(entry).some((m) => m.id === modelId))
           throw new Error(`${entry.name} has no model "${modelId}"`);
       }
       meta.setFallbackModel(provider, model);
     },
     fallbackModel: (provider) => meta.fallbackModel(provider),
+
+    refreshModels(signal = new AbortController().signal) {
+      refreshing ??= refreshModels(signal).finally(() => {
+        refreshing = undefined;
+      });
+      return refreshing;
+    },
 
     async refreshQuota(accountId, signal) {
       const account = find(accountId);
@@ -677,10 +754,8 @@ export function createLlm(deps: LlmDeps): Llm {
     },
 
     price(provider, modelId, tokens) {
-      const model: ModelSpec | undefined = catalog
-        .get(provider)
-        ?.models()
-        .find((m) => m.id === modelId);
+      const entry = catalog.get(provider);
+      const model: ModelSpec | undefined = entry && modelsOf(entry).find((m) => m.id === modelId);
       return model ? costOf(model.prices, tokens).total : undefined;
     },
   };

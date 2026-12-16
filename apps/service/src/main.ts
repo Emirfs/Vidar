@@ -37,7 +37,15 @@ const accounts = fake
       script: loadFakeScript(setting("FAKE_SCRIPT")),
       offered: [{ ref: "fake/echo-1", provider: "fake", id: "echo-1", name: "Fake echo (test Vidar)" }],
     })
-  : createLlm({ meta: db.accounts, secrets });
+  : createLlm({
+      meta: db.accounts,
+      secrets,
+      // Models the providers listed that the catalog lacks, offered again after a restart.
+      modelCache: {
+        read: () => db.getUiValue("discovered_models"),
+        write: (value) => db.setUiValue("discovered_models", value),
+      },
+    });
 const ledger = new Ledger(db, accounts, defaultLogRoots(homedir()));
 // Every model call goes through the ledger: counted when it finishes, held back by a full budget.
 const llm = ledger.meter(accounts);
