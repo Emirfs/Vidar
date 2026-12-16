@@ -15,6 +15,7 @@ import type {
   StoredRunEvent,
 } from "@vidar/protocol";
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
+import { WAKE_LABEL } from "./botWork.ts";
 import { GoalForm, GoalReview, goalLabel } from "./GoalCard.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
@@ -251,13 +252,6 @@ export function AgentTodo({ items }: { items: readonly TimelineItem[] }) {
   );
 }
 
-const TRIGGER_LABEL: Record<string, string> = {
-  event: msg("Board event"),
-  goal: msg("Goal step"),
-  interval: msg("Periodic check"),
-  agent: msg("Message from an agent"),
-};
-
 /** JSON (a tool's input, a board's reply) indented to read; any other text as it is. */
 export function readableJson(text: string): string {
   const trimmed = text.trim();
@@ -381,7 +375,7 @@ export function DecisionLog({ items }: { items: readonly TimelineItem[] }) {
             <details open={index === 0}>
               <summary>
                 <span className="log-trigger" data-trigger={wake?.trigger ?? "user"}>
-                  {wake ? t(TRIGGER_LABEL[wake.trigger] as string) : t("Message")}
+                  {wake ? t(WAKE_LABEL[wake.trigger]) : t("Message")}
                 </span>
                 <span className="log-what">{(wake?.text ?? start.text ?? "").slice(0, 160)}</span>
                 <span className="log-when muted">{timeAgo(start.at, now)}</span>

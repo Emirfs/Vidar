@@ -887,8 +887,8 @@ function Pane({
           <PaneFocusContext.Provider value={focused}>
             <PaneBackContext.Provider value={registerBack}>
               <PaneHeadBackContext.Provider value={bare ? goBack : undefined}>
-                {/* A view that fails shows its error here; the rest of the window keeps working. */}
-                <PaneError key={viewKey}>
+                {/* A view that fails shows its error here, with the way back and ✕ a bare page's head held. */}
+                <PaneError key={viewKey} onBack={goBack} onClose={() => actions.close(tab, leaf.id)}>
                   <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
                 </PaneError>
               </PaneHeadBackContext.Provider>
