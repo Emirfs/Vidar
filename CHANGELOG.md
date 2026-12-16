@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.11.0](https://github.com/Emirfs/Vidar/compare/v0.10.0...v0.11.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* start fresh: distil everything into memory, then clear the chats ([#115](https://github.com/Emirfs/Vidar/issues/115))
+
+### Features
+
+* start fresh: distil everything into memory, then clear the chats ([#115](https://github.com/Emirfs/Vidar/issues/115)) ([eac78a1](https://github.com/Emirfs/Vidar/commit/eac78a16a435097a27ccf66d5c2dcae162e30359))
+
+
+### Fixes
+
+* **crew:** a bot woken by GitHub no longer blanks the app ([#117](https://github.com/Emirfs/Vidar/issues/117)) ([81ddb65](https://github.com/Emirfs/Vidar/commit/81ddb6501ffe3196028bed098f3e465bef11fcd8))
+
 ## [0.10.0](https://github.com/Emirfs/Vidar/compare/v0.9.0...v0.10.0) (2026-12-16)
 
 
