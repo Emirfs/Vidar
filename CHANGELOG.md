@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.0](https://github.com/Emirfs/Vidar/compare/v0.11.0...v0.12.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* the retro learns from the owner's use ([#118](https://github.com/Emirfs/Vidar/issues/118))
+
+### Features
+
+* **llm:** add GPT-6.3 Astra ([#119](https://github.com/Emirfs/Vidar/issues/119)) ([09d28c1](https://github.com/Emirfs/Vidar/commit/09d28c18cffee664a03493dd2ec519bb8878d725))
+* **llm:** offer the models providers add after the catalog ([#120](https://github.com/Emirfs/Vidar/issues/120)) ([d31ad2f](https://github.com/Emirfs/Vidar/commit/d31ad2ff8f02f11db5612f048ef21b22bcd9e9e3))
+* the retro learns from the owner's use ([#118](https://github.com/Emirfs/Vidar/issues/118)) ([f8b0345](https://github.com/Emirfs/Vidar/commit/f8b03455b01d02e67a2357aa66959a0f15ed1750))
+
 ## [0.11.0](https://github.com/Emirfs/Vidar/compare/v0.10.0...v0.11.0) (2026-12-16)
 
 
