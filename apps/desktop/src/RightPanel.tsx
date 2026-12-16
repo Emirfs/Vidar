@@ -17,6 +17,7 @@ import { t } from "./i18n.tsx";
 import { CloseIcon, HomeIcon, ZoomIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { useNav } from "./nav.tsx";
+import { PaneError } from "./PaneError.tsx";
 import { useShortcut } from "./shortcuts.ts";
 
 /** A tab of the panel besides Home: its name, its body and, when it may be closed, what closing does. */
@@ -179,7 +180,16 @@ export function RightPanel({ state, homeShown }: { state: RightPanelState; homeS
           <CloseIcon />
         </IconButton>
       </header>
-      <div className="right-panel-body">{current ? current.body : <HomeCards variant="panel" />}</div>
+      <div className="right-panel-body">
+        {/* A tab that fails shows its error here; the panel's tabs and ✕ above, and the panes, keep working. */}
+        <PaneError
+          key={shown}
+          onBack={shown === HOME || homeShown ? undefined : () => state.show(HOME)}
+          onClose={current?.onClose ?? state.close}
+        >
+          {current ? current.body : <HomeCards variant="panel" />}
+        </PaneError>
+      </div>
     </aside>
   );
 }

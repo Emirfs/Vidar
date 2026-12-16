@@ -16,7 +16,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
 import { ApprovalButtons } from "./ApprovalButtons.tsx";
 import { ArtifactCard, type ArtifactEvent } from "./Artifacts.tsx";
-import { clockTime } from "./botWork.ts";
+import { clockTime, WAKE_LABEL } from "./botWork.ts";
 import { ChatDrawing, DesignCard } from "./CadPanel.tsx";
 import { Composer, composerFor, rememberedApprovals } from "./Composer.tsx";
 import { useConversationPanel } from "./ConversationPanel.tsx";
@@ -759,21 +759,6 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
 }
 
 /** Events shown as a card of their own; the others only update one (results, answers, undos) or show elsewhere. */
-/** What woke a device agent, as its thread says it. */
-const WAKE_LABEL: Record<Of<"wake">["trigger"], string> = {
-  event: msg("Board event"),
-  goal: msg("Goal step"),
-  interval: msg("Periodic check"),
-  agent: msg("Message from an agent"),
-  card: msg("Card handed over"),
-  phone: msg("Message from your phone"),
-  finding: msg("Health check found something"),
-  schedule: msg("Routine"),
-  github: "GitHub",
-  retry: msg("Going on after an error"),
-  merge: msg("A merge to main"),
-};
-
 export const CARD_EVENTS: Partial<Record<RunEvent["kind"], true>> = {
   helper_batch: true,
   tool_call: true,

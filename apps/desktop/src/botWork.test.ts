@@ -1,6 +1,16 @@
-import { expect, test } from "bun:test";
-import type { BotView, ModelView } from "@vidar/protocol";
-import { botProgress, distinctModels, formatSpan, remainingMs, threadProgress } from "./botWork.ts";
+import { afterEach, expect, test } from "bun:test";
+import { type BotView, LANGUAGES, type ModelView, WakeTrigger } from "@vidar/protocol";
+import {
+  botProgress,
+  distinctModels,
+  formatSpan,
+  remainingMs,
+  threadProgress,
+  WAKE_LABEL,
+} from "./botWork.ts";
+import { setLanguage, t } from "./i18n.tsx";
+
+afterEach(() => setLanguage("en"));
 
 const NOW = Date.parse("2026-12-03T12:10:00.000Z");
 
@@ -128,4 +138,13 @@ test("a (latest) alias and its dated snapshot are listed once, under the plain n
     "Claude Haiku 4.5",
     "Claude Opus 5",
   ]);
+});
+
+// A bot woken by GitHub (or a tester by a merge) blanked the whole app in Turkish: its decision log asked
+// `t` for a label that did not exist.
+test("every wake trigger has its words in every language", () => {
+  for (const language of LANGUAGES) {
+    setLanguage(language);
+    for (const trigger of WakeTrigger.options) expect(t(WAKE_LABEL[trigger])).not.toBe("");
+  }
 });

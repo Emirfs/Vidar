@@ -6,8 +6,23 @@
  * The estimate is only that: from the plan, the time per finished step times the steps left; without a plan,
  * its usual turn length less what has run. A turn that runs past its usual length says so instead of a time.
  */
-import type { BotView, FailureClass, ModelView } from "@vidar/protocol";
+import type { BotView, FailureClass, ModelView, WakeTrigger } from "@vidar/protocol";
 import { locale, msg, plural, t } from "./i18n.tsx";
+
+/** What woke an agent, as its thread and a bot's decision log say it: every trigger has its words. */
+export const WAKE_LABEL: Record<WakeTrigger, string> = {
+  event: msg("Board event"),
+  goal: msg("Goal step"),
+  interval: msg("Periodic check"),
+  agent: msg("Message from an agent"),
+  card: msg("Card handed over"),
+  phone: msg("Message from your phone"),
+  finding: msg("Health check found something"),
+  schedule: msg("Routine"),
+  github: "GitHub",
+  retry: msg("Going on after an error"),
+  merge: msg("A merge to main"),
+};
 
 /** What each failure class is called (the same words as a run's failure banner). */
 export const BOT_FAILURE_LABEL: Record<FailureClass, string> = {
