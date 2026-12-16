@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/Emirfs/Vidar/compare/v0.12.0...v0.12.1) (2026-12-16)
+
+
+### Fixes
+
+* **usage:** show ChatGPT logins whose plan limits cannot be read ([#122](https://github.com/Emirfs/Vidar/issues/122)) ([e954aa2](https://github.com/Emirfs/Vidar/commit/e954aa2f57bb3bebd816d06acc59f82087ed1152))
+
 ## [0.12.0](https://github.com/Emirfs/Vidar/compare/v0.11.0...v0.12.0) (2026-12-16)
 
 
