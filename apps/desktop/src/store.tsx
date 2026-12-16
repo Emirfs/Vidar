@@ -4,6 +4,7 @@ import {
   type ChatSummary,
   type ClientRequest,
   type DeviceEvent,
+  type FreshStartProgress,
   type LedgerReport,
   type LoginEvent,
   type ModelView,
@@ -145,7 +146,13 @@ interface Live {
    * current model call's text so far, kept until a stored message or thinking event replaces it.
    */
   streams: LiveTexts<AgentStreamText>;
+  /** Distilling everything as the service last said (`fresh_start`, ADR 0049), under `FRESH_START_KEY`. */
+  freshStart: LiveTexts<FreshStartProgress>;
 }
+
+const FRESH_START_KEY = "progress";
+/** How often the bar may redraw while distilling everything runs. */
+const FRESH_START_REDRAW_MS = 300;
 
 /** A stored answer or thinking ends the live text it was streamed from. */
 const endsStream = (event: RunEvent | undefined): boolean =>
@@ -192,6 +199,14 @@ export function useDraft(chatId: string | undefined): string | undefined {
   return useLive((live) => live.drafts, chatId);
 }
 
+/**
+ * Distilling everything as the service last said (ADR 0049): like a draft it stays out of the store's
+ * context, so its events redraw only the panel that shows it.
+ */
+export function useFreshStart(): FreshStartProgress | undefined {
+  return useLive((live) => live.freshStart, FRESH_START_KEY);
+}
+
 /** What an agent (`chat:<id>` or `run:<id>`) is writing and thinking right now, as it streams. */
 export function useStream(key: string | undefined): AgentStreamText | undefined {
   return useLive((live) => live.streams, key);
@@ -222,7 +237,11 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const [workspace, setWorkspace] = useState<WorkspaceState>();
   const [events, setEvents] = useState<ReadonlyMap<string, readonly StoredRunEvent[]>>(new Map());
   const [chatMessages, setChatMessages] = useState<ReadonlyMap<string, readonly ChatMessage[]>>(new Map());
-  const [live] = useState<Live>(() => ({ drafts: new LiveTexts(), streams: new LiveTexts() }));
+  const [live] = useState<Live>(() => ({
+    drafts: new LiveTexts(),
+    streams: new LiveTexts(),
+    freshStart: new LiveTexts(),
+  }));
   const [openedChatSummaries, setOpenedChats] = useState<ReadonlyMap<string, ChatSummary>>(new Map());
   const [raw, setRaw] = useState<ReadonlyMap<string, readonly string[]>>(new Map());
   const [models, setModels] = useState<readonly ModelView[]>([]);
@@ -262,6 +281,14 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
     let stopped = false;
     /** Whether the service ever answered on this socket; a remote one refused at once may need pairing. */
     let welcomed = false;
+    /** The latest `fresh_start` progress not drawn yet, and the wait before it is. */
+    let freshStartNext: FreshStartProgress | undefined;
+    let freshStartTimer: number | undefined;
+    const showFreshStart = () => {
+      window.clearTimeout(freshStartTimer);
+      freshStartTimer = undefined;
+      live.freshStart.set(FRESH_START_KEY, freshStartNext);
+    };
 
     const failPending = (error: string) => {
       for (const [id, resolve] of pending.current) resolve({ type: "ack", id, ok: false, error });
@@ -387,6 +414,12 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
           case "today":
             setToday((map) => new Map(map).set(message.view.day, message.view));
             break;
+          case "fresh_start":
+            // At most a few redraws a second while it runs; the end at once.
+            freshStartNext = message.progress;
+            if (message.progress.state !== "running") showFreshStart();
+            else freshStartTimer ??= window.setTimeout(showFreshStart, FRESH_START_REDRAW_MS);
+            break;
           case "pong":
             break;
           case "call_event":
@@ -462,6 +495,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
     return () => {
       stopped = true;
       window.clearTimeout(timer);
+      window.clearTimeout(freshStartTimer);
       socket.current?.close();
     };
   }, [generation]);

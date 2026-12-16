@@ -69,6 +69,12 @@ const CONVERSATION = "claude";
 export const SESSION = "claude-code";
 const PROJECT = "claude-project";
 const MEMORY_FILE = "claude-code-memory";
+/**
+ * A Claude Code session whose chat the owner cleared (ADR 0049; target: the chat it was, source update: the
+ * session's last write then). Deleting a chat forgets its `claude-code` row, so this one says to leave the
+ * session out until Claude Code writes to it again.
+ */
+const CLEARED_SESSION = "claude-code-cleared";
 /** An upload nobody added to for this long is dropped. */
 const UPLOAD_IDLE_MS = 10 * 60_000;
 const MODEL_REF = /^[^/\s]+\/\S+$/;
@@ -340,7 +346,7 @@ export class ChatImports {
       );
     }
     const runSessions = this.db.runSessions();
-    data.sessions = data.sessions.filter((session) => !this.#skipped(session, runSessions));
+    data.sessions = data.sessions.filter((session) => !this.#skipped(userId, session, runSessions));
     data.memories = data.memories.filter((memory) => !isScratch(memory.folder, memory.cwd, this.tempDir));
     const report: ClaudeCodeImportReport = {
       conversations: data.sessions.length,
@@ -384,9 +390,46 @@ export class ChatImports {
     return report;
   }
 
-  /** Whether a Claude Code session is left out: throwaway work, or a session a Vidar run already shows. */
-  #skipped(session: ImportedSession, runSessions: ReadonlySet<string>): boolean {
-    return runSessions.has(session.externalId) || isScratch(session.folder ?? "", session.cwd, this.tempDir);
+  /**
+   * Whether a Claude Code session is left out: throwaway work, a session a Vidar run already shows, or one
+   * the owner cleared that Claude Code has not written to since.
+   */
+  #skipped(userId: string, session: ImportedSession, runSessions: ReadonlySet<string>): boolean {
+    if (runSessions.has(session.externalId) || isScratch(session.folder ?? "", session.cwd, this.tempDir))
+      return true;
+    const cleared = this.store.find(userId, CLEARED_SESSION, session.externalId);
+    return cleared !== undefined && session.updatedAt <= cleared.source_updated_at;
+  }
+
+  /**
+   * The owner is about to delete these chats (ADR 0049): each one that keeps a Claude Code session is
+   * remembered as cleared, so a later read of Claude Code's folder does not bring the session back as it was.
+   * Answers how many sessions that was.
+   */
+  clearSessions(userId: string, chatIds: ReadonlySet<string>): number {
+    const importedAt = this.now().toISOString();
+    let cleared = 0;
+    this.store.transaction(() => {
+      for (const row of this.store.list(userId, SESSION)) {
+        if (!chatIds.has(row.target_id)) continue;
+        this.store.put({
+          owner: userId,
+          source: CLEARED_SESSION,
+          externalId: row.external_id,
+          targetId: row.target_id,
+          sourceUpdatedAt: row.source_updated_at,
+          importedAt,
+          importedSeq: row.imported_seq,
+        });
+        cleared++;
+      }
+    });
+    return cleared;
+  }
+
+  /** Whether the chat keeps a Claude Code session (ADR 0047). */
+  isSession(chatId: string): boolean {
+    return this.store.importedAt(chatId)?.source === SESSION;
   }
 
   /** The chat that keeps a Claude Code session, while it exists. */
@@ -413,7 +456,7 @@ export class ChatImports {
    * out stays out. Answers whether anything changed.
    */
   followSession(userId: string, session: ImportedSession, model: string): boolean {
-    if (this.#skipped(session, this.db.runSessions())) return false;
+    if (this.#skipped(userId, session, this.db.runSessions())) return false;
     const before = this.#existing(userId, SESSION, session.externalId);
     if (before && before.source_updated_at >= session.updatedAt) return false;
     const importedAt = this.now().toISOString();

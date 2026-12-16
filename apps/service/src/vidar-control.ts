@@ -127,6 +127,13 @@ const NEVER: ReadonlyMap<string, string> = new Map([
     "tester_settings_set",
     "The tester's working hours, daily cap and repository are the user's to set in the app (the tester's page); an agent never changes them.",
   ] as const,
+  ...["fresh_start_distill", "fresh_start_stop", "fresh_start_clear"].map(
+    (type) =>
+      [
+        type,
+        "Starting over (distilling everything into memory, clearing the chats and bots) is the user's to do in the app (Settings › Agent › Behaviour); an agent never starts or stops it.",
+      ] as const,
+  ),
   [
     "gates_set",
     "The checks the agent has to pass are the user's to change in the app (Settings › Workspace › Gates); an agent never loosens them for itself.",
@@ -193,6 +200,7 @@ const READS: ReadonlySet<string> = new Set([
   "device_releases",
   "doc_read",
   "files_suggest",
+  "fresh_start_counts",
   "github_prs",
   "git_read",
   "jira_backlog",

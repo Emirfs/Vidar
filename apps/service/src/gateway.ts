@@ -335,6 +335,11 @@ export class Gateway {
     return this.#options.settings();
   }
 
+  /** The Vidar chat messages from the gateway go to (a device topic's: its device's), if it has one. */
+  get chatId(): string | undefined {
+    return this.#options.device ? this.#options.device.chatId() : this.#settings.chatId;
+  }
+
   /** Sends text to the owner; errors are logged, not thrown. Returns the sent message ids. */
   async send(text: string, options: { choices?: Choices; replyTo?: string } = {}): Promise<string[]> {
     const messenger = this.#options.messenger();

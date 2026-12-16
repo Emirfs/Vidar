@@ -153,6 +153,11 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   // Claude Code's folder is the service computer's own: only its owner's (ADR 0029).
   claude_code_import: "owner",
   claude_code_sync: "owner",
+  // Starting over (ADR 0049): everything into the owner's memory, then his chats and bots cleared.
+  fresh_start_counts: "owner",
+  fresh_start_distill: "owner",
+  fresh_start_stop: "owner",
+  fresh_start_clear: "owner",
   chat_search: "read",
   claude_code_session: "read",
   memory_list: "read",
