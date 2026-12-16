@@ -609,7 +609,10 @@ test("the team pool shows a memory to others only after the owner approves its e
     ["deleted", "project removed"],
   ]);
   expect((await pool(local))?.items).toEqual([]);
-  expect(bo.client.holds("state", (s) => (s.state.team.poolRevision ?? 0) > 0)).toBe(true);
+  // A burst's last state frame may still be on its way (`STATE_EVERY_MS`).
+  expect(
+    (await bo.client.next("state", (s) => (s.state.team.poolRevision ?? 0) > 0)).state.team.poolRevision,
+  ).toBeGreaterThan(0);
 });
 
 test("preferences are each person's own, are stored and refuse keys that would hijack typing", async () => {

@@ -5,6 +5,7 @@
  */
 
 import { AppearancePage } from "./AppearancePage.tsx";
+import { FreshStartSettings } from "./FreshStartSettings.tsx";
 import { GatesSettings } from "./GatesSettings.tsx";
 import { t } from "./i18n.tsx";
 import { KeepWarmSettings } from "./KeepWarmSettings.tsx";
@@ -39,6 +40,8 @@ export function WorkspaceSettings() {
       {/* What new chats started here do with their prompt cache: for those who start chats. */}
       {role !== "viewer" && <KeepWarmSettings />}
       <MemorySettings />
+      {/* Everything into memory, then the chats cleared (ADR 0049): the owner's. */}
+      {owner && <FreshStartSettings />}
       <QuickActionsSettings />
     </div>
   );

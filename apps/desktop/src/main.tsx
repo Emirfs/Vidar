@@ -17,6 +17,7 @@ import "./styles/github.css";
 import "./styles/boxes.css";
 import "./styles/crew.css";
 import "./styles/usage.css";
+import "./styles/fresh-start.css";
 import "./styles/look.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

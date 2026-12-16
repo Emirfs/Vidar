@@ -579,14 +579,24 @@ export class ChatManager {
 
   async delete(chatId: string): Promise<void> {
     this.#row(chatId);
-    const session = this.#sessions.get(chatId);
-    if (session) {
-      this.#sessions.delete(chatId);
-      await session.handle.stop();
+    await this.deleteMany([chatId]);
+  }
+
+  /**
+   * Deletes the chats there are of these, each one's agent stopped first and each one announced
+   * (`deleted`), then the list changed once: clearing hundreds (ADR 0049) sends one new state, not hundreds.
+   */
+  async deleteMany(chatIds: Iterable<string>): Promise<void> {
+    for (const chatId of chatIds) {
+      const session = this.#sessions.get(chatId);
+      if (session) {
+        this.#sessions.delete(chatId);
+        await session.handle.stop();
+      }
+      this.db.deleteChat(chatId);
+      this.#turns.forget(chatId);
+      this.listener.deleted(chatId);
     }
-    this.db.deleteChat(chatId);
-    this.#turns.forget(chatId);
-    this.listener.deleted(chatId);
     this.listener.changed();
   }
 

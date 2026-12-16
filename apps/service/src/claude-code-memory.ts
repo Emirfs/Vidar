@@ -43,7 +43,7 @@ export class ClaudeCodeMemory {
   constructor(
     private readonly db: ServiceDatabase,
     private readonly imports: ChatImports,
-    private readonly distiller: Pick<Distiller, "distill" | "pending" | "status">,
+    private readonly distiller: Pick<Distiller, "distill" | "pending" | "status" | "held">,
     private readonly log: (line: string) => void = console.log,
     private readonly now: () => number = Date.now,
   ) {}
@@ -72,10 +72,11 @@ export class ClaudeCodeMemory {
 
   /**
    * One pass over the quiet sessions with something new: the last `BACKFILL_DAYS` until the first pass is
-   * done (within its budget), afterwards those written to since. Resolves once the pass is over.
+   * done (within its budget), afterwards those written to since. Resolves once the pass is over. While the
+   * owner's distil-everything holds the distiller there is no pass: it reads every session itself.
    */
   async catchUp(): Promise<void> {
-    if (this.#passing) return;
+    if (this.#passing || this.distiller.held) return;
     this.#passing = true;
     try {
       await this.#pass();
@@ -117,7 +118,7 @@ export class ClaudeCodeMemory {
     let distilled = 0;
     // The newest work first: when the budget ends, what is left out is the oldest.
     for (const session of due.slice(0, BACKFILL_SESSIONS)) {
-      if (first && spent >= budget) break;
+      if ((first && spent >= budget) || this.distiller.held) break;
       const done = await this.distiller.distill(refOf(session.sessionId));
       spent += done.costUsd;
       cards += done.cards;

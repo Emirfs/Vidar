@@ -141,9 +141,15 @@ function useSharedLayout(): [Layout, (change: (layout: Layout) => Layout) => voi
   const pending = useRef(false);
   /** The look-only page (ADR 0042 §3B) takes the owner's layout once and then keeps its own. */
   const adopted = useRef(false);
+  // Every state frame parses a new layout object: the effect follows its content, not its identity, so a
+  // burst of frames (memory cards written one after another) does not set the layout once per frame.
   const serverLayout = workspace?.layout;
+  const serverKey = serverLayout === undefined ? undefined : JSON.stringify(serverLayout);
   const connected = workspace !== undefined;
+  const shown = useRef(layout);
+  shown.current = layout;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `serverKey` is `serverLayout`'s content.
   useEffect(() => {
     if (!connected || pending.current) return;
     if (lookSocket !== undefined) {
@@ -157,10 +163,8 @@ function useSharedLayout(): [Layout, (change: (layout: Layout) => Layout) => voi
       setLayout((current) => ({ tabs: [...current.tabs] }));
       return;
     }
-    setLayout((current) =>
-      JSON.stringify(current) === JSON.stringify(serverLayout) ? current : serverLayout,
-    );
-  }, [connected, serverLayout]);
+    if (JSON.stringify(shown.current) !== serverKey) setLayout(serverLayout);
+  }, [connected, serverKey]);
 
   useEffect(() => {
     if (!pending.current) return;
