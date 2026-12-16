@@ -3,7 +3,7 @@ import { createLlm } from "./llm.ts";
 import { keepModelWindows, type PlanQuota } from "./quota.ts";
 import { memorySecretStore } from "./secrets.ts";
 import type { Account, AccountMetaStore } from "./types.ts";
-import { claudeUsageQuota, codexUsageQuota, readPlanUsage, UsageHttpError } from "./usage.ts";
+import { claudeUsageQuota, readPlanUsage, UsageHttpError } from "./usage.ts";
 
 const at = new Date("2026-12-15T09:00:00Z");
 
@@ -29,23 +29,6 @@ const CLAUDE_LIMITS = {
     },
   ],
 };
-// A recorded answer of `GET /backend-api/wham/usage`.
-const CODEX = {
-  plan_type: "plus",
-  rate_limit: {
-    allowed: true,
-    limit_reached: false,
-    primary_window: {
-      used_percent: 9,
-      limit_window_seconds: 18000,
-      reset_after_seconds: 10800,
-      reset_at: 1797336000,
-    },
-    secondary_window: { used_percent: 32, limit_window_seconds: 604800, reset_after_seconds: 300000 },
-  },
-  credits: { has_credits: false, unlimited: false, balance: "0" },
-};
-
 test("Claude's older answer: the account's windows, and Opus and Sonnet apart; OAuth apps and extra use are not limits", () => {
   expect(claudeUsageQuota(CLAUDE_LEGACY, at)).toEqual({
     observedAt: "2026-12-15T09:00:00.000Z",
@@ -74,13 +57,6 @@ test("Claude's `limits` answer reads the same way", () => {
   expect(claudeUsageQuota("<html>", at)).toBeUndefined();
 });
 
-test("ChatGPT's answer: window lengths from seconds, a reset from its time or from the seconds left", () => {
-  expect(codexUsageQuota(CODEX, at)?.windows).toEqual([
-    { minutes: 300, usedPercent: 9, resetAt: "2026-12-15T12:00:00.000Z" },
-    { minutes: 10_080, usedPercent: 32, resetAt: "2026-12-18T20:20:00.000Z" },
-  ]);
-});
-
 test("the request carries the bearer token and OAuth beta; a refusal keeps its status and wait", async () => {
   const seen: { url: string; headers: Headers }[] = [];
   const credential = {
@@ -105,8 +81,8 @@ test("the request carries the bearer token and OAuth beta; a refusal keeps its s
   const refused = await readPlanUsage("anthropic", credential, fetchFn, signal, at).catch((e: unknown) => e);
   expect(refused).toBeInstanceOf(UsageHttpError);
   expect(refused).toMatchObject({ status: 429, retryAfterMs: 120_000 });
-  // A provider without an endpoint is never asked.
-  expect(await readPlanUsage("kimi-coding", credential, fetchFn, signal, at)).toBeUndefined();
+  // A provider without an endpoint Vidar can read is never asked.
+  expect(await readPlanUsage("openai", credential, fetchFn, signal, at)).toBeUndefined();
   expect(seen).toHaveLength(2);
 });
 

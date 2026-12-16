@@ -1,8 +1,9 @@
 /**
  * Keeps the subscriptions' plan windows current without waiting for a model call: every five minutes, just
- * after a known window resets, and when a client asks (`quota_refresh`), each Claude and ChatGPT login's
- * windows are read from its provider's usage endpoint (`packages/llm/src/usage.ts`) and stored as the
- * account's quota. Use made outside Vidar (Claude Code, the Claude app, Codex) shows within minutes.
+ * after a known window resets, and when a client asks (`quota_refresh`), each Claude login's windows are
+ * read from its provider's usage endpoint (`packages/llm/src/usage.ts`) and stored as the account's quota.
+ * Use made outside Vidar (Claude Code, the Claude app) shows within minutes. ChatGPT logins have no endpoint
+ * Vidar can read.
  */
 import { type Llm, UsageHttpError } from "@vidar/llm";
 

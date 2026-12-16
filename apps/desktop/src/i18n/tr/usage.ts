@@ -41,8 +41,8 @@ export const USAGE: Readonly<Record<string, string>> = {
     "Bu cihazda bildirimler kapalı; Ayarlar › Bildirimler'den açılır.",
   "windows, models, where the numbers come from, budgets": "pencereler, modeller, kaynak, bütçeler",
   "Where the numbers come from": "Rakamlar nereden geliyor",
-  "The percentages are read from Claude's and ChatGPT's own meters; Vidar does not work them out. Tokens and dollars come from Vidar's own ledger, which also reads Claude Code's and omp's logs.":
-    "Yüzdeler Claude'un ve ChatGPT'nin kendi sayacından okunur; Vidar bunları hesaplamaz. Tokenlar ve $ Vidar'ın kendi kayıtlarından gelir; Claude Code ve omp kayıtları da okunur.",
+  "The percentages are read from Claude's own meter; Vidar does not work them out. Tokens and dollars come from Vidar's own ledger, which also reads Claude Code's and omp's logs.":
+    "Yüzdeler Claude'un kendi sayacından okunur; Vidar bunları hesaplamaz. Tokenlar ve $ Vidar'ın kendi kayıtlarından gelir; Claude Code ve omp kayıtları da okunur.",
   "The forecast carries the last 24 hours' pace on to the reset; in a week's first day, the pace since it began. The ledger tells how much of the week's use was in the last 24 hours.":
     "Tahmin son 24 saatin hızıyla sıfırlanmaya kadar sürdürülür; haftanın ilk gününde haftanın başından beri olan hızla. Haftanın ne kadarının son 24 saatte gittiğini Vidar'ın kayıtları söyler.",
   "Removed conversation": "Silinmiş sohbet",
@@ -58,4 +58,16 @@ export const USAGE: Readonly<Record<string, string>> = {
   "No subscription with a weekly limit is signed in.": "Haftalık sınırı olan bir aboneliğe giriş yapılmamış.",
   "Where this week went": "Bu hafta neye gitti",
   "all plans together": "planların toplamı",
+  "Plans Vidar cannot read": "Vidar'ın okuyamadığı planlar",
+  "Its limits are not read yet": "Sınırları henüz okunmadı",
+  "Press ↻ to read them now.": "Şimdi okumak için ↻'ye bas.",
+  "Its plan limits cannot be read": "Plan sınırları okunamıyor",
+  "OpenAI shares no plan usage with apps that sign in with ChatGPT.":
+    "OpenAI, ChatGPT ile giriş yapan uygulamalara plan kullanımını vermiyor.",
+  "See it on chatgpt.com": "chatgpt.com'da gör",
+  "The provider shares no plan usage with Vidar.": "Sağlayıcı plan kullanımını Vidar'a vermiyor.",
+  "No calls through Vidar in the last 7 days": "Son 7 günde Vidar'dan çağrı yok",
+  "Through Vidar in the last 7 days: {calls} calls, {tokens} tokens, {usd} at API prices":
+    "Son 7 günde Vidar'dan: {calls} çağrı, {tokens} token, API fiyatıyla {usd}",
+  "Stopped by its limit; tried again {when}": "Sınırına takıldı; {when} yeniden denenecek",
 };

@@ -7,10 +7,12 @@
  * every plan, its tokens and what the work would cost at API prices; and, folded, each plan's windows (Opus
  * too), models, tokens and where the numbers come from, the plan notifications and the daily budgets.
  * Hovering a bot lights it up everywhere; clicking it opens its week in the right panel. The pane's header
- * carries the page's name and how fresh the plan readings are (`UsageFreshness`). Styled in
+ * carries the page's name and how fresh the plan readings are (`UsageFreshness`). A subscription login whose
+ * plan use cannot be read (ChatGPT's) is listed apart with what Vidar used through it (`UnreadPlan`). Styled in
  * `styles/usage.css`.
  */
 import type {
+  AccountView,
   BotView,
   LedgerReport,
   LedgerRow,
@@ -259,12 +261,12 @@ function subline(week: PaceForecast, observed: number): ReactNode {
 
 const TONE_OF = { fine: "ok", tight: "warn", out: "over", unknown: "unknown" } as const;
 
-function PlanName({ plan }: { plan: Plan }) {
-  const name = planName(plan.account);
-  const label = plan.account.label;
+function PlanName({ account }: { account: AccountView }) {
+  const name = planName(account);
+  const label = account.label;
   return (
     <span className="us-plan-name">
-      <i className="us-logo" data-tone={TONE[plan.account.provider] ?? "other"} aria-hidden="true" />
+      <i className="us-logo" data-tone={TONE[account.provider] ?? "other"} aria-hidden="true" />
       {name}
       {!label.toLowerCase().includes(name.toLowerCase()) && <b>{label}</b>}
     </span>
@@ -316,7 +318,7 @@ function PlanCard({ view, lit, now }: { view: PlanView; lit: Lit; now: number })
   return (
     <section className="us-plan" data-tone={TONE_OF[week.risk]} aria-label={planName(plan.account)}>
       <div className="us-plan-head">
-        <PlanName plan={plan} />
+        <PlanName account={plan.account} />
         <h2>{headline(week, now)}</h2>
         <p>{subline(week, observed)}</p>
       </div>
@@ -453,7 +455,7 @@ function PlanChart({ view, lit, now }: { view: PlanView; lit: Lit; now: number }
   return (
     <section className="us-chart" data-tone={tone} aria-label={planName(plan.account)}>
       <div className="us-chart-head">
-        <PlanName plan={plan} />
+        <PlanName account={plan.account} />
         <span className="us-chart-note num">
           {projected === undefined
             ? value(week)
@@ -651,7 +653,7 @@ function PlanDetails({ plan, now }: { plan: Plan; now: number }) {
   return (
     <section className="us-card">
       <div className="us-card-head">
-        <PlanName plan={plan} />
+        <PlanName account={plan.account} />
       </div>
       {short && (
         <Meter label={t("{hours} hours", { hours: Math.round(short.minutes / 60) })} share={shown(short)} />
@@ -747,7 +749,7 @@ function Details({ plans, now }: { plans: readonly Plan[]; now: number }) {
           </div>
           <p>
             {t(
-              "The percentages are read from Claude's and ChatGPT's own meters; Vidar does not work them out. Tokens and dollars come from Vidar's own ledger, which also reads Claude Code's and omp's logs.",
+              "The percentages are read from Claude's own meter; Vidar does not work them out. Tokens and dollars come from Vidar's own ledger, which also reads Claude Code's and omp's logs.",
             )}
           </p>
           <p>
@@ -936,6 +938,81 @@ export function UsageFreshness() {
   );
 }
 
+/** Where a ChatGPT plan's use can be seen, since apps signed in with ChatGPT cannot read it. */
+const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
+
+/**
+ * A subscription login with no weekly reading: OpenAI gives none to apps signed in with ChatGPT
+ * (`packages/llm/src/usage.ts`), and a Claude login may not have been read yet. Shows what Vidar itself used
+ * through it in the last seven days, and when the provider has stopped it for now, when Vidar tries again.
+ */
+function UnreadPlan({
+  account,
+  rows,
+  now,
+}: {
+  account: AccountView;
+  rows: readonly LedgerRow[];
+  now: number;
+}) {
+  let calls = 0;
+  let tokens = 0;
+  let usd = 0;
+  for (const row of rows) {
+    calls += row.calls;
+    tokens += row.inputTokens + row.outputTokens + row.cacheReadTokens + row.cacheWriteTokens;
+    usd += row.billedUsd + row.estimatedUsd;
+  }
+  const limited = account.limitedUntil ? Date.parse(account.limitedUntil) : undefined;
+  return (
+    <section className="us-plan" data-tone="unknown" aria-label={planName(account)}>
+      <div className="us-plan-head">
+        <PlanName account={account} />
+        {account.provider === "anthropic" ? (
+          <>
+            <h2>{t("Its limits are not read yet")}</h2>
+            <p>{t("Press ↻ to read them now.")}</p>
+          </>
+        ) : (
+          <>
+            <h2>{t("Its plan limits cannot be read")}</h2>
+            <p>
+              {account.provider === "openai" ? (
+                <>
+                  {t("OpenAI shares no plan usage with apps that sign in with ChatGPT.")}{" "}
+                  <a href={CHATGPT_USAGE_URL} target="_blank" rel="noreferrer">
+                    {t("See it on chatgpt.com")}
+                  </a>
+                </>
+              ) : (
+                t("The provider shares no plan usage with Vidar.")
+              )}
+            </p>
+          </>
+        )}
+      </div>
+      <div className="us-plan-week">
+        <div className="us-plan-top">
+          <span className="us-chip">
+            {calls === 0
+              ? t("No calls through Vidar in the last 7 days")
+              : t("Through Vidar in the last 7 days: {calls} calls, {tokens} tokens, {usd} at API prices", {
+                  calls,
+                  tokens: formatTokens(tokens),
+                  usd: dollars(usd),
+                })}
+          </span>
+          {limited !== undefined && limited > now && (
+            <span className="us-reset">
+              {t("Stopped by its limit; tried again {when}", { when: whenLabel(limited, now) })}
+            </span>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function UsagePage() {
   const { workspace } = useStore();
   const focused = useContext(PaneFocusContext);
@@ -946,6 +1023,20 @@ export function UsagePage() {
   const report = useWeekLedger(logins, now, true);
   const plans = useMemo(() => plansOf(logins, report, now), [logins, report, now]);
   const view = useMemo(() => usageView(plans, report, workspace, now), [plans, report, workspace, now]);
+  const unread = useMemo(() => {
+    const read = new Set(logins.map((l) => l.account.id));
+    const all = accounts ?? [];
+    const since = now - 7 * DAY_MS;
+    return all
+      .filter((a) => a.kind === "oauth" && !a.needsLogin && !read.has(a.id))
+      .map((account) => {
+        const sole = all.filter((a) => a.provider === account.provider).length === 1;
+        const rows = (report?.rows ?? []).filter(
+          (r) => Date.parse(r.hour) + HOUR_MS > since && onLogin(r, account, sole),
+        );
+        return { account, rows };
+      });
+  }, [logins, accounts, report, now]);
   const [hot, setHot] = useState<string>();
   const [picked, setPicked] = useState<string>();
   const lit: Lit = {
@@ -1008,7 +1099,22 @@ export function UsagePage() {
           </div>
         </>
       ) : (
-        <p className="us-empty">{t("No subscription with a weekly limit is signed in.")}</p>
+        unread.length === 0 && (
+          <p className="us-empty">{t("No subscription with a weekly limit is signed in.")}</p>
+        )
+      )}
+
+      {unread.length > 0 && (
+        <>
+          <h2 className="us-section">
+            <b>{t("Plans Vidar cannot read")}</b>
+          </h2>
+          <div className="us-plans">
+            {unread.map(({ account, rows }) => (
+              <UnreadPlan key={account.id} account={account} rows={rows} now={now} />
+            ))}
+          </div>
+        </>
       )}
 
       <h2 className="us-section">
