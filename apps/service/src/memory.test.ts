@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scriptedAnswer, toolCallBlock } from "@vidar/llm/testing";
-import { OWNER_USER_ID } from "@vidar/protocol";
+import { type Bot, OWNER_USER_ID } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { Memories } from "./memory.ts";
 import type { RunningService } from "./server.ts";
@@ -98,6 +98,48 @@ test("cards: kinds filter recall, get reads them whole and counts a use, replace
   expect((await access.pinned?.())?.map((m) => m.id)).toEqual([pinned.id, pref.id]);
   // The replaced card stays for the timeline.
   expect(memories.views(OWNER_USER_ID).find((m) => m.id === old.id)?.supersededBy).toBe(fixed.id);
+});
+
+test("recall and get count per card and recaller; forgetting the card or removing the bot drops its rows", async () => {
+  const { memories, db } = store();
+  db.addUser({ id: "peer", name: "Peer", role: "member", createdAt: new Date().toISOString() });
+  const release = memories.retain(OWNER_USER_ID, "Releases go out on Fridays.", ["release"]);
+  const bun = memories.retain(OWNER_USER_ID, "The user's projects use Bun.", ["tooling"]);
+  const other = memories.retain("peer", "The peer's releases go out on Mondays.", ["release"]);
+  let botId = "b-fan";
+  const fan = memories.accessFor(
+    () => OWNER_USER_ID,
+    "chat:c1",
+    undefined,
+    () => botId,
+  );
+  const direct = memories.accessFor(() => OWNER_USER_ID, "chat:c2");
+  await fan.recall("release", 5);
+  await fan.get?.([release.id, bun.id]);
+  await direct.recall("release", 5);
+  botId = "b-lead";
+  await fan.recall("release", 5);
+  // Another user's card id counts nothing for this user.
+  memories.recalled(OWNER_USER_ID, [other.id], "b-fan");
+  const recalls = memories.recalls(OWNER_USER_ID, [release.id, bun.id, other.id]);
+  const of = (id: string) =>
+    recalls.filter((r) => r.memoryId === id).map(({ by, count, lastAt }) => [by, count, lastAt]);
+  // Latest first: the fan bot's second recall (its `get`) came before the direct chat's and the lead's.
+  expect(of(release.id)).toEqual([
+    ["b-lead", 1, "2026-11-24T10:00:10.000Z"],
+    ["direct", 1, "2026-11-24T10:00:09.000Z"],
+    ["b-fan", 2, "2026-11-24T10:00:08.000Z"],
+  ]);
+  expect(of(bun.id)).toEqual([["b-fan", 1, "2026-11-24T10:00:08.000Z"]]);
+  expect(of(other.id)).toEqual([]);
+  expect(memories.recalls("peer", [other.id])).toEqual([]);
+  // Forgetting the card takes its recalls along; a removed bot's recalls go with it.
+  const revision = db.allMemory(OWNER_USER_ID).find((entry) => entry.id === release.id)?.revision ?? 0;
+  memories.forget(OWNER_USER_ID, release.id, revision);
+  expect(memories.recalls(OWNER_USER_ID, [release.id, bun.id]).map((r) => r.memoryId)).toEqual([bun.id]);
+  db.saveBot({ bot: { id: "b-fan", updatedAt: new Date().toISOString() } as Bot });
+  db.removeBot("b-fan");
+  expect(memories.recalls(OWNER_USER_ID, [bun.id])).toEqual([]);
 });
 
 test("the timeline lists each change; undo puts a deleted card back and removes a created one", () => {

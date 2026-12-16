@@ -28,12 +28,23 @@ test("a recall turn contains only bounded attributed excerpts, not the rest of t
     text: "a".repeat(600) + "should not appear",
     updatedAt: new Date().toISOString(),
   };
-  const turn = recallMessage("/recall release", false, true, () => [
-    row,
-    row,
-    row,
-    { ...row, title: "fourth candidate" },
-  ]);
+  const heard: string[][] = [];
+  const turn = recallMessage(
+    "/recall release",
+    false,
+    true,
+    () => [row, row, row, { ...row, title: "fourth candidate" }],
+    (ids) => heard.push(ids),
+  );
+  // The cards the turn carries are counted as recalled; a design or pool item (no id) is not a card.
+  recallMessage(
+    "/recall release",
+    false,
+    true,
+    () => [{ title: "Design: fan", text: "card", source: "Design d1" }, row],
+    (ids) => heard.push(ids),
+  );
+  expect(heard).toEqual([[row.id, row.id, row.id], [row.id]]);
   expect(turn).toContain("Release review");
   expect(turn).not.toContain(row.id);
   expect(turn).not.toContain("should not appear");

@@ -31,6 +31,7 @@ import {
   DEFAULT_REACH_SETTINGS,
   type DesignSummary,
   type DevServerView,
+  DIRECT_RECALL,
   type EngineInfo,
   type GatewayId,
   JIRA_DEFAULT_INTERVAL_MINUTES,
@@ -1344,6 +1345,8 @@ export function startService({
           () => chats.ownerOf(row.id),
           `chat:${row.id}`,
           () => projectOfFolder(db.getChat(row.id)?.cwd),
+          // Counted for the chat's bot when it is one's, looked up at each call.
+          () => bots.botOfChat(row.id)?.id ?? DIRECT_RECALL,
         ),
         () => chats.ownerOf(row.id),
       );
@@ -2227,18 +2230,24 @@ export function startService({
       case "room_retract":
         invalidateRooms(db.rooms.retract(request.projectId, actor.userId, request.seq));
         return undefined;
-      case "memory_list":
+      case "memory_list": {
+        const found = memories.search(
+          actor.userId,
+          request.query,
+          request.projectId,
+          undefined,
+          request.origin,
+          request.kind,
+        );
         return {
-          memories: memories.search(
+          memories: found,
+          memoryRecalls: memories.recalls(
             actor.userId,
-            request.query,
-            request.projectId,
-            undefined,
-            request.origin,
-            request.kind,
+            found.map((entry) => entry.id),
           ),
           memoryRoute: db.memoryRoute(actor.userId),
         };
+      }
       case "memory_route_set":
         memorySelector.configure(actor.userId, request.route);
         return { memoryRoute: request.route };
@@ -2751,12 +2760,17 @@ export function startService({
         return undefined;
       case "chat_create": {
         checkMessage(request);
-        const text = recallMessage(request.text, forwardByDefault, true, (query) =>
-          recallSearch(
-            actor.userId,
-            query,
-            projectFor(resolveFolder(request.cwd ?? homeDir), db.listProjects())?.id,
-          ),
+        const text = recallMessage(
+          request.text,
+          forwardByDefault,
+          true,
+          (query) =>
+            recallSearch(
+              actor.userId,
+              query,
+              projectFor(resolveFolder(request.cwd ?? homeDir), db.listProjects())?.id,
+            ),
+          (ids) => memories.recalled(actor.userId, ids, DIRECT_RECALL),
         );
         return chats.create({
           ...request,
@@ -2769,12 +2783,17 @@ export function startService({
         checkMessage(request);
         const row = db.getChat(request.chatId);
         if (!row) throw new RequestError("This chat no longer exists.");
-        const text = recallMessage(request.text, row.forward, row.ownerUserId === actor.userId, (query) =>
-          recallSearch(
-            actor.userId,
-            query,
-            projectFor(resolveFolder(request.cwd ?? row.cwd ?? homeDir), db.listProjects())?.id,
-          ),
+        const text = recallMessage(
+          request.text,
+          row.forward,
+          row.ownerUserId === actor.userId,
+          (query) =>
+            recallSearch(
+              actor.userId,
+              query,
+              projectFor(resolveFolder(request.cwd ?? row.cwd ?? homeDir), db.listProjects())?.id,
+            ),
+          (ids) => memories.recalled(actor.userId, ids, bots.botOfChat(request.chatId)?.id ?? DIRECT_RECALL),
         );
         // A model picked in a bot's chat becomes the bot's: its wakes must not switch the chat back.
         bots.followChatModel(request.chatId, request.model, request.accountId);

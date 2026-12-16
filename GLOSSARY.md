@@ -233,6 +233,10 @@ _Avoid_: notes (notes belong to one conversation), knowledge base
 One entry of a user's memory: a title, one or two sentences, a kind (fact, decision, preference, lesson, project, task, log), tags and its source. A card can be pinned (shown to every new conversation) or replaced by a newer one (kept, out of recall). A card of a project is shown only in that project's conversations' fixed block; a general card has no project. Where it came from (Claude Code, Vidar, by hand) is read from its source. Agent cards have `m-…` ids, the memory page's entries UUIDs.
 _Avoid_: memory entry (the older name for the memory page's cards), note
 
+**Recaller**:
+Who put a memory card into a conversation: a bot (its chat recalled the card or read it whole, or `/recall` there carried it), or "Vidar chat" for the user's own chats and runs with no bot behind them. The memory list shows each card's recallers as faces, with how often and when last; forgetting the card forgets them too.
+_Avoid_: reader (anyone may open the memory page), user (the user's own chats count as one recaller)
+
 **Distillation**:
 The one model call that turns a conversation which has been quiet for ten minutes into at most eight memory cards, reading what was said since the last distillation, oldest part first. Conversations are Vidar's chats and runs and Claude Code's sessions (ADR 0047), whose last 30 days are also distilled once, within a budget. Cards that look like secrets are refused.
 _Avoid_: summary (a summary replaces part of a conversation; distillation keeps facts for later ones)

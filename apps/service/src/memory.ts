@@ -3,16 +3,20 @@
  * (full-text indexed, the memory page's store too). The agent reaches it through the harness's `memory`
  * tool (`MemoryAccess`); the user sees and deletes it in Settings › Workspace and on the memory page. Cards
  * are matched by their words: a card nearly identical to one already kept updates it, and recall ranks by
- * how many of the query's words (and tags) a card shares, then by use, newest first among equals.
+ * how many of the query's words (and tags) a card shares, then by use, newest first among equals. Each card
+ * a session's recall or `get` hands its agent is counted for who asked (`memory_recalls`): its bot, or
+ * `direct` for the user's own chats and runs; the memory page shows their faces on the card.
  */
 import { randomUUID } from "node:crypto";
 import type { MemoryAccess, MemoryCard, MemoryFilter, MemoryItem } from "@vidar/harness";
 import {
+  DIRECT_RECALL,
   type MemoryChange,
   type MemoryDraft,
   MemoryEntry,
   type MemoryKind,
   type MemoryOrigin,
+  type MemoryRecall,
   MemoryView,
   memoryOrigin,
 } from "@vidar/protocol";
@@ -170,12 +174,15 @@ export class Memories {
    * The memory of whoever owns a session now, looked up on every call: a session handed over to the owner
    * when its user leaves the team must not write the deleted list back. Once the session's chat or run is
    * gone, every call fails and the model is told why. `source` names the session on the cards it writes;
-   * `projectOf` gives the registered project the session works in, whose preferences join the fixed block.
+   * `projectOf` gives the registered project the session works in, whose preferences join the fixed block;
+   * `recallerOf` who the cards recall and `get` return are counted for (a bot's id, else `direct`). The
+   * fixed block is not a recall: every session reads it.
    */
   accessFor(
     ownerOf: () => string | undefined,
     source = "agent",
     projectOf: () => string | undefined = () => undefined,
+    recallerOf: () => string = () => DIRECT_RECALL,
   ): MemoryAccess {
     const owner = () => {
       const userId = ownerOf();
@@ -183,13 +190,31 @@ export class Memories {
       return userId;
     };
     return {
-      recall: async (query, limit, filter) => this.recall(owner(), query, limit, filter),
+      recall: async (query, limit, filter) => {
+        const userId = owner();
+        const found = this.recall(userId, query, limit, filter);
+        this.recalled(
+          userId,
+          found.map((item) => item.id),
+          recallerOf(),
+        );
+        return found;
+      },
       retain: async (text, tags, card) => this.retain(owner(), text, tags, { ...card, source }),
       forget: async (id) => {
         this.#remove(owner(), id);
       },
       all: async () => this.#of(owner()).filter(live).map(toItem),
-      get: async (ids) => this.get(owner(), ids),
+      get: async (ids) => {
+        const userId = owner();
+        const found = this.get(userId, ids);
+        this.recalled(
+          userId,
+          found.map((item) => item.id),
+          recallerOf(),
+        );
+        return found;
+      },
       pinned: async () => this.pinned(owner(), projectOf()),
     };
   }
@@ -222,6 +247,16 @@ export class Memories {
         .slice(0, limit)
         .map((ranked) => toItem(ranked.item))
     );
+  }
+
+  /** Counts one recall of each card in `ids` (the user's own; others count nothing) by `by`, now. */
+  recalled(userId: string, ids: readonly string[], by: string): void {
+    if (ids.length > 0) this.#db.recordMemoryRecalls(userId, ids, by, new Date(this.#now()).toISOString());
+  }
+
+  /** Who recalled the user's cards in `ids`, the latest first per card; a forgotten card has none. */
+  recalls(userId: string, ids: readonly string[]): MemoryRecall[] {
+    return this.#db.memoryRecalls(userId, ids);
   }
 
   /** Whole cards by id, in the order asked; each one read counts as a use (what learning weighs, M3). */

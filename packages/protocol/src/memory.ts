@@ -58,5 +58,18 @@ export const MemoryRoute = z.object({
     .max(250),
 });
 export type MemoryRoute = z.infer<typeof MemoryRoute>;
+/** Who put a card into their context (recall, a whole-card read, `/recall`), how often and when last. */
+export const MemoryRecall = z.object({
+  memoryId: z.string(),
+  /** The bot whose chat recalled it, or `direct` for the user's own chats and runs (no bot behind them). */
+  by: z.string(),
+  count: z.number().int().positive(),
+  lastAt: z.iso.datetime(),
+});
+export type MemoryRecall = z.infer<typeof MemoryRecall>;
+/** What `MemoryRecall.by` says for a chat or run with no bot behind it. */
+export const DIRECT_RECALL = "direct";
+/** The most recallers `memory_list` sends per card, the latest first. */
+export const RECALLERS_PER_CARD = 12;
 export const MemoryExcerpt = z.object({ title: z.string(), text: z.string(), source: z.string() });
 export type MemoryExcerpt = z.infer<typeof MemoryExcerpt>;
