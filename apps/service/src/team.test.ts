@@ -638,7 +638,7 @@ test("preferences are each person's own, are stored and refuse keys that would h
     { ...mine, textScale: 3 },
   ]) {
     cy.client.send({ type: "preferences_set", id: "bad", preferences: bad });
-    expect(await cy.client.next("error")).toMatchObject({ code: "bad_frame" });
+    expect(await cy.client.next("ack", (a) => a.id === "bad")).toMatchObject({ ok: false });
   }
 
   // Stored in the database, not just cached; the owner never saved any, so they get the defaults.

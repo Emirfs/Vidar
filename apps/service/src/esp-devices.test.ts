@@ -399,7 +399,7 @@ test("a field box shows its board and status, answers requests and takes a photo
   expect(scan.reply?.visible).toHaveLength(2);
   // A raw firmware message is not one of the requests: the frame is refused before it reaches the board.
   client.send({ type: "device_request", id: "raw", deviceId: DEVICE, message: { type: "ota_begin" } });
-  expect(await client.next("error")).toMatchObject({ code: "bad_frame" });
+  expect(await client.next("ack", (a) => a.id === "raw")).toMatchObject({ ok: false });
   expect(stmBox.received.some((m) => m.type === "ota_begin")).toBe(false);
 
   const arm = new FakeFieldBox({ board: "arm", id: ARM, dropChunks: [0] });

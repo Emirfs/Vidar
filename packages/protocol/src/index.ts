@@ -1866,6 +1866,34 @@ export function parseFrame<T>(schema: z.ZodType<T>, raw: string): T | undefined 
   return result.success ? result.data : undefined;
 }
 
+/** Longest request type a refusal repeats back; the type came from the client. */
+const MAX_TYPE_ECHO = 60;
+
+/**
+ * Why `raw` is not a valid client message, and the request id it carried, so the service can answer that id
+ * with a failed ack instead of leaving the client to time out. Names the request type and the first problem
+ * the schema found (`Bad ledger_query request: from: Invalid input: expected string, received number.`).
+ */
+export function clientFrameProblem(raw: string): { id?: string; problem: string } {
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    return { problem: "Frame is not JSON." };
+  }
+  if (typeof json !== "object" || json === null || Array.isArray(json)) {
+    return { problem: "Frame is not a JSON object." };
+  }
+  const { id: rawId, type } = json as Record<string, unknown>;
+  const id = typeof rawId === "string" ? rawId : undefined;
+  if (typeof type !== "string") return { id, problem: "Frame has no request type." };
+  const schema = ClientMessage.options.find((option) => option.shape.type.value === type);
+  if (!schema) return { id, problem: `Unknown request type "${type.slice(0, MAX_TYPE_ECHO)}".` };
+  const issue = schema.safeParse(json).error?.issues[0];
+  const where = issue && issue.path.length > 0 ? `${issue.path.join(".")}: ` : "";
+  return { id, problem: `Bad ${type} request: ${where}${issue?.message ?? "invalid"}.` };
+}
+
 /** Every request a client may send, by type (`hello` and `ping` are the connection's own). */
 const REQUEST_SCHEMAS = new Map<string, z.ZodObject>(
   ClientMessage.options

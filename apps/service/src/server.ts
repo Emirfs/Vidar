@@ -23,6 +23,7 @@ import {
   type BoardView,
   ClientMessage,
   type ClientRequest,
+  clientFrameProblem,
   DEFAULT_ENGINEERING_SETTINGS,
   DEFAULT_FIELD_SETTINGS,
   DEFAULT_INFRA_SETTINGS,
@@ -3650,7 +3651,17 @@ export function startService({
       if (ws.data.deviceId !== undefined) devices.seen(ws.data.deviceId);
       const message = typeof raw === "string" ? parseFrame(ClientMessage, raw) : undefined;
       if (!message) {
-        send(ws, { type: "error", code: "bad_frame", message: "Frame is not a valid client message." });
+        const { id, problem } =
+          typeof raw === "string" ? clientFrameProblem(raw) : { id: undefined, problem: "Frame is binary." };
+        console.warn(`Refused a client frame: ${problem}`);
+        // A request with an id gets its failed ack at once, so the client's wait ends instead of timing out.
+        if (id !== undefined) send(ws, { type: "ack", id, ok: false, error: problem });
+        else
+          send(ws, {
+            type: "error",
+            code: "bad_frame",
+            message: `Frame is not a valid client message. ${problem}`,
+          });
         return;
       }
       if (message.type === "hello") {

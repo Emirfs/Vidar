@@ -18,7 +18,7 @@ PC as a worker (ADR 0016).
 
 - TypeScript everywhere. The service runs on Bun and keeps its state in SQLite (`bun:sqlite`).
 - Desktop: a Tauri shell around a React UI. The same UI is built as a PWA for the phone.
-- The service and its clients talk over WebSocket. Message types live in `packages/protocol`.
+- The service and its clients talk over WebSocket. Message types live in `packages/protocol`. Every request with an `id` gets an `ack` for it, a failed one when the frame does not fit the protocol.
 - Engines (agents) connect through structured protocols, not terminals: Claude Code through the Claude Agent SDK, omp through its RPC mode, plus Vidar's own engine (`packages/harness`).
 - Model calls of Vidar's own engine go through `packages/llm`, which speaks each provider's API itself (ADR 0009) and adds accounts, OS-stored secrets and account rotation.
 
