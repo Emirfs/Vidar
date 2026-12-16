@@ -15931,6 +15931,45 @@ button.connection-row:hover {
   margin: 0;
 }
 
+/* A retro finding's card (ADR 0050): the suggested fix as written, and the owner's words behind it. */
+.retro-suggestion {
+  white-space: pre-wrap;
+}
+
+.retro-evidence {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.retro-evidence li {
+  display: grid;
+  gap: 2px;
+}
+
+.retro-evidence q {
+  overflow-wrap: anywhere;
+}
+
+.retro-evidence-meta {
+  font-size: 0.85rem;
+}
+
+/* The retro in the memory page's Info panel. */
+.retro-panel {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.retro-panel h4,
+.retro-panel .field-hint,
+.retro-panel .inline-error {
+  margin: 0;
+}
+
 /* The Team page's first step while remote access is off: what to do, and the button that does it. */
 .team-first-step {
   display: flex;

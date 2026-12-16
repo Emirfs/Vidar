@@ -1294,6 +1294,25 @@ The owner approves it, Vidar's agent fixes it through its gates (a plan with che
 review) and opens a pull request. After the merge the tester plays the journey again and closes the card
 with before and after pictures. A look-only round of the real Vidar runs the same day and changes nothing.
 
+## Built out of phase: the retro (added at the user's request; ADR 0050)
+
+The owner wants Vidar to get better at how he uses it. The distillation of his quiet conversations also notes
+friction (a correction, the same instruction again, an agent that did the wrong thing); about once a week the
+retro groups it into findings, each with a card. He approves a finding: a memory fix becomes a pinned
+preference card, a code fix becomes a pull request by Vidar's agent that Vidar merges as its GitHub App once
+CI is green. A finding seen again after its fix opens again; 14 quiet days live verify it. Learn note "How
+does the retro learn from how I use Vidar?".
+
+1. ✓ ADR 0050, protocol 112, schema v63 (`retro_signals`, `retro_findings`).
+2. ✓ Friction items in the distillation's answer (`parseFriction`), owner's conversations only.
+3. ✓ The retro: weekly with three waiting, "Run the retro now", two signals per finding, a card and an inbox item.
+4. ✓ Decisions on the card: memory approve, code approve with a run on `fix/retro-<id>`, reject, fixed by hand.
+5. ✓ The watch every ten minutes: merge when green as the app, `liveAt` once the merge is running, verified.
+6. ✓ The "From your use" panel on the card and the Retro panel on the memory page, in English and Turkish.
+
+Done once a real retro finding from the owner's use is approved, its pull request merged by Vidar when green,
+and the finding verified after the update.
+
 ## Current: a settled base, one memory and a calmer chat (added at the user's request)
 
 The owner wants to move all his work, chats and notes into Vidar. That needs a base that does not break;

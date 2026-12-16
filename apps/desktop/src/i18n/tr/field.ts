@@ -476,4 +476,43 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Fixed by hand": "Elle düzeltildi",
   "Fixed it another way? Mark it fixed by hand once the fix is on main: the tester checks it on its next round.":
     "Başka bir yoldan mı düzelttiniz? Düzeltme main'e girince elle düzeltildi olarak işaretleyin: test botu bir sonraki turunda kontrol eder.",
+  // The retro: a retro finding's card and the retro on the memory page (ADR 0050).
+  "The agent's behaviour": "Ajanın davranışı",
+  "The app": "Uygulama",
+  Cost: "Maliyet",
+  "Code change": "Kod değişikliği",
+  "the chat": "sohbet",
+  "the run": "çalışma",
+  "a Claude Code session": "bir Claude Code oturumu",
+  "Retro finding": "Retro bulgusu",
+  "From your use": "Kullanımınızdan",
+  "What went wrong": "Ne ters gitti",
+  About: "Konu",
+  "The card": "Kart",
+  "The change": "Değişiklik",
+  "In your words": "Sizin sözlerinizle",
+  "Written as a pinned memory card.": "Sabitlenmiş bir hafıza kartı olarak yazıldı.",
+  "Open memory": "Hafızayı aç",
+  "Why it is not a problem (the retro learns this)": "Neden sorun değil (retro bunu öğrenir)",
+  "Adding to memory…": "Hafızaya ekleniyor…",
+  "Adding it writes the card above as a pinned memory card, which every session reads from then on. Undo it on the memory page.":
+    "Eklediğinizde yukarıdaki kart sabitlenmiş bir hafıza kartı olarak yazılır; o andan sonra her oturum onu okur. Hafıza sayfasından geri alabilirsiniz.",
+  "Approving starts Vidar's agent on a branch of its own; it opens a pull request, and Vidar merges it as its GitHub App once CI is green. The fix reaches you with the next release.":
+    "Onaylayınca Vidar'ın ajanı kendi dalında çalışmaya başlar; bir pull request açar, CI yeşil olunca Vidar onu GitHub uygulaması olarak birleştirir. Düzeltme size bir sonraki sürümle ulaşır.",
+  "Fixed it another way? Mark it fixed by hand: if it shows up in your conversations again, it opens again.":
+    "Başka bir yoldan mı düzelttiniz? Elle düzeltildi olarak işaretleyin: konuşmalarınızda yeniden görünürse yeniden açılır.",
+  Retro: "Retro",
+  "Once a week the retro groups what bothered you in your conversations into findings; you decide each one on its card.":
+    "Retro haftada bir, konuşmalarınızda sizi rahatsız eden şeyleri bulgular hâlinde toplar; her birine kendi kartında siz karar verirsiniz.",
+  "Waiting signals": "Bekleyen işaretler",
+  "Last retro": "Son retro",
+  "Signals read": "Okunan işaretler",
+  "New findings": "Yeni bulgular",
+  "Seen again": "Yeniden görülen",
+  "No signal waits": "Bekleyen işaret yok",
+  "The retro is running…": "Retro çalışıyor…",
+  "Run the retro now": "Retroyu şimdi çalıştır",
+  "Retro findings": "Retro bulguları",
+  "Decide the finding above: an approved code fix's result lands here and in the inbox.":
+    "Yukarıdaki bulguya karar verin: onaylanan bir kod düzeltmesinin sonucu buraya ve gelen kutusuna düşer.",
 };

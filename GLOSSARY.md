@@ -683,6 +683,18 @@ _Avoid_: scenario, test case, user story
 A problem the tester saw, with the page, the width, the journey and pictures before and after; one card per finding, found again by its fingerprint instead of filed twice.
 _Avoid_: bug report, issue (an issue is GitHub's), incident (an incident is the field's)
 
+**Retro**:
+Vidar's weekly look at the owner's friction signals (or when he asks): it groups them into retro findings, and fixes the ones he approves as a memory card or a pull request Vidar merges when CI is green (ADR 0050).
+_Avoid_: retrospective, self-improvement loop, feedback loop
+
+**Friction signal**:
+One moment of friction the distillation saw in an owner's conversation: what went wrong, what he expected, a quote, and a suggested fix; it waits for the retro.
+_Avoid_: complaint, feedback, signal (alone in UI text)
+
+**Retro finding**:
+A problem in how the owner uses Vidar, from at least two friction signals, with one card; it is fixed only after he approves it and verified after 14 quiet days live.
+_Avoid_: finding (alone; that is the tester's), issue, suggestion
+
 **Job description**:
 What a bot owns, what it does on its own and when it must ask; the first part of its prompt, edited under More in the Crew page's bot panel.
 _Avoid_: system prompt, persona

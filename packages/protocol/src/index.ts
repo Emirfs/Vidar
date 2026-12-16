@@ -211,6 +211,7 @@ import { PushSubscribe, PushTest, PushTopics, PushUnsubscribe, PushView } from "
 import { ReachSettings, ReachView, ReportKind } from "./reach.ts";
 import { CallEvent, RemoteView } from "./remote.ts";
 import { request } from "./request.ts";
+import { RetroFindingDecide, RetroFindingView, RetroRun, RetroView } from "./retro.ts";
 import { RoomPage, RoomSend } from "./rooms.ts";
 import {
   ContextBreakdown,
@@ -277,6 +278,7 @@ export * from "./push.ts";
 export * from "./quota-pacing.ts";
 export * from "./reach.ts";
 export * from "./remote.ts";
+export * from "./retro.ts";
 export * from "./rooms.ts";
 export * from "./runs.ts";
 export * from "./schedules.ts";
@@ -289,7 +291,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 111;
+export const PROTOCOL_VERSION = 112;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1353,6 +1355,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   SoulDraft,
   SoulSave,
   FindingDecide,
+  RetroFindingDecide,
+  RetroRun,
   AgentProfilesList,
   AgentProfileSave,
   AgentProfileDelete,
@@ -1727,6 +1731,10 @@ export const WorkspaceState = z.object({
   tester: TesterView.optional(),
   /** The tester's findings, newest seen first (ADR 0042 §5); absent for everyone else. */
   findings: z.array(FindingView).optional(),
+  /** The retro (ADR 0050); absent for everyone else. */
+  retro: RetroView.optional(),
+  /** The retro's findings, newest seen first (ADR 0050); absent for everyone else. */
+  retroFindings: z.array(RetroFindingView).optional(),
   /** What the agent remembers for the caller, newest change first. */
   memories: z.array(MemoryView),
   /** The caller's latest memory changes, newest first, with undo (ADR 0028). */
