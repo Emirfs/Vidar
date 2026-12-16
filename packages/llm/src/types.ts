@@ -138,6 +138,14 @@ export interface SecretStore {
   delete(accountId: string): Promise<void>;
 }
 
+/** What a model refresh did. */
+export interface ModelRefresh {
+  /** The offered models changed: the model list needs sending again. */
+  changed: boolean;
+  /** Providers whose list could not be read, with why; they keep what they listed before. */
+  failed: string[];
+}
+
 export interface Llm {
   providers(): ProviderInfo[];
   accounts(): Account[];
@@ -167,6 +175,12 @@ export interface Llm {
    * Absent from scripted test models, which have no plans.
    */
   refreshQuota?(accountId: string, signal: AbortSignal): Promise<PlanQuota | undefined>;
+  /**
+   * Asks the providers with a usable account which models they serve and offers those the catalog lacks
+   * (`discover.ts`). Rejects only when OpenRouter's model list, which gives their prices and limits, cannot be
+   * read. Absent from scripted test models.
+   */
+  refreshModels?(signal?: AbortSignal): Promise<ModelRefresh>;
   call(request: CallRequest): ModelCall;
   /** Catalog price of a call in dollars; undefined when the provider or model is unknown. */
   price(

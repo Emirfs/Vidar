@@ -1,6 +1,7 @@
 /**
  * Vidar's model catalog: every model offered per provider and wire protocol, with its limits and list prices
- * in dollars per million tokens. Update it when providers add, rename or reprice models.
+ * in dollars per million tokens. Models a provider adds later are found by `discover.ts`; a row here wins over
+ * what it found, so update a row when a provider renames or reprices a model.
  *
  * A row is [id, name, context window, max output tokens, flags, input, output, cache read, cache write];
  * flags: "r" = reasoning model, "i" = accepts images.

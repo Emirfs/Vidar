@@ -5,6 +5,16 @@
  */
 import { catalogModels, type ModelSpec, type WireApi } from "./catalog.ts";
 import type { Credential } from "./credentials.ts";
+import {
+  anthropicLister,
+  listCopilot,
+  listDeepSeek,
+  listGoogle,
+  listMoonshot,
+  listOpenAi,
+  listOpenRouter,
+  type ModelLister,
+} from "./discover.ts";
 import { anthropicLogin } from "./logins/anthropic.ts";
 import { COPILOT_HEADERS, copilotBaseUrl, githubCopilotLogin } from "./logins/github-copilot.ts";
 import { kimiCodingLogin } from "./logins/kimi-coding.ts";
@@ -39,7 +49,10 @@ export interface Provider {
   /** What the provider calls its API key, when it takes one, e.g. "Anthropic API key". */
   apiKeyName?: string;
   oauth?: OAuthFlow;
+  /** The catalog's models; `createLlm` adds the ones `listModels` finds (`discover.ts`). */
   models(): readonly ModelSpec[];
+  /** Lists the models an account can use, for models the catalog does not have yet. */
+  listModels?: ModelLister;
   /** Streams one answer; the last event is `done` or `error`. */
   stream(call: ProviderCall): AsyncIterable<AssistantMessageEvent>;
 }
@@ -63,6 +76,7 @@ interface BuiltinSpec {
   headers(api: WireApi, call: ProviderCall): Record<string, string>;
   /** Chat Completions: send earlier reasoning back as `reasoning_content`. */
   replayReasoning?: boolean;
+  listModels?: ModelLister;
 }
 
 function streamWire(
@@ -103,6 +117,7 @@ function builtin(spec: BuiltinSpec): Provider {
     name: spec.name,
     apiKeyName: spec.apiKeyName,
     ...(spec.oauth ? { oauth: spec.oauth } : {}),
+    ...(spec.listModels ? { listModels: spec.listModels } : {}),
     models: () => models,
     stream(call) {
       const api = call.model.api;
@@ -160,6 +175,7 @@ export function builtinProviders(): Provider[] {
       name: "Anthropic",
       apiKeyName: "Anthropic API key",
       oauth: anthropicLogin,
+      listModels: anthropicLister(CLAUDE_SUBSCRIPTION_HEADERS),
       baseUrl: () => "https://api.anthropic.com",
       headers: (_api, { credential }): Record<string, string> =>
         credential?.type === "oauth"
@@ -171,6 +187,7 @@ export function builtinProviders(): Provider[] {
       name: "OpenAI",
       apiKeyName: "OpenAI API key",
       oauth: openaiLogin,
+      listModels: listOpenAi,
       baseUrl: () => "https://api.openai.com/v1",
       headers: (_api, { credential }) => bearer(credential),
     }),
@@ -178,6 +195,7 @@ export function builtinProviders(): Provider[] {
       id: "google",
       name: "Google",
       apiKeyName: "Gemini API key",
+      listModels: listGoogle,
       baseUrl: () => "https://generativelanguage.googleapis.com/v1beta",
       headers: (_api, { credential }) => ({ "x-goog-api-key": secretOf(credential) }),
     }),
@@ -186,6 +204,7 @@ export function builtinProviders(): Provider[] {
       name: "OpenRouter",
       apiKeyName: "OpenRouter API key",
       oauth: openrouterLogin,
+      listModels: listOpenRouter,
       baseUrl: (api) =>
         api === "anthropic-messages" ? "https://openrouter.ai/api" : "https://openrouter.ai/api/v1",
       headers: (api, { credential, sessionId }) => ({
@@ -201,6 +220,7 @@ export function builtinProviders(): Provider[] {
       name: "GitHub Copilot",
       apiKeyName: "GitHub Copilot token",
       oauth: githubCopilotLogin,
+      listModels: listCopilot,
       baseUrl: (_api, credential) => copilotBaseUrl(credential?.type === "oauth" ? credential : undefined),
       headers: (_api, call) => copilotHeaders(call),
     }),
@@ -208,6 +228,7 @@ export function builtinProviders(): Provider[] {
       id: "deepseek",
       name: "DeepSeek",
       apiKeyName: "DeepSeek API key",
+      listModels: listDeepSeek,
       baseUrl: () => "https://api.deepseek.com",
       headers: (_api, { credential }) => bearer(credential),
       replayReasoning: true,
@@ -216,6 +237,7 @@ export function builtinProviders(): Provider[] {
       id: "moonshotai",
       name: "Moonshot AI",
       apiKeyName: "Moonshot AI API key",
+      listModels: listMoonshot,
       baseUrl: () => "https://api.moonshot.ai/v1",
       headers: (_api, { credential }) => bearer(credential),
       replayReasoning: true,
