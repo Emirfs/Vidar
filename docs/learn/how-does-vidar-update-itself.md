@@ -51,10 +51,18 @@ First, the app sends `service_update { version: "0.2.1" }`. The service runs fro
 and `apps/service/src/self-update.ts` moves it:
 
 1. it refuses when the checkout is not on `main`, or has uncommitted changes under `apps/` or `packages/`;
-2. it fetches the tag `v0.2.1`;
-3. it fast-forwards to the tag; a checkout that already holds it stays where it is;
-4. it runs `bun install --frozen-lockfile`;
-5. it answers the app.
+2. it fetches the tag `v0.2.1`, and refuses when the checkout's `main` has commits the tag lacks;
+3. it puts the committed `bun.lock` back if the checkout's copy was changed;
+4. it refuses, naming the files, when other uncommitted files are ones the release changes;
+5. it fast-forwards to the tag; a checkout that already holds it stays where it is;
+6. it runs `bun install --frozen-lockfile`, then puts `bun.lock` back again if the install rewrote it;
+7. it answers the app.
+
+`bun.lock` gets this treatment because it is generated, and release-please bumps the versions in the
+`package.json` files but not the matching lines in the lock. A later `bun install` rewrites those lines, and
+the rewritten lock used to stop the next update with git's "Your local changes to the following files would
+be overwritten by merge". The release's own lock is the one `--frozen-lockfile` installs, so the local copy is
+safe to drop.
 
 A moment later the service starts a copy of itself on the new code (`spawnSuccessor`) and exits. The copy
 waits for the old process to let go of the port (`waitForPredecessor`).

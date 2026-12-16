@@ -97,6 +97,51 @@ test("uncommitted work, another branch or local commits are never moved", async 
   ).rejects.toBeInstanceOf(SelfUpdateError);
 });
 
+test("a locally rewritten bun.lock never blocks the update and is left clean", async () => {
+  const { origin, checkout } = setup();
+  // The clone stands at a release that has a lock, and the next release changes it.
+  writeFileSync(join(origin, "bun.lock"), "lock 0.3.0\n");
+  sh(origin, "add", ".");
+  sh(origin, "commit", "-q", "-m", "release 0.3.0");
+  sh(origin, "tag", "v0.3.0");
+  sh(checkout, "pull", "-q", "--ff-only", "origin", "v0.3.0");
+  writeFileSync(join(origin, "bun.lock"), "lock 0.4.0\n");
+  sh(origin, "commit", "-q", "-am", "release 0.4.0");
+  sh(origin, "tag", "v0.4.0");
+  writeFileSync(join(checkout, "bun.lock"), "rewritten by an earlier install\n");
+
+  const outcome = await updateCheckout("0.4.0", {
+    checkout,
+    running: "0.3.0",
+    install: async (folder) => writeFileSync(join(folder, "bun.lock"), "rewritten by this install\n"),
+  });
+  expect(outcome).toBe("restart");
+  expect(sh(checkout, "rev-parse", "HEAD")).toBe(sh(checkout, "rev-parse", "v0.4.0^{commit}"));
+  // Trimmed: git may check the file out with CRLF line ends.
+  expect(readFileSync(join(checkout, "bun.lock"), "utf8").trim()).toBe("lock 0.4.0");
+  expect(sh(checkout, "status", "--porcelain")).toBe("");
+});
+
+test("other uncommitted files the release changes are refused by name; unrelated ones stay", async () => {
+  const modified = setup();
+  writeFileSync(join(modified.origin, "README.md"), "first\n");
+  sh(modified.origin, "add", ".");
+  sh(modified.origin, "commit", "-q", "-m", "readme");
+  sh(modified.origin, "tag", "-f", "v0.2.0");
+  writeFileSync(join(modified.checkout, "README.md"), "mine\n");
+  await expect(
+    updateCheckout("0.2.0", { checkout: modified.checkout, running: "0.1.0", install: noInstall }),
+  ).rejects.toThrow(/uncommitted changes to README\.md, which v0\.2\.0 also changes/);
+  expect(readFileSync(join(modified.checkout, "README.md"), "utf8")).toBe("mine\n");
+
+  const unrelated = setup();
+  writeFileSync(join(unrelated.checkout, "notes.txt"), "local\n");
+  expect(
+    await updateCheckout("0.2.0", { checkout: unrelated.checkout, running: "0.1.0", install: noInstall }),
+  ).toBe("restart");
+  expect(readFileSync(join(unrelated.checkout, "notes.txt"), "utf8")).toBe("local\n");
+});
+
 test("a release that does not exist is refused", async () => {
   const { checkout } = setup();
   await expect(updateCheckout("0.3.0", { checkout, running: "0.1.0", install: noInstall })).rejects.toThrow(
