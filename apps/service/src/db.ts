@@ -28,6 +28,7 @@ import {
   Maintenance,
   type MemoryDraft,
   MemoryEntry,
+  type MemoryRecall,
   MemoryRoute,
   type Note,
   type NoteHit,
@@ -37,6 +38,7 @@ import {
   Preferences,
   type Project,
   ProtocolCard,
+  RECALLERS_PER_CARD,
   ReachSettings,
   Report,
   type ReportKind,
@@ -727,6 +729,19 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
   CACHE_READ_REPAIR_MIGRATION,
   // 61: each call's chat or run and, for a bot's chat, its bot.
   USAGE_SESSION_MIGRATION,
+  // 62: who recalled each memory card (a bot, or `direct` for the user's own chats and runs): one row per
+  // card and recaller, counted up. Forgetting the card or removing the bot takes its rows along.
+  `CREATE TABLE IF NOT EXISTS memory_recalls (
+     memory_id TEXT NOT NULL REFERENCES memory_items(id) ON DELETE CASCADE,
+     recaller TEXT NOT NULL,
+     count INTEGER NOT NULL,
+     last_at TEXT NOT NULL,
+     PRIMARY KEY (memory_id, recaller)
+   ) WITHOUT ROWID;
+   CREATE INDEX IF NOT EXISTS memory_recalls_by_recaller ON memory_recalls(recaller);
+   CREATE TRIGGER IF NOT EXISTS memory_recaller_removed AFTER DELETE ON bots BEGIN
+     DELETE FROM memory_recalls WHERE recaller = old.id;
+   END;`,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -1039,6 +1054,10 @@ export interface ServiceDatabase {
   /** Saves at `draft.revision + 1` when the stored revision is `draft.revision`; `at` is its change time (now). */
   saveMemory(userId: string, draft: MemoryDraft, at?: string): boolean;
   forgetMemory(userId: string, id: string, revision: number): boolean;
+  /** Counts one recall of each of the user's cards in `ids` by `recaller` (a bot's id or `direct`) at `at`. */
+  recordMemoryRecalls(userId: string, ids: readonly string[], recaller: string, at: string): void;
+  /** Who recalled the user's cards in `ids`: per card the latest `RECALLERS_PER_CARD` recallers, latest first. */
+  memoryRecalls(userId: string, ids: readonly string[]): MemoryRecall[];
   memoryRoute(userId: string): MemoryRoute | null;
   setMemoryRoute(userId: string, route: MemoryRoute | null): void;
   listProjects(): Project[];
@@ -2302,6 +2321,22 @@ export function openDatabase(path: string): ServiceDatabase {
     "SELECT record FROM memory_items WHERE user_id = ?1 AND (expires_at IS NULL OR expires_at > ?2) ORDER BY updated_at DESC, id",
   );
   const memoryClear = db.query("DELETE FROM memory_items WHERE user_id = ?1");
+  // Only the user's own cards: an id from elsewhere counts nothing and shows nothing.
+  const recallRecord = db.query(
+    `INSERT INTO memory_recalls (memory_id, recaller, count, last_at)
+     SELECT id, ?3, 1, ?4 FROM memory_items WHERE id = ?1 AND user_id = ?2
+     ON CONFLICT (memory_id, recaller) DO UPDATE SET count = count + 1, last_at = excluded.last_at`,
+  );
+  const recallList = db.query<
+    { memory_id: string; recaller: string; count: number; last_at: string },
+    [string, string, number]
+  >(
+    `SELECT memory_id, recaller, count, last_at FROM (
+       SELECT r.*, row_number() OVER (PARTITION BY r.memory_id ORDER BY r.last_at DESC, r.recaller) AS place
+       FROM memory_recalls r JOIN memory_items m ON m.id = r.memory_id
+       WHERE m.user_id = ?1 AND r.memory_id IN (SELECT value FROM json_each(?2))
+     ) WHERE place <= ?3 ORDER BY memory_id, last_at DESC, recaller`,
+  );
   const readRoute = db.query<{ memory_route: string | null }, [string]>(
     "SELECT memory_route FROM users WHERE id=?",
   );
@@ -2364,6 +2399,20 @@ export function openDatabase(path: string): ServiceDatabase {
       );
     },
     forgetMemory: (userId, id, revision) => memoryDelete.run(userId, id, revision).changes > 0,
+    recordMemoryRecalls: (userId, ids, recaller, at) => {
+      db.transaction(() => {
+        for (const id of new Set(ids)) recallRecord.run(id, userId, recaller, at);
+      })();
+    },
+    memoryRecalls: (userId, ids) =>
+      ids.length === 0
+        ? []
+        : recallList.all(userId, JSON.stringify(ids), RECALLERS_PER_CARD).map((row) => ({
+            memoryId: row.memory_id,
+            by: row.recaller,
+            count: row.count,
+            lastAt: row.last_at,
+          })),
     allMemory: (userId) =>
       memoryAll.all(userId, new Date().toISOString()).flatMap((row) => {
         const parsed = MemoryEntry.safeParse(JSON.parse(row.record));

@@ -175,7 +175,16 @@ import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { MachinesView, WorkerLinkView } from "./machines.ts";
 import { MAIL_REQUESTS, MailView } from "./mail.ts";
-import { MemoryDraft, MemoryEntry, MemoryExcerpt, MemoryKind, MemoryOrigin, MemoryRoute } from "./memory.ts";
+import {
+  MemoryDraft,
+  MemoryEntry,
+  MemoryExcerpt,
+  MemoryKind,
+  MemoryOrigin,
+  MemoryRecall,
+  MemoryRoute,
+  RECALLERS_PER_CARD,
+} from "./memory.ts";
 import { Note, NoteHit, NoteSave, NoteSummary } from "./notes.ts";
 import { PoolPage } from "./pool.ts";
 import { Preferences } from "./preferences.ts";
@@ -272,7 +281,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 109;
+export const PROTOCOL_VERSION = 110;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1442,6 +1451,11 @@ export const AckMessage = z.object({
   /** Set by `chat_search`. */
   chatHits: z.array(ChatSearchHit).optional(),
   memories: z.array(MemoryEntry).max(30).optional(),
+  /** Set by `memory_list`: who recalled the cards in `memories`, at most `RECALLERS_PER_CARD` each. */
+  memoryRecalls: z
+    .array(MemoryRecall)
+    .max(30 * RECALLERS_PER_CARD)
+    .optional(),
   memoryRoute: MemoryRoute.nullable().optional(),
   memoryDigest: z.array(MemoryExcerpt).max(3).optional(),
   room: RoomPage.optional(),

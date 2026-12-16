@@ -783,6 +783,33 @@ button.notes-tag {
   color: var(--muted);
 }
 
+/* Who recalled the card: small faces at the row's end. */
+.notes-recallers {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+
+.notes-recaller {
+  display: inline-flex;
+}
+
+.notes-item-source > span.notes-recallers {
+  overflow: visible;
+  margin-left: auto;
+  padding-left: 6px;
+}
+
+.notes-item-project + span.notes-recallers {
+  margin-left: 0;
+}
+
+.notes-recallers-more {
+  color: var(--meta);
+  font-size: 11px;
+}
+
 .notes-item-hover {
   position: absolute;
   top: 7px;
@@ -1636,6 +1663,43 @@ input.notes-card-title {
 
 .notes-card-go:hover {
   color: var(--text);
+}
+
+.notes-card-value .notes-recallers {
+  gap: 4px;
+}
+
+.notes-card-meta {
+  color: var(--meta);
+  font-size: 12px;
+}
+
+.notes-card-uses-head {
+  margin: 26px 0 6px;
+  color: var(--meta);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.notes-card-use {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  color: var(--muted);
+  font-size: 12.75px;
+  white-space: nowrap;
+}
+
+.notes-card-use-name {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.notes-card-use-time {
+  margin-left: auto;
+  color: var(--meta);
+  font-size: 11.5px;
 }
 
 .notes-forget {

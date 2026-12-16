@@ -12,6 +12,7 @@ import {
   type MemoryDraft,
   type MemoryEntry,
   type MemoryKind,
+  type MemoryRecall,
   type MemoryRoute,
   memoryOrigin,
   NOTE_TAG,
@@ -61,6 +62,7 @@ import { MemoryChanges } from "./MemoryChanges.tsx";
 import { MemoryGraph } from "./MemoryGraph.tsx";
 import { MemorySelection } from "./MemorySelection.tsx";
 import { cardCount, keepInfoOpen, kindLabel, storedInfoOpen } from "./memoryNav.ts";
+import { type Recaller, recallersByCard, recallTip } from "./memoryRecalls.ts";
 import { useMenu } from "./menu.tsx";
 import { PaneFocusContext, useNav, usePaneBack } from "./nav.tsx";
 import { dropDraft, readDraft, writeDraft } from "./noteDrafts.ts";
@@ -1470,6 +1472,21 @@ function Source({ entry, workspace }: { entry: MemoryEntry; workspace: Workspace
   );
 }
 
+/** The faces of who recalled a card, latest first, each with its count and last time on hover; past `max` a "+N". */
+function RecallFaces({ recallers, max }: { recallers: readonly Recaller[]; max: number }) {
+  if (recallers.length === 0) return null;
+  return (
+    <span className="notes-recallers">
+      {recallers.slice(0, max).map((recaller) => (
+        <span key={recaller.by} className="notes-recaller" title={recallTip(recaller, when(recaller.lastAt))}>
+          <Face hue={recaller.hue} mood="awake" seed={recaller.by} size="xs" />
+        </span>
+      ))}
+      {recallers.length > max && <span className="notes-recallers-more">+{recallers.length - max}</span>}
+    </span>
+  );
+}
+
 function MemoryPanes({
   view,
   workspace,
@@ -1493,12 +1510,18 @@ function MemoryPanes({
   const { go } = useNav();
   const writable = workspace.team.me.role !== "viewer";
   const [entries, setEntries] = useState<MemoryEntry[]>();
+  const [recalls, setRecalls] = useState<readonly MemoryRecall[]>([]);
   const [error, setError] = useState("");
   const [byUse, setByUse] = useState(false);
-  // Read the list again whenever a card changes anywhere: the agent, the distillation, an undo, a forget.
+  // Read the list again whenever a card changes anywhere: the agent, the distillation, an undo, a forget, or
+  // a bot reading one whole (a use), so the faces of who recalled it follow.
   let latest = "";
-  for (const card of workspace.memories) if (card.updatedAt > latest) latest = card.updatedAt;
-  const stamp = `${workspace.memories.length}:${latest}`;
+  let uses = 0;
+  for (const card of workspace.memories) {
+    if (card.updatedAt > latest) latest = card.updatedAt;
+    uses += card.uses ?? 0;
+  }
+  const stamp = `${workspace.memories.length}:${latest}:${uses}`;
   const filter = view.filter;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `stamp` is the refresh trigger.
   useEffect(() => {
@@ -1516,6 +1539,7 @@ function MemoryPanes({
       }
       setError("");
       setEntries(ack.memories ?? []);
+      setRecalls(ack.memoryRecalls ?? []);
       onRoute(ack.memoryRoute ?? null);
     });
     return () => {
@@ -1536,6 +1560,10 @@ function MemoryPanes({
   }, [entries, card, shown, workspace.memories, onCard]);
 
   const total = cardsIn(workspace.memories, filter).length;
+  const recallers = useMemo(
+    () => recallersByCard(recalls, workspace.bots, workspace.devices.list),
+    [recalls, workspace.bots, workspace.devices.list],
+  );
 
   async function forget(entry: MemoryEntry) {
     const ack = await request({ type: "memory_forget", memoryId: entry.id, revision: entry.revision });
@@ -1604,6 +1632,7 @@ function MemoryPanes({
                     {workspace.projects.find((p) => p.id === entry.projectId)?.name ?? ""}
                   </span>
                 )}
+                <RecallFaces recallers={recallers.get(entry.id) ?? []} max={4} />
               </span>
               {writable && (
                 <span className="notes-item-hover">
@@ -1629,6 +1658,7 @@ function MemoryPanes({
         <CardPage
           key={card.id}
           entry={card}
+          recallers={recallers.get(card.id) ?? []}
           workspace={workspace}
           writable={writable}
           filterName={filterLabel(view)}
@@ -1710,6 +1740,7 @@ function ForgotToast({ entry, onDone }: { entry: MemoryEntry; onDone: () => void
 
 function CardPage({
   entry,
+  recallers,
   workspace,
   writable,
   filterName,
@@ -1718,6 +1749,8 @@ function CardPage({
   onCreated,
 }: {
   entry: MemoryEntry;
+  /** Who recalled it, latest first. */
+  recallers: readonly Recaller[];
   workspace: WorkspaceState;
   writable: boolean;
   filterName: string;
@@ -2005,14 +2038,23 @@ function CardPage({
                 </span>
               </div>
             )}
-            {(entry.uses ?? 0) > 0 && (
-              <div className="notes-card-row">
-                <span className="notes-card-key">{t("Recalled")}</span>
-                <span className="notes-card-value">
-                  {plural(entry.uses ?? 0, "{count} time", "{count} times")}
+            <div className="notes-card-row">
+              <span className="notes-card-key">{t("Recalled by")}</span>
+              <span className="notes-card-value">
+                <RecallFaces recallers={recallers} max={8} />
+                <span className="notes-card-meta">
+                  {recallers.length > 0
+                    ? plural(
+                        recallers.reduce((sum, recaller) => sum + recaller.count, 0),
+                        "{count} time",
+                        "{count} times",
+                      )
+                    : (entry.uses ?? 0) > 0
+                      ? plural(entry.uses ?? 0, "{count} time", "{count} times")
+                      : t("nobody yet")}
                 </span>
-              </div>
-            )}
+              </span>
+            </div>
             {entry.expiresAt && (
               <div className="notes-card-row">
                 <span className="notes-card-key">{t("Expires")}</span>
@@ -2020,6 +2062,23 @@ function CardPage({
               </div>
             )}
           </div>
+          {recallers.length > 0 && (
+            <>
+              <h5 className="notes-card-uses-head">{t("Last used")}</h5>
+              {recallers.slice(0, 3).map((recaller) => (
+                <div
+                  key={recaller.by}
+                  className="notes-card-use"
+                  title={recallTip(recaller, when(recaller.lastAt))}
+                >
+                  <Face hue={recaller.hue} mood="awake" seed={recaller.by} size="xs" />
+                  <span className="notes-card-use-name">{recaller.name}</span>
+                  <span>{plural(recaller.count, "{count} time", "{count} times")}</span>
+                  <span className="notes-card-use-time">{when(recaller.lastAt, true)}</span>
+                </div>
+              ))}
+            </>
+          )}
           {offer !== undefined && (
             <fieldset className="notes-offer">
               <legend>{t("Offer to team")}</legend>
