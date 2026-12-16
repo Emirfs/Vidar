@@ -4,7 +4,9 @@
  * release's tag, installs the packages the release locks, and restarts on the new code.
  *
  * It only moves a checkout that is on `main` with nothing uncommitted under `apps/` or `packages/`, and only
- * forward: work of the owner's that is not in the release is never thrown away.
+ * forward: work of the owner's that is not in the release is never thrown away. The one exception is the root
+ * `bun.lock`: it is generated, and the release's lock is what gets installed, so local rewrites of it (an
+ * earlier `bun install` updating the workspace versions release-please bumped) are discarded.
  */
 
 import { spawn } from "node:child_process";
@@ -71,6 +73,39 @@ async function must(checkout: string, what: string, ...args: string[]): Promise<
   return result.out;
 }
 
+/** The generated lockfile at the checkout's root; local changes to it never block an update. */
+const LOCKFILE = "bun.lock";
+
+/** Puts the committed `bun.lock` back when the checkout's copy differs from it. */
+async function restoreLockfile(checkout: string): Promise<void> {
+  const status = await must(checkout, `Reading ${LOCKFILE}`, "status", "--porcelain", "--", LOCKFILE);
+  if (status && !status.startsWith("??"))
+    await must(checkout, `Discarding ${LOCKFILE}'s local changes`, "checkout", "HEAD", "--", LOCKFILE);
+}
+
+function paths(out: string): string[] {
+  return out.split("\0").filter(Boolean);
+}
+
+/**
+ * Refuses, naming the files, when uncommitted changes (or untracked files) outside `apps/` and `packages/`
+ * touch files the release changes, which `merge --ff-only` would refuse in its own words.
+ */
+async function refuseOverwrites(checkout: string, tag: string): Promise<void> {
+  const changed = new Set(
+    paths(await must(checkout, `Comparing with ${tag}`, "diff", "--name-only", "-z", "HEAD", tag)),
+  );
+  const local = [
+    ...paths(await must(checkout, "Reading the changes", "diff", "--name-only", "-z", "HEAD")),
+    ...paths(await must(checkout, "Reading the changes", "ls-files", "--others", "--exclude-standard", "-z")),
+  ];
+  const blocked = local.filter((path) => changed.has(path));
+  if (blocked.length > 0)
+    throw new SelfUpdateError(
+      `The service's checkout has uncommitted changes to ${blocked.join(", ")}, which ${tag} also changes; commit, move or discard them first.`,
+    );
+}
+
 async function bunInstall(checkout: string): Promise<void> {
   const child = Bun.spawn([process.execPath, "install", "--frozen-lockfile"], {
     cwd: checkout,
@@ -110,16 +145,21 @@ export async function updateCheckout(
 
   await must(checkout, `Fetching ${tag}`, "fetch", "--quiet", "origin", `+refs/tags/${tag}:refs/tags/${tag}`);
   // The checkout may already hold the release (the owner pulled main since); then only a restart is due.
-  if (!(await isAncestor(checkout, tag, "HEAD"))) {
-    if (!(await isAncestor(checkout, "HEAD", tag))) {
-      const head = await must(checkout, "Reading HEAD", "log", "-1", "--format=%h %s");
-      throw new SelfUpdateError(
-        `The service's main (${head}) has commits that ${tag} does not; it cannot move forward.`,
-      );
-    }
+  const holds = await isAncestor(checkout, tag, "HEAD");
+  if (!holds && !(await isAncestor(checkout, "HEAD", tag))) {
+    const head = await must(checkout, "Reading HEAD", "log", "-1", "--format=%h %s");
+    throw new SelfUpdateError(
+      `The service's main (${head}) has commits that ${tag} does not; it cannot move forward.`,
+    );
+  }
+  await restoreLockfile(checkout);
+  if (!holds) {
+    await refuseOverwrites(checkout, tag);
     await must(checkout, `Moving to ${tag}`, "merge", "--ff-only", "--quiet", tag);
   }
   await (options.install ?? bunInstall)(checkout);
+  // Installing may rewrite the lock; left dirty, it would block the next update's merge.
+  await restoreLockfile(checkout);
   return "restart";
 }
 

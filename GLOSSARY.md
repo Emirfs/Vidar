@@ -1002,6 +1002,10 @@ _Avoid_: deploy pipeline, PR dashboard, pull request timeline (the board replace
 A pull request's five stages on the GitHub board, one dot each joined by segments: what is done glows in the stage's colour, the stage it is in shows how it goes (running, waiting for you, failed, waiting on something else, a draft).
 _Avoid_: pipeline, progress bar
 
+**Ack**:
+The service's answer to one request, matched by the request's `id`: `ok: true` with what it made, or `ok: false` with why. A request the protocol does not allow (wrong shape, unknown type) gets a failed ack too, naming the type and the problem, so nothing waits on an id the service will never answer.
+_Avoid_: reply (a device's answer over MQTT), response
+
 **Release pull request**:
 The one pull request release-please keeps open, "chore: release X.Y.Z", collecting the titles merged since the last release with the next version and changelog; merging it makes the release.
 _Avoid_: release branch, version bump PR
