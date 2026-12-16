@@ -4,9 +4,10 @@
  * Vidar. Claude: `GET https://api.anthropic.com/api/oauth/usage` with the login's bearer token and the
  * `oauth-2025-04-20` beta, answering `limits[]` (kind `session`, `weekly_all`, `weekly_scoped`, `percent`
  * 0–100) or, from older servers, `five_hour` / `seven_day` / `seven_day_<model>` objects (`utilization`
- * 0–100). ChatGPT: `GET https://chatgpt.com/backend-api/wham/usage` with the ChatGPT account id from the
- * token's claims, answering `rate_limit.{primary,secondary}_window` (`used_percent`, `limit_window_seconds`,
- * `reset_at` in epoch seconds). A field the answer lacks is left out, never read as zero use.
+ * 0–100). A field the answer lacks is left out, never read as zero use.
+ *
+ * ChatGPT has none Vidar can read: a "Sign in with ChatGPT" token is refused by Codex's `wham/usage`
+ * (`rejected_by_access_enforcement`) and no `/v1` endpoint gives plan usage (openai/codex#54219).
  */
 import type { OAuthCredential } from "./credentials.ts";
 import type { ModelWindow, PlanQuota, PlanWindow } from "./quota.ts";
@@ -14,7 +15,6 @@ import type { ModelWindow, PlanQuota, PlanWindow } from "./quota.ts";
 /** Each provider's plan usage endpoint; providers without one are absent. */
 export const USAGE_URL: Partial<Record<string, string>> = {
   anthropic: "https://api.anthropic.com/api/oauth/usage",
-  openai: "https://chatgpt.com/backend-api/wham/usage",
 };
 
 /** How long one usage read may take. */
@@ -92,43 +92,6 @@ export function claudeUsageQuota(payload: unknown, at: Date): PlanQuota | undefi
   return quota(at, windows.slice(0, 2), modelWindows.slice(0, 4));
 }
 
-/** ChatGPT's answer as plan windows; undefined when it names none. */
-export function codexUsageQuota(payload: unknown, at: Date): PlanQuota | undefined {
-  const limits = object(object(payload)?.rate_limit);
-  const windows: PlanWindow[] = [];
-  for (const slot of ["primary_window", "secondary_window"]) {
-    const entry = object(limits?.[slot]);
-    const used = finite(entry?.used_percent);
-    const seconds = finite(entry?.limit_window_seconds);
-    if (!entry || used === undefined || !seconds || seconds < 60) continue;
-    const reset = finite(entry.reset_at);
-    const after = finite(entry.reset_after_seconds);
-    const resetAt =
-      reset !== undefined
-        ? new Date(reset * 1000).toISOString()
-        : after !== undefined
-          ? new Date(at.getTime() + after * 1000).toISOString()
-          : undefined;
-    windows.push(window(Math.round(seconds / 60), used, resetAt));
-  }
-  return quota(at, windows, []);
-}
-
-/** The ChatGPT account id in an access token's claims; undefined when the token says none. */
-function chatgptAccountId(token: string): string | undefined {
-  const claims = token.split(".")[1];
-  if (!claims) return undefined;
-  try {
-    const auth = object(
-      object(JSON.parse(Buffer.from(claims, "base64url").toString("utf8")))?.["https://api.openai.com/auth"],
-    );
-    const id = auth?.chatgpt_account_id ?? auth?.account_id;
-    return typeof id === "string" && id ? id : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function retryAfterMs(value: string | null, now: number): number | undefined {
   if (!value) return undefined;
   const seconds = Number(value);
@@ -150,23 +113,12 @@ export async function readPlanUsage(
 ): Promise<PlanQuota | undefined> {
   const url = USAGE_URL[provider];
   if (url === undefined) return undefined;
-  let headers: Record<string, string>;
-  if (provider === "anthropic") {
-    headers = {
+  const response = await fetchFn(url, {
+    headers: {
       authorization: `Bearer ${credential.access}`,
       "anthropic-beta": "oauth-2025-04-20",
       accept: "application/json",
-    };
-  } else {
-    const account = chatgptAccountId(credential.access);
-    headers = {
-      authorization: `Bearer ${credential.access}`,
-      accept: "application/json",
-      ...(account ? { "chatgpt-account-id": account } : {}),
-    };
-  }
-  const response = await fetchFn(url, {
-    headers,
+    },
     // A redirect is a sign-in wall; the bearer token must not follow it.
     redirect: "error",
     signal: AbortSignal.any([signal, AbortSignal.timeout(USAGE_TIMEOUT_MS)]),
@@ -175,6 +127,5 @@ export async function readPlanUsage(
     await response.body?.cancel();
     throw new UsageHttpError(response.status, retryAfterMs(response.headers.get("retry-after"), Date.now()));
   }
-  const payload: unknown = await response.json();
-  return provider === "anthropic" ? claudeUsageQuota(payload, at) : codexUsageQuota(payload, at);
+  return claudeUsageQuota(await response.json(), at);
 }
