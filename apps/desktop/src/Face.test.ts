@@ -54,7 +54,7 @@ test("a box's chat wears the box's colour and closes its eyes while the board is
   expect(chatFace(chat({}), workspace([], silent)).mood).toBe("offline");
 });
 
-test("a chat or run with nobody behind it is plain; a question or an approval makes it wait", () => {
+test("a chat or run with nobody behind it is plain; a question or an approval makes it wait, a failure fail", () => {
   const ws = workspace([bot({ chatId: "other" })], [device({ chatId: "other2" })]);
   expect(chatFace(chat({}), ws)).toEqual({ hue: undefined, mood: "awake", seed: "c1" });
   expect(chatFace(chat({ status: "waiting" }), ws).mood).toBe("waiting");
@@ -66,7 +66,7 @@ test("a chat or run with nobody behind it is plain; a question or an approval ma
     chatFace(run({ status: "working", pendingApprovals: [{} as RunSummary["pendingApprovals"][number]] }), ws)
       .mood,
   ).toBe("waiting");
-  expect(chatFace(run({ status: "failed" }), ws).mood).toBe("awake");
+  expect(chatFace(run({ status: "failed" }), ws).mood).toBe("failed");
 });
 
 test("a run never takes a bot's face, even with the same id as its chat", () => {

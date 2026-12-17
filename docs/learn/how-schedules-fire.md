@@ -34,7 +34,9 @@ The service stores each schedule's next fire time (`schedules.next_fire_at`). On
 (`Scheduler` in `apps/service/src/scheduler.ts`) sleeps until the soonest one, but never longer than a
 minute, so a computer that slept or a clock that was changed is noticed. When it wakes, it fires every
 schedule whose time has come, then stores each one's next time *before* starting it: a job that fails is
-not retried on every tick.
+not retried on every tick. Before a fire starts anything, its preflight checks the engine, model, account,
+folder and chat; a fire that fails it starts nothing and counts as failed (see "How does a schedule check
+itself before it fires?").
 
 ## 4. Missed times
 If the service was off at a schedule's time, it fires **once** when the service starts again, marked
@@ -42,10 +44,12 @@ If the service was off at a schedule's time, it fires **once** when the service 
 not become eight runs.
 
 ## 5. What a fire does, and its result
-- **Start a run**: like the new-run dialog, in the folder with the engine and prompt you chose. When the
-  run finishes its turn, its last answer is kept as the fire's result and the run is closed, so scheduled
-  runs do not pile up as idle processes. A run that needs an approval waits for it like any other run,
-  and the approval reaches Telegram if it is set up.
+- **Send to its run**: the first fire starts a run like the new-run dialog, in the folder with the engine
+  and prompt you chose; every later fire sends the prompt into that same run as its next message (see "How
+  does a schedule follow-up keep one conversation?"). When the turn ends, its last answer is kept as the
+  fire's result and the run's engine is released, so scheduled runs do not pile up as idle processes. A
+  fire while the last turn still works is held. A run that needs an approval waits for it like any other
+  run, and the approval reaches Telegram if it is set up.
 - **Write to a chat**: the message goes to the chat you picked (or to a new chat with the model you
   picked), and the answer is the result. A chat that is still busy makes the fire fail with that reason.
 - **Create a task** (an autopilot): a new task with the title, description, engine and folder you chose

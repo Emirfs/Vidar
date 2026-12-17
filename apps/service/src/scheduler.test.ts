@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunStart } from "@vidar/engines";
 import type { AssistantMessage, CallRequest } from "@vidar/llm";
 import type { Schedule } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
-import { Scheduler } from "./scheduler.ts";
+import { Scheduler, type ScheduleWorld } from "./scheduler.ts";
 import type { RunningService } from "./server.ts";
 import { connect, hello, startTestService } from "./testing.ts";
 
@@ -41,6 +41,12 @@ const nightly: Schedule = {
   spec: "daily 03:00",
   target: { kind: "run", engine: "claude", prompt: "Check the build" },
   enabled: true,
+};
+
+/** A computer with Vidar's engine ready and `anthropic/claude` offered, for schedulers built by hand. */
+const vidarReady: ScheduleWorld = {
+  engines: async () => [{ id: "vidar", label: "Vidar", ok: true }],
+  models: async () => [{ ref: "anthropic/claude" }],
 };
 
 test("a schedule is stored with its next fire time, and specs the service cannot read are refused", async () => {
@@ -107,6 +113,62 @@ test("'Run now' starts the run, records the fire, and releases the run's engine 
   client.close();
 });
 
+test("a run schedule keeps one conversation: each fire is its next message, a fire while it works is held", async () => {
+  const client = await connect(service.port);
+  client.send(hello);
+  await client.request({ type: "schedule_set", schedule: { ...nightly, enabled: false } });
+  const runId = (await client.request({ type: "schedule_run_now", scheduleId: "s1" })).createdId as string;
+  await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
+
+  // Still on its turn: the fire is held, and nothing new starts or is sent.
+  expect(await client.request({ type: "schedule_run_now", scheduleId: "s1" })).toMatchObject({
+    ok: false,
+    error: "The previous turn is still working.",
+  });
+  expect(db.listScheduleFires("s1", 10)[0]).toMatchObject({ status: "held" });
+  // Busy runs are not removed either.
+  expect(await client.request({ type: "run_remove", runIds: [runId] })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("still working"),
+  });
+
+  await client.request({ type: "run_answer", runId, approvalId: "a1", allow: true });
+  await client.next("state", (s) =>
+    Boolean(s.state.schedules[0]?.fires.some((f) => f.runId === runId && f.status === "ok")),
+  );
+  // The next fire goes on in the same run: its released engine resumes with the prompt.
+  expect(await client.request({ type: "schedule_run_now", scheduleId: "s1" })).toMatchObject({
+    ok: true,
+    createdId: runId,
+  });
+  await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
+  await client.request({ type: "run_answer", runId, approvalId: "a2", allow: true });
+  const done = await client.next(
+    "state",
+    (s) => s.state.schedules[0]?.fires.filter((f) => f.status === "ok").length === 2,
+  );
+  expect(done.state.runs).toHaveLength(1);
+  expect(done.state.runs[0]).toMatchObject({ id: runId, scheduleId: "s1" });
+  const prompts = db
+    .listEvents(runId)
+    .flatMap(({ event }) => (event.kind === "message" && event.role === "user" ? [event.text] : []));
+  expect(prompts).toEqual(["Check the build", "Check the build"]);
+  expect(starts.map((start) => [start.resume?.session, start.unattended])).toEqual([
+    [undefined, true],
+    [`session-${runId}`, true],
+  ]);
+
+  // A removed run is gone with its history; the next fire starts a new one.
+  expect(await client.request({ type: "run_remove", runIds: [runId] })).toMatchObject({ ok: true });
+  await client.next("state", (s) => s.state.runs.length === 0);
+  expect(db.listEvents(runId)).toEqual([]);
+  const next = await client.request({ type: "schedule_run_now", scheduleId: "s1" });
+  expect(next).toMatchObject({ ok: true });
+  expect(next.createdId).not.toBe(runId);
+  expect(db.getRun(next.createdId as string)).toMatchObject({ scheduleId: "s1", unattended: true });
+  client.close();
+});
+
 test("a chat schedule writes to its chat and keeps the answer", async () => {
   const client = await connect(service.port);
   client.send(hello);
@@ -123,6 +185,125 @@ test("a chat schedule writes to its chat and keeps the answer", async () => {
   });
   const done = await client.next("state", (s) => s.state.schedules[0]?.fires[0]?.status === "ok");
   expect(done.state.schedules[0]?.fires[0]).toMatchObject({ chatId, detail: "echo: Daily summary (3)" });
+  client.close();
+});
+
+test("a run schedule for Vidar's agent needs a model; one stored without starts no run and turns off after three failures", async () => {
+  await service.stop();
+  service = startTestService(db, dir, model, { starts, vidarEngine: true }).service;
+  const client = await connect(service.port);
+  client.send(hello);
+  const modelless: Schedule = {
+    ...nightly,
+    spec: "every 15 minutes",
+    target: { kind: "run", engine: "vidar", prompt: "Follow the PR" },
+  };
+  expect(await client.request({ type: "schedule_set", schedule: modelless })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("needs a model"),
+  });
+
+  // Stored by an older service that did not check.
+  db.saveSchedule({
+    schedule: modelless,
+    createdAt: new Date().toISOString(),
+    nextFireAt: "2099-01-01T00:00:00.000Z",
+  });
+  // One stored without a model can still be turned off, and back on only with a model.
+  expect(
+    await client.request({ type: "schedule_set", schedule: { ...modelless, enabled: false } }),
+  ).toMatchObject({ ok: true });
+  db.saveSchedule({
+    schedule: modelless,
+    createdAt: new Date().toISOString(),
+    nextFireAt: "2099-01-01T00:00:00.000Z",
+  });
+  for (let i = 0; i < 3; i++)
+    expect(await client.request({ type: "schedule_run_now", scheduleId: "s1" })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("needs a model"),
+    });
+  const off = (
+    await client.next(
+      "state",
+      (s) => s.state.schedules[0]?.fires.length === 3 && s.state.schedules[0].schedule.enabled === false,
+    )
+  ).state;
+  expect(off.runs).toEqual([]);
+  expect(off.schedules[0]?.nextFireAt).toBeUndefined();
+  expect(off.schedules[0]?.fires.map((f) => f.status)).toEqual(["failed", "failed", "failed"]);
+  expect(off.schedules[0]?.fires[0]?.detail).toStartWith("Turned off after 3 failures in a row.");
+  client.close();
+});
+
+test("preflight: Check lists what would fail, an enabled schedule that can only fail is refused, and a fire that fails it starts nothing", async () => {
+  const client = await connect(service.port);
+  client.send(hello);
+  const gone = join(dir, "gone");
+  const broken: Schedule = {
+    ...nightly,
+    target: { kind: "run", engine: "vidar", model: "anthropic/claude-x", cwd: gone, prompt: "Follow the PR" },
+  };
+  const checked = await client.request({ type: "schedule_check", schedule: broken });
+  expect(checked.scheduleProblems).toEqual(["No anthropic account is set up.", `No folder at ${gone}.`]);
+  expect(
+    (
+      await client.request({
+        type: "schedule_check",
+        schedule: { ...nightly, target: { ...nightly.target, engine: "omp" } },
+      })
+    ).scheduleProblems,
+  ).toEqual(["The omp engine is not installed on this computer."]);
+  expect((await client.request({ type: "schedule_check", schedule: nightly })).scheduleProblems).toEqual([]);
+  expect(await client.request({ type: "schedule_set", schedule: broken })).toMatchObject({
+    ok: false,
+    error: `No anthropic account is set up. No folder at ${gone}.`,
+  });
+
+  // Stored by an older service that did not check: the fire fails before anything starts.
+  const missingFolder: Schedule = { ...nightly, target: { ...nightly.target, cwd: gone } };
+  db.saveSchedule({
+    schedule: missingFolder,
+    createdAt: new Date().toISOString(),
+    nextFireAt: "2099-01-01T00:00:00.000Z",
+  });
+  expect(await client.request({ type: "schedule_run_now", scheduleId: "s1" })).toMatchObject({
+    ok: false,
+    error: `No folder at ${gone}.`,
+  });
+  expect(starts).toEqual([]);
+  // Health shows it on Home, with the way to the schedule.
+  const failed = (await client.next("state", (s) => s.state.health.length > 0)).state.health;
+  expect(failed).toEqual([
+    {
+      id: "schedule:s1:failed",
+      kind: "schedule",
+      severity: "error",
+      title: "Nightly check",
+      detail: `No folder at ${gone}.`,
+      at: expect.any(String),
+      ref: { kind: "schedule", id: "s1" },
+    },
+  ]);
+  // Dismissed, it stays away while the cause holds.
+  expect(await client.request({ type: "health_dismiss", itemId: "schedule:s1:failed" })).toMatchObject({
+    ok: true,
+  });
+  await client.next("state", (s) => s.state.health.length === 0);
+  await client.request({ type: "schedule_run_now", scheduleId: "s1" });
+  expect((await client.next("state", (s) => s.state.schedules[0]?.fires.length === 2)).state.health).toEqual(
+    [],
+  );
+
+  // The folder is back: the next fire starts the run, and the item is gone for good.
+  mkdirSync(gone);
+  expect(await client.request({ type: "schedule_run_now", scheduleId: "s1" })).toMatchObject({ ok: true });
+  expect(starts).toHaveLength(1);
+  await client.next("state", (s) => s.state.schedules[0]?.fires[0]?.status === "started");
+  // Failing again later shows again: the dismissal ended with the cause.
+  rmSync(gone, { recursive: true, force: true });
+  await client.request({ type: "schedule_run_now", scheduleId: "s1" });
+  await client.next("state", (s) => s.state.health[0]?.id === "schedule:s1:failed");
   client.close();
 });
 
@@ -181,6 +362,9 @@ test("quota-paced work holds unknown or over-budget capacity without dispatch an
         launched.push(params.prompt);
         return "local-run";
       },
+      sendRun: () => {
+        throw Error("unexpected send");
+      },
       releaseRun: async () => {},
       createChat: () => {
         throw Error("unexpected chat");
@@ -193,6 +377,7 @@ test("quota-paced work holds unknown or over-budget capacity without dispatch an
       },
     },
     { changed: () => {}, result: () => {} },
+    vidarReady,
   );
   db.accounts.upsert({
     id: "capacity",
@@ -202,7 +387,7 @@ test("quota-paced work holds unknown or over-budget capacity without dispatch an
     order: 0,
     createdAt: new Date().toISOString(),
   });
-  scheduler.set({
+  await scheduler.set({
     ...nightly,
     enabled: false,
     quotaReserve: 20,
@@ -274,12 +459,16 @@ test("a work slot held by an exhausted five-hour window retries just after the r
           launched.push(params.prompt);
           return "run";
         },
+        sendRun: () => {
+          throw Error("unexpected send");
+        },
         releaseRun: async () => {},
         createChat: () => "chat",
         sendChat: async () => {},
         startTask: () => ({ taskId: "t", runId: "r" }),
       },
       { changed: () => changed.resolve(), result: () => {} },
+      vidarReady,
     );
     scheduler.start();
     await changed.promise;

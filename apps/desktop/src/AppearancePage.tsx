@@ -12,6 +12,7 @@ import { LANGUAGE_NAMES, msg, t } from "./i18n.tsx";
 import { TerminalIcon } from "./icons.tsx";
 import { IS_MAC, Keys } from "./keys.tsx";
 import { LookControls } from "./LookPopover.tsx";
+import { onRail, RAIL_PLACES } from "./railPlaces.ts";
 import { combosFor, SHORTCUTS, type ShortcutId, shortcutCapture, takenBy } from "./shortcuts.ts";
 import { useStore } from "./store.tsx";
 
@@ -28,7 +29,7 @@ const ACCENT_LABEL: Record<(typeof ACCENTS)[number], string> = {
 
 const LABELS = {
   theme: { system: msg("Follow the system"), light: msg("Light"), dark: msg("Dark") },
-  /** The light theme's colours; the dark theme wears the look's palette. */
+  /** The light theme's colours when the look is not Crisp; the dark theme wears the look's palette. */
   palette: {
     bone: msg("Vidar: calm neutral greys, the design line's colours"),
     graphite: msg("Graphite: neutral greys"),
@@ -132,6 +133,7 @@ export function AppearancePage() {
   const [capturing, setCapturing] = useState<ShortcutId>();
   const [confirmReset, setConfirmReset] = useState(false);
   const preferences = workspace?.preferences ?? DEFAULT_PREFERENCES;
+  const owner = (workspace?.team.me.role ?? "owner") === "owner";
 
   async function save(next: Preferences, done = "") {
     const ack = await request({ type: "preferences_set", preferences: next });
@@ -206,7 +208,7 @@ export function AppearancePage() {
     await save(parsed.data, t("Preferences imported."));
   }
 
-  const radios = <K extends "theme" | "palette" | "lineLength">(key: K, legend: string) => (
+  const radios = <K extends "theme" | "lineLength">(key: K, legend: string) => (
     <fieldset className="appearance-group">
       <legend>{legend}</legend>
       {(Object.keys(LABELS[key]) as Preferences[K][]).map((value) => (
@@ -248,7 +250,50 @@ export function AppearancePage() {
       {radios("theme", t("Theme"))}
       <h3 className="panel-subtitle">{t("Look")}</h3>
       <LookControls />
-      {radios("palette", t("Colours in the light theme"))}
+      <fieldset className="appearance-group">
+        <legend>{t("Colours in the light theme")}</legend>
+        <label className="check">
+          <input
+            type="radio"
+            name="palette"
+            checked={preferences.look.crisp}
+            onChange={() => set("look", { ...preferences.look, crisp: true })}
+          />
+          {t("Crisp: white and near-white, hairlines (the dark theme turns Crisp too)")}
+        </label>
+        {(Object.keys(LABELS.palette) as Preferences["palette"][]).map((value) => (
+          <label key={value} className="check">
+            <input
+              type="radio"
+              name="palette"
+              checked={!preferences.look.crisp && preferences.palette === value}
+              onChange={() =>
+                void save({ ...preferences, palette: value, look: { ...preferences.look, crisp: false } })
+              }
+            />
+            {t(LABELS.palette[value])}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="appearance-group">
+        <legend>{t("Places in the rail")}</legend>
+        {RAIL_PLACES.filter((place) => owner || !place.ownerOnly).map((place) => (
+          <label key={place.id} className="check">
+            <input
+              type="checkbox"
+              checked={onRail(place.id, preferences.look.places)}
+              onChange={(event) =>
+                set("look", {
+                  ...preferences.look,
+                  places: { ...preferences.look.places, [place.id]: event.target.checked },
+                })
+              }
+            />
+            {t(place.label)}
+          </label>
+        ))}
+      </fieldset>
+      <p className="muted">{t("A place off the rail still opens from Ctrl+K and from links.")}</p>
       <label className="field">
         <span className="field-label">
           {t("Text size: {percent}%", { percent: Math.round(preferences.textScale * 100) })}

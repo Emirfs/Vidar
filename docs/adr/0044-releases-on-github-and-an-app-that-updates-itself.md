@@ -59,6 +59,32 @@ conventional way instead, so the standard tool fits as it is.
 - The version lives in `apps/desktop/package.json`. `tauri.conf.json` reads it (`"version": "../package.json"`),
   and the service reports `apps/service/package.json`'s version in its status.
 
+#### The protocol window (amended 2026-12-17)
+
+A protocol bump used to lock the installed app out until it was rebuilt: the service refused every `hello`
+whose version was not its own. Now `packages/protocol` holds two numbers:
+
+- `PROTOCOL_VERSION`: the messages' version, bumped on every change to them;
+- `MIN_CLIENT_PROTOCOL`: the oldest client version the service still serves.
+
+The service welcomes a client whose `protocolVersion` is in `[MIN_CLIENT_PROTOCOL, PROTOCOL_VERSION]` and
+refuses the rest with the same "Service speaks protocol vN, client sent vM." The app does not check the
+service's version, so an app inside the window simply works with the newer service: zod drops the fields
+it does not know, and it never sends the requests it does not know.
+
+Each bump decides which kind it is:
+
+- **Additive, MIN stays:** a new optional field, a new field in a message only the service sends, a new
+  request type, a new ack field, a new service message type.
+- **Breaking, MIN rises to the new version:** a field removed or renamed, a field whose meaning changes, a
+  request field that becomes required or changes shape, a new value in an enum an older client parses (its
+  whole message would fail to parse there).
+
+`MIN_CLIENT_PROTOCOL` started at 113: 114 (`run_remove`, `RunSummary.scheduleId`) and 115 (`health`,
+`health_dismiss`, `schedule_check`) only add. A protocol bump is still marked `!` (§1); with the window it
+says "the protocol moved", and only a bump that raises `MIN_CLIENT_PROTOCOL` makes the app and the service
+move together. A second PC's worker still has to match its main service exactly (`machines.ts`).
+
 ### 3. The installer is built in Actions and signed for the updater
 
 - When a release is created, `release.yml` checks out its tag on `windows-latest`. `tauri-action` builds the

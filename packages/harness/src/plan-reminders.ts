@@ -28,14 +28,16 @@ export const PLAN_REMINDERS_MAX = 5;
 
 /**
  * The settings one session runs with: a consultation gets none; a bot (and a device's agent, which is a
- * bot) at most one reminder and no forced first plan, since every wake would pay for them.
+ * bot) at most one reminder and no forced first plan, since every wake would pay for them; an unattended
+ * session (started by a schedule, a task or a gateway) no forced first plan, since nobody reads it.
  */
 export function sessionPlanSettings(
   chosen: PlanReminderSettings,
-  session: { consult: boolean; bot: boolean },
+  session: { consult: boolean; bot: boolean; unattended?: boolean },
 ): PlanReminderSettings {
   if (session.consult) return { ...chosen, enabled: false };
-  return session.bot ? { ...chosen, max: Math.min(chosen.max, 1), firstPlan: false } : chosen;
+  if (session.bot) return { ...chosen, max: Math.min(chosen.max, 1), firstPlan: false };
+  return session.unattended ? { ...chosen, firstPlan: false } : chosen;
 }
 
 /** Changes without a plan update before a nudge. */

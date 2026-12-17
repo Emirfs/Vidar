@@ -13,25 +13,46 @@ every place once, with its `spot`:
   waiting; Home opens the Home page, the board.
 - **boxes**: Field, an icon under Boxes once the field has sites, incidents, maintenance or work orders
   (`shown`).
-- **tools**: Mail accounts, Notebook, Memory and Designs, under the divider. Artifacts is a tab of the
-  Notebook (`PLACE_FAMILIES` in `places.ts`, drawn by `PlaceTabs`).
+- **tools**: Notes under the divider, and Mail accounts, Memory and Designs once turned on. Artifacts is a
+  tab of the Notebook (`PLACE_FAMILIES` in `places.ts`, drawn by `PlaceTabs`).
 - **tabs**: Board, Bots, Agent map, Agent conversations, Artifacts. They have no icon: they are tabs of
   their place, and Ctrl+K lists them.
 - **settings**: the gear at the rail's foot. GitHub and Mail accounts are places, not Settings pages
   (`SETTINGS_PAGES` in `Settings.tsx` leaves them out), so they open without the Settings frame;
   Settings › Connections lists them and opens them as pages.
 
+Which places the rail shows is the owner's (Settings › Appearance › Places in the rail). Home, Crew, Boxes,
+Jira, GitHub, Usage and Notes are on it by default; Field, Mail accounts, Memory and Designs are off.
+`look.places` keeps only the places he switched (`{ "memory": true }`), and `onRail` (`railPlaces.ts`)
+falls back to each place's default, so a preference saved before the setting existed shows the default
+rail. A place off the rail is still in Ctrl+K and still opens from links.
+
 With the list hidden (`look.sidebar` is `rail`) the bots stand on the rail as their faces; a click opens
 the bot's chat.
 
 The **list** beside the rail holds New chat and the conversations (`ConversationList`): **Pinned** first,
-then **Chats**, newest first. A chat is pinned from its row's menu: `chat_pin` sets `ChatSummary.pinned`,
-which the service keeps in the chat's row, so every window agrees. The search button shows the filter and
-the grouping: by project (folders and topics), status or date. Each row is one line (`RowLine`): the
-conversation's face (`chatFace`: a bot's chat in its bot's colour, a box's in its box's, any other grey),
-its title, bold while it has news, and at the right how long its agent has worked ("0:42"), "question"
-while it waits on you, or when it last moved. A thin bar at the row's left edge is blue while it works and
-amber while it waits.
+then **Chats**, newest first, the bots' and boxes' chats among them with their faces. A chat is pinned from
+its row's menu: `chat_pin` sets `ChatSummary.pinned`, which the service keeps in the chat's row, so every
+window agrees. The search button shows the filter and the grouping: newest first, or by project (folders
+and topics). Working, waiting and done are not groupings here: Home's lanes show them. Each row is one line
+(`RowLine`): the conversation's face (`chatFace`: a bot's chat in its bot's colour, a box's in its box's,
+any other grey), its title, bold while it has news, and at the right how long its agent has worked
+("0:42"), "question" while it waits on you, or when it last moved. A thin bar at the row's left edge is
+blue while it works, amber while it waits and red when the run failed.
+
+Three folds keep the list short (`foldList` in `listFolds.ts`, tested in `listFolds.test.ts`):
+
+- A schedule's runs (`RunSummary.scheduleId`) are one row named after the schedule, with a clock. A
+  follow-up schedule keeps one run, so the row is usually that run; with more, it shows the newest one's
+  face and state and opens to the rest.
+- What has not moved for 14 days goes under **Older** at the foot, folded, unless it is pinned or waits for
+  you.
+- Failed runs leave the rest and gather in one folded row at the very bottom, "3 failed", red. **Clear**
+  asks once in place, then sends `run_remove` with all of them. A run's own menu has Delete too, with the
+  same question, while the run rests.
+
+Folder and topic headings start open and the three folds start closed; which ones you flipped is kept in
+`localStorage` as `vidar.sidebar.folded` (`useFolded`). While you type in the filter, everything is open.
 
 "News" comes from `seen.ts`: one store per window of when each conversation was last looked at. The shell
 marks whatever its panes show as seen; anything that moved since is news, in the list and as a ✓ on its tab.

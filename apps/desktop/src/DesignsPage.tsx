@@ -5,7 +5,6 @@
  * long. A new one opens in its pane; a design opens with a click (Shift: beside this pane, Ctrl: a new tab).
  */
 import { useState } from "react";
-import { AsciiScene } from "./AsciiIntro.tsx";
 import { t } from "./i18n.tsx";
 import { ChevronIcon, MoreIcon } from "./icons.tsx";
 import { useMenu } from "./menu.tsx";
@@ -216,7 +215,6 @@ export function DesignsPage() {
       {error && <p className="inline-error">{error}</p>}
       {designs.length === 0 && (
         <div className="empty">
-          {!all.length && <AsciiScene scene="mark" />}
           <strong>{all.length ? t("Nothing matches") : t("No designs yet")}</strong>
           <span className="muted">
             {all.length

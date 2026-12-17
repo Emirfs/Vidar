@@ -38,6 +38,10 @@ bun run dev:web       # the desktop UI in the browser
   becomes the commit on `main`, and release-please reads it to choose the next version and write the
   changelog (ADR 0044): `feat` and `fix` make a patch release, `!` (`feat!: …`) a minor one. A pull request
   that changes `PROTOCOL_VERSION` must carry `!`; the `pr-title` check says so.
+- A `PROTOCOL_VERSION` bump also decides `MIN_CLIENT_PROTOCOL` (ADR 0044, the protocol window): an additive
+  change (a new optional field, a new request type, a new ack field) keeps it, so the installed app goes on
+  working with the newer service; a change that removes, renames or changes the meaning of a field, or adds a
+  value to an enum the app parses, raises it to the new version.
 - Add or update tests for what you change.
 - Run the checks before you push:
 

@@ -84,3 +84,47 @@ A slider previews at once and saves when it rests. The tab strip's **Görünüm*
   Ctrl+B); the new shell gives it the prototype's rail and chats list.
 - The prototype's other parts (one chat per tab with state marks, the right panel, Home's live cards, the
   per-turn thread with durations, the composer's chips and popovers, faces that blink) are separate changes.
+
+## Amendment (2026-12-17): Crisp is the default, the rail is the owner's, the intro is gone
+
+After living with the glass the owner found it too much: the palettes looked good in the picker and tiring
+in use, and the start screen's animated fang V read as decoration. He swiped through twelve product sites
+(screenshots kept out of git). He liked Linear, Raycast, Warp, Superhuman, Arc, Conductor, Notion and
+Cursor, and disliked Things, Zed, Granola and Claude. The liked set shares one pattern: crisp, product UI
+first, near-monochrome dark surfaces split by hairlines, high-contrast type, colour kept for state. The
+disliked set is soft, warm, beige or playful-light.
+
+### 1. Crisp, in both themes
+
+`Look.crisp` (protocol 116, a new optional field that reads as `true` when missing) turns on **Crisp**: solid
+neutral panes on a near-black ground in the dark theme and on a near-white one in the light theme, panes
+told apart by hairlines, one restrained indigo accent, the state colours only for live, waiting, done and
+error, no wallpaper and never a `backdrop-filter`, whatever the glass, blur and wallpaper values say. Its
+values are in `docs/design-line.md` ("Crisp, the default"). Looks saved before it read as Crisp, so the
+owner sees it without changing anything.
+
+- The Look panel lists Crisp first, then the six glass palettes. Picking a glass palette turns Crisp off; the
+  glass, blur and wallpaper controls show only then, and only in the dark theme. Appearance's light colours
+  list Crisp first too; picking a light palette turns Crisp off.
+- One switch covers both themes: Crisp is one look with a dark and a light face, as in the products it
+  follows.
+- `DEFAULT_LOOK` is now solid and still (glass 1, blur 0, wallpaper off), so a glass palette picked fresh
+  starts solid and the sliders bring the glass back. §3's default of 30 px blur no longer applies.
+- An older app (protocol 113 to 115) drops `crisp` and `places` as unknown fields and draws its own palette
+  from the same look, so no message breaks; `MIN_CLIENT_PROTOCOL` stays.
+- Type: Geist throughout. The greeting moves from a serif to Geist 600; titles track a little tighter.
+  Sizes and spacing stay.
+
+### 2. The rail's places are a choice
+
+`Look.places` (protocol 116, optional) records the places the owner turned on or off the rail by id; a place
+not listed keeps its default. The defaults: Home, Crew, Boxes, Jira, GitHub, Usage and Notes on, Field, Mail
+accounts, Memory and Designs off (`apps/desktop/src/railPlaces.ts`). Settings › Appearance › Places in the
+rail switches them. A place off the rail still opens from Ctrl+K and from links. This amends ADR 0045's rail.
+
+### 3. The character pictures are gone
+
+`AsciiIntro.tsx` (the fang V settling out of noise, the fog over the start screen and the pictures on empty
+pages) and `asciiArt.ts` are removed with their styles and their learn note. The start screen keeps the
+greeting and the composer, still; the splash shows the wordmark and the connection on a flat ground. This
+amends ADR 0030's "characters as weather" for these pictures; the working wave and the ramp stay.

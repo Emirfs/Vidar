@@ -58,4 +58,5 @@ export const PLACES: Readonly<Record<string, string>> = {
   "What waits for you, your day and your team": "Sizi bekleyenler, gününüz ve ekibiniz",
   "What agents cost, and how much of each plan is left": "Ajanların maliyeti ve her planda ne kadar kaldığı",
   "waiting for you": "sizi bekliyor",
+  problems: "sorun",
 };

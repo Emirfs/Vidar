@@ -15,6 +15,7 @@ import {
   type WorkspaceState,
 } from "@vidar/protocol";
 import { useEffect, useState } from "react";
+import { botHue, Face } from "./Face.tsx";
 import { plural, t } from "./i18n.tsx";
 import { EditIcon, MoreIcon, PlusIcon, RunsIcon, TrashIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
@@ -175,14 +176,22 @@ function TaskCard({
               → {userName(task.assigneeId, workspace)}
             </span>
           )}
-          {task.botId && (
-            <span className="task-label task-bot" title={t("Handed to a bot")}>
-              🤖 @{workspace?.bots.find((b) => b.id === task.botId)?.handle ?? "bot"}
-            </span>
-          )}
+          {task.botId && <TaskBot botId={task.botId} />}
         </span>
       </button>
     </li>
+  );
+}
+
+/** The bot a task was handed to: its face and handle. */
+function TaskBot({ botId }: { botId: string }) {
+  const { workspace } = useStore();
+  const bot = workspace?.bots.find((b) => b.id === botId);
+  return (
+    <span className="task-label task-bot" title={t("Handed to a bot")}>
+      {bot && <Face hue={botHue(bot, workspace?.devices.list ?? [])} mood="awake" seed={bot.id} size="xs" />}@
+      {bot?.handle ?? "bot"}
+    </span>
   );
 }
 

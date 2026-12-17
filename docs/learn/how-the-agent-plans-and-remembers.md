@@ -66,8 +66,9 @@ Limits, on purpose:
 
 ## 5. Compaction (`compaction.ts`)
 
-Every model call reports how many tokens its prompt used. When that passes 75% of the model's context
-window (from the model list, 128,000 if unknown), the next call first **compacts**:
+Every model call reports how many tokens its prompt used. Before the next call the loop adds a rough
+estimate of what came since (the answer and the tool results just added). When that passes 75% of the
+model's context window (from the model list, 128,000 if unknown), the call first **compacts**:
 
 ```text
 [user, assistant, result, assistant, result, …, assistant, result]
@@ -78,7 +79,8 @@ The cut always falls right before a user or an assistant message, never between 
 result. One extra model call, without tools, reads the older part as a plain transcript and writes a
 summary with fixed sections (goal, instructions, done, files and facts, decisions, open work). The
 summary, the current plan and, when needed, your latest message word for word replace the older part.
-A `compacted` event shows as a divider in the timeline.
+A `compacted` event shows as a divider in the timeline. When the provider refuses a call as too long
+anyway, see "What happens when the conversation does not fit?".
 
 ## 6. Helpers (`subagents.ts`)
 

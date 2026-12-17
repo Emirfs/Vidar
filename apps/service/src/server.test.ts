@@ -13,7 +13,7 @@ import { join } from "node:path";
 import type { RunStart } from "@vidar/engines";
 import type { AssistantMessage, CallRequest } from "@vidar/llm";
 import { scriptedAnswer, textBlock, toolCallBlock } from "@vidar/llm/testing";
-import { type Layout, PROTOCOL_VERSION, type ServiceMessage } from "@vidar/protocol";
+import { type Layout, MIN_CLIENT_PROTOCOL, PROTOCOL_VERSION, type ServiceMessage } from "@vidar/protocol";
 import { MIGRATIONS, openDatabase, type ServiceDatabase } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import type { RunningService } from "./server.ts";
@@ -88,6 +88,22 @@ test("a client from another protocol version is told why and disconnected", asyn
   client.send({ ...hello, protocolVersion: PROTOCOL_VERSION + 1 });
   expect(await client.next("error")).toMatchObject({ code: "protocol_mismatch" });
   expect(await client.closed).toBe(4001);
+});
+
+test("an older client within the protocol window gets its state; one older than the window is refused", async () => {
+  const older = await connect();
+  older.send({ ...hello, protocolVersion: MIN_CLIENT_PROTOCOL });
+  expect(await older.next("welcome")).toMatchObject({ protocolVersion: PROTOCOL_VERSION });
+  expect((await older.next("state")).state).toMatchObject({ projects: [], runs: [] });
+  older.close();
+
+  const tooOld = await connect();
+  tooOld.send({ ...hello, protocolVersion: MIN_CLIENT_PROTOCOL - 1 });
+  expect(await tooOld.next("error")).toMatchObject({
+    code: "protocol_mismatch",
+    message: `Service speaks protocol v${PROTOCOL_VERSION}, client sent v${MIN_CLIENT_PROTOCOL - 1}.`,
+  });
+  expect(await tooOld.closed).toBe(4001);
 });
 
 test("requests before hello and malformed frames get errors, not silence", async () => {

@@ -5,7 +5,14 @@
  */
 import { join } from "node:path";
 import { budgetViews, decide, findLogs, type LogKind, localDay, type Pricer, readLog } from "@vidar/ledger";
-import { type CallRequest, type Llm, type ModelCall, refusedCall } from "@vidar/llm";
+import {
+  type Account,
+  type AssistantMessage,
+  type CallRequest,
+  type Llm,
+  type ModelCall,
+  refusedCall,
+} from "@vidar/llm";
 import {
   type Budget,
   type BudgetView,
@@ -57,6 +64,8 @@ export function scopeLabel(budget: Budget, llm: Llm): string {
 export class Ledger {
   /** Called when usage or budgets change, so clients get a new state. */
   onChange: () => void = () => {};
+  /** Hears how each metered call ended on the account that served it last (Health follows refused accounts). */
+  onCallEnd: (account: Account, message: AssistantMessage) => void = () => {};
   private importedAt: string | undefined;
   private importing: Promise<void> | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -185,7 +194,11 @@ export class Ledger {
       for (const account of llm.accounts()) if (!shared.has(account.id)) skipAccounts.add(account.id);
     const call = llm.call(skipAccounts.size > 0 ? { ...request, skipAccounts } : request);
     void call.result().then(
-      (message) => this.record(request, message, call.account(), userId, memoryUser !== undefined),
+      (message) => {
+        const account = call.account();
+        if (account) this.onCallEnd(account, message);
+        this.record(request, message, account, userId, memoryUser !== undefined);
+      },
       () => {},
     );
     return call;

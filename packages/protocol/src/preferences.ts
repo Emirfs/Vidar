@@ -16,12 +16,21 @@ export const PALETTES = ["bone", "graphite", "slate", "black", "sand"] as const;
 export const LOOK_PALETTES = ["night", "aurora", "sunset", "forest", "lavender", "graphite"] as const;
 export const GLASS_MIN = 0.2;
 export const BLUR_MAX = 60;
+/** A place's id on the sidebar's rail (`home`, `crew`, `field` …); the desktop app lists them. */
+export const RailPlaceId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 
 /**
  * The glass look (ADR 0046), applied in the dark theme: panes as tinted glass over a coloured wallpaper.
  * glass is how opaque a pane is (1 = solid); blur 0 turns the backdrop blur off, for a weak graphics card.
  */
 export const Look = z.object({
+  /**
+   * The Crisp look (ADR 0046, amended 2026-12-17), in both themes: solid near-black or near-white panes split
+   * by hairlines, one restrained accent, no wallpaper and no blur. Off, the dark theme wears `palette` as
+   * glass and the light theme `Preferences.palette`. Looks saved before Crisp existed read as Crisp, the
+   * new default.
+   */
+  crisp: z.boolean().default(true),
   palette: z.enum(LOOK_PALETTES),
   glass: z.number().min(GLASS_MIN).max(1),
   blur: z.number().int().min(0).max(BLUR_MAX),
@@ -35,18 +44,29 @@ export const Look = z.object({
   sidebar: z.enum(["full", "rail", "none"]),
   /** The pane and card corner radius in pixels. */
   corners: z.union([z.literal(6), z.literal(12), z.literal(18)]),
+  /**
+   * Places shown on (true) or taken off (false) the sidebar's rail, by id; a place not listed keeps the
+   * app's default for it. A place off the rail still opens from Ctrl+K and links.
+   */
+  places: z
+    .record(RailPlaceId, z.boolean())
+    .refine((map) => Object.keys(map).length <= 40, "At most 40 rail places.")
+    .default({}),
 });
 export type Look = z.infer<typeof Look>;
 
+/** Crisp, solid and still: the glass options only matter once a glass palette is chosen. */
 export const DEFAULT_LOOK: Look = {
+  crisp: true,
   palette: "night",
-  glass: 0.5,
-  blur: 30,
-  wallpaper: true,
+  glass: 1,
+  blur: 0,
+  wallpaper: false,
   chatStyle: "reader",
   thinking: "fold",
   sidebar: "full",
   corners: 12,
+  places: {},
 };
 
 /** The languages the app's own text comes in. */

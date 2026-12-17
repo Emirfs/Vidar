@@ -133,9 +133,7 @@ test("a new bot starts off, in its own folder, with its own chat", () => {
   expect(view).toMatchObject({ enabled: false, state: "off", chatId: "chat-1", cards: 0 });
   expect(view.workspace).toBe(join(dir, "bots", "support"));
   expect(existsSync(view.workspace)).toBe(true);
-  expect(created).toEqual([
-    { model: "fake/echo-1", cwd: view.workspace, title: "🤖 Support", forward: false },
-  ]);
+  expect(created).toEqual([{ model: "fake/echo-1", cwd: view.workspace, title: "Support", forward: false }]);
   expect(() =>
     bots.create({
       name: "Other",

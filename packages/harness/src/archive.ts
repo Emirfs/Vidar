@@ -71,6 +71,42 @@ export const PRUNE_MIN_SAVED_CHARS = 80_000;
 const KEEP_WHOLE: ReadonlySet<string> = new Set(["load_tools", "skill"]);
 
 /**
+ * The most of one tool result the model reads where it enters the conversation (about 4k tokens), whatever
+ * the tool: a batch of parallel reads at their own caps (read 60k, grep 40k…) could otherwise fill the
+ * window in one step. The whole result goes to the archive; the model gets its start and end.
+ */
+export const TOOL_OUTPUT_CHARS = 16_000;
+/** Of `TOOL_OUTPUT_CHARS`, what the end keeps: errors and summaries tend to come last. */
+const TOOL_OUTPUT_TAIL = 4_000;
+
+/**
+ * `text` as the model reads it: whole up to `TOOL_OUTPUT_CHARS`; above, archived whole as a one-message part
+ * (`ctx:<id>#0`) with its start and end kept and a line saying how to get the middle. `context_get` is
+ * exempt (it is how the rest comes back, under its own cap), and so are `KEEP_WHOLE` results.
+ */
+export function budgetedOutput(
+  text: string,
+  toolName: string,
+  archive: ContextArchive,
+  sessionId: string,
+): string {
+  if (text.length <= TOOL_OUTPUT_CHARS || toolName === "context_get" || KEEP_WHOLE.has(toolName)) return text;
+  const id = archive.put(sessionId, [
+    {
+      role: "toolResult",
+      toolCallId: "",
+      toolName,
+      content: [{ type: "text", text }],
+      isError: false,
+      timestamp: Date.now(),
+    },
+  ]);
+  const head = TOOL_OUTPUT_CHARS - TOOL_OUTPUT_TAIL;
+  const left = text.length - TOOL_OUTPUT_CHARS;
+  return `${text.slice(0, head)}\n… [${left} characters left out here: the whole result is archived word for word as ctx:${id}#0; context_get brings it back.] …\n${text.slice(-TOOL_OUTPUT_TAIL)}`;
+}
+
+/**
  * Archives large tool results and puts a one-line stub in their place. Never archived: results the model
  * has not read yet (after the last assistant message), the newest `PRUNE_PROTECT_CHARS` of tool output, and
  * `KEEP_WHOLE` results. Undefined when that would free less than `PRUNE_MIN_SAVED_CHARS`.

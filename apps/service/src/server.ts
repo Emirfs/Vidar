@@ -38,6 +38,7 @@ import {
   JIRA_DEFAULT_INTERVAL_MINUTES,
   type MachineInfo,
   type MachineModel,
+  MIN_CLIENT_PROTOCOL,
   OWNER_USER_ID,
   PROTOCOL_VERSION,
   type Preferences,
@@ -94,11 +95,13 @@ import { Gates } from "./gates.ts";
 import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";
 import { GitOperations, readGit } from "./git.ts";
 import { GithubManager } from "./github.ts";
+import { Health } from "./health.ts";
 import { Inbox } from "./inbox.ts";
 import { InfraScanner } from "./infra-health.ts";
 import { JiraManager, type JiraManagerOptions } from "./jira.ts";
 import { Layouts } from "./layouts.ts";
 import type { Ledger } from "./ledger.ts";
+import { onFailure } from "./log.ts";
 import { LookPages } from "./look.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
 import { MailManager } from "./mail.ts";
@@ -121,7 +124,7 @@ import { changeRepository, inspectRepository } from "./repository.ts";
 import { RepositoryScanner } from "./repository-scan.ts";
 import { RETRO_WATCH_MINUTES, Retro, retroFixPrompt } from "./retro.ts";
 import { RolloutManager } from "./rollouts.ts";
-import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
+import { RequestError, RunManager, type RunManagerOptions, UNUSED_FAILURE_DAYS } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
 import { SERVICE_CHECKOUT } from "./self-update.ts";
 import { adoptDownloads, CAD_PATH, SolidCraft } from "./solidcraft.ts";
@@ -496,6 +499,7 @@ export function startService({
       budgets: ledger.budgets(mine),
       spendToday: ledger.spendToday(mine),
       schedules: owner ? scheduler.views() : [],
+      health: owner ? health.items() : [],
       telegram: owner
         ? telegramView
         : { state: telegramView.state, notify: telegramView.notify, voiceReplies: false },
@@ -1348,7 +1352,7 @@ export function startService({
       model: source.model,
       ...(source.accountId ? { accountId: source.accountId } : {}),
       ...(text === undefined ? {} : { text }),
-      title: `📟 ${device.label}`,
+      title: device.label,
       context: espDevices.chatContext(deviceId),
       linked: (chatId) => espDevices.setChat(deviceId, chatId),
       // Written from the device's topic, so answered there, like the gateway's own chat.
@@ -2180,6 +2184,10 @@ export function startService({
     db,
     {
       startRun: (params) => runs.start(params),
+      sendRun: (runId, prompt, model, accountId) => {
+        if (model !== undefined || accountId !== undefined) runs.setModel(runId, model, accountId);
+        runs.send(runId, prompt);
+      },
       releaseRun: (runId) => runs.release(runId),
       createChat: (params) => chats.create(params),
       sendChat: (chatId, text) => chats.send({ chatId, text }),
@@ -2189,7 +2197,16 @@ export function startService({
       changed: publishState,
       result: (schedule, fire) => inbox.scheduleResult(schedule, fire),
     },
+    {
+      // Asked once at start; a fire missed while the service was down waits for the answer.
+      engines: () => engineCheck,
+      models: () =>
+        modelsMessage().then((m) => (m.type === "models" && m.models.length > 0 ? m.models : undefined)),
+    },
   );
+  const health = new Health({ db, accounts: () => llm.accounts(), changed: publishState });
+  ledger.onCallEnd = (account, message) => health.callEnded(account, message);
+  const stopHearingFailures = onFailure((failure) => health.failed(failure));
 
   const gatewayChanged = () => {
     publishState();
@@ -2313,7 +2330,7 @@ export function startService({
     console.log(`Marked ${interrupted.length} run(s) from the last session as interrupted.`);
   tasks.interrupted(interrupted);
 
-  void Promise.all(
+  const engineCheck = Promise.all(
     engines.map(async (engine): Promise<EngineInfo> => {
       try {
         return { id: engine.id, label: engine.label, ...(await engine.available()) };
@@ -2325,7 +2342,23 @@ export function startService({
     engineInfo = info;
     refreshOfferedModels();
     publishState();
+    return info;
   });
+
+  /** Deletes runs that failed without using a token over `UNUSED_FAILURE_DAYS` ago: at start, then daily. */
+  const pruneUnusedRuns = () =>
+    void runs.pruneUnusedFailures().then(
+      (ids) => {
+        for (const runId of ids) runControls.unpin(runId);
+        if (ids.length > 0)
+          console.log(
+            `Removed ${ids.length} run(s) that failed without using a token over ${UNUSED_FAILURE_DAYS} days ago.`,
+          );
+      },
+      (error: unknown) => console.warn("Removing old unused runs failed:", error),
+    );
+  pruneUnusedRuns();
+  const runPrune = setInterval(pruneUnusedRuns, 86_400_000);
 
   /**
    * What the tester's soul.md is drafted from (ADR 0042 §2): the user's prompts in imported Claude Code
@@ -2930,6 +2963,10 @@ export function startService({
       case "run_stop":
         await runs.stop(request.runId);
         return undefined;
+      case "run_remove":
+        await runs.remove(request.runIds);
+        for (const runId of request.runIds) runControls.unpin(runId);
+        return undefined;
       case "run_open":
         send(ws, { type: "run_history", runId: request.runId, events: db.listEvents(request.runId) });
         return undefined;
@@ -3345,7 +3382,12 @@ export function startService({
       case "voice_test":
         return { text: await voice.test() };
       case "schedule_set":
-        scheduler.set(request.schedule);
+        await scheduler.set(request.schedule);
+        return undefined;
+      case "schedule_check":
+        return { scheduleProblems: await scheduler.check(request.schedule) };
+      case "health_dismiss":
+        health.dismiss(request.itemId);
         return undefined;
       case "schedule_remove":
         scheduler.remove(request.scheduleId);
@@ -3969,7 +4011,8 @@ export function startService({
         return;
       }
       if (message.type === "hello") {
-        if (message.protocolVersion !== PROTOCOL_VERSION) {
+        // An older client within the window is served: every bump since its version only added (`MIN_CLIENT_PROTOCOL`).
+        if (message.protocolVersion < MIN_CLIENT_PROTOCOL || message.protocolVersion > PROTOCOL_VERSION) {
           send(ws, {
             type: "error",
             code: "protocol_mismatch",
@@ -4208,6 +4251,8 @@ export function startService({
       clearInterval(testerWatch);
       clearInterval(retroTimer);
       clearInterval(modelRefresh);
+      clearInterval(runPrune);
+      stopHearingFailures();
       await headless.stop();
       logins.cancelAll();
       gitOperations.cancelAll();

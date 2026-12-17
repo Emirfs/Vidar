@@ -22,6 +22,13 @@ the board, Git, settings and the conversation all turn to glass without a rule o
 paints the wallpaper on `body`, gives `.pane` its `backdrop-filter` (only while `data-blur="on"` and the glass
 is not solid) and makes the tab bar and status bar clear.
 
+**Crisp, the default.** `look.crisp` (on unless the owner picks a glass palette) wins over all of that:
+`applyLook` sets `data-finish="crisp"`, leaves `data-look` off, and writes `data-wallpaper="off"`,
+`data-glass="solid"` and `data-blur="off"` whatever the sliders hold; `applyPreferences` sets
+`data-palette="crisp"` so no light palette's own rules apply either. `look.css` then gives the design line's
+tokens Crisp's values in each theme (`:root[data-finish="crisp"]` and its `[data-theme="dark"]` twin), and
+every rule that adds a `backdrop-filter` keys on `data-look` or `data-blur="on"`, so Crisp never blurs.
+
 **Why blur 0 is not `blur(0px)`.** Any `backdrop-filter`, even of zero, makes the browser read back and
 composite what is under the pane on every frame something changes there. On a weak graphics card that was
 the cost ADR 0043 removed. So blur 0 sets `data-blur="off"` and the rule that adds the filter no longer

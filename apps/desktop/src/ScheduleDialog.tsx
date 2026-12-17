@@ -1,7 +1,8 @@
 /**
  * Create or edit a schedule: a name, when it fires, and what it does (start a run, write to a chat, or
  * create a task and start it: an autopilot). The service reads the timing and refuses what it cannot read;
- * the error shows next to Save.
+ * the error shows next to Save. Check asks the service's preflight (`schedule_check`) without saving: the
+ * engine, the model and its account, the folder, the chat. Its answer stands until a field changes.
  */
 import type { EngineId, Schedule, ScheduleTarget } from "@vidar/protocol";
 import { useEffect, useId, useRef, useState } from "react";
@@ -94,6 +95,15 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
   };
 
   const save = useAction(() => request({ type: "schedule_set", schedule: build() }), onClose);
+  // What the schedule is, apart from its id (a new one gets a fresh id on every build).
+  const shape = JSON.stringify({ ...build(), id: "" });
+  const [checked, setChecked] = useState<{ shape: string; problems: string[] }>();
+  const check = useAction(async () => {
+    const ack = await request({ type: "schedule_check", schedule: build() });
+    if (ack.ok) setChecked({ shape, problems: ack.scheduleProblems ?? [] });
+    return ack;
+  });
+  const problems = checked?.shape === shape ? checked.problems : undefined;
   const submit = () => {
     if (valid && !save.busy) void save.trigger();
   };
@@ -350,14 +360,35 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
           {t("On: fire at its times")}
         </label>
 
+        {problems &&
+          (problems.length === 0 ? (
+            <p className="field-hint schedule-check" role="status">
+              {t("Ready")}
+            </p>
+          ) : (
+            <ul className="inline-error schedule-check" role="status">
+              {problems.map((problem) => (
+                <li key={problem}>{problem}</li>
+              ))}
+            </ul>
+          ))}
+
         <div className="dialog-actions">
-          {save.error && (
+          {(save.error ?? check.error) && (
             <span className="inline-error" role="alert">
-              {save.error}
+              {save.error ?? check.error}
             </span>
           )}
           <button type="button" className="button button-secondary" onClick={onClose}>
             {t("Cancel")}
+          </button>
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={!valid || check.busy}
+            onClick={() => void check.trigger()}
+          >
+            {check.busy ? t("Checking…") : t("Check")}
           </button>
           <button type="submit" className="button button-primary" disabled={!valid || save.busy}>
             {save.busy ? t("Saving…") : t("Save")}

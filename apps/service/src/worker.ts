@@ -347,6 +347,7 @@ export class WorkerLink {
               prompt: message.prompt,
               ...(message.cwd === undefined ? {} : { cwd: message.cwd }),
               ...(message.model === undefined ? {} : { model: message.model }),
+              ...(message.unattended ? { unattended: true } : {}),
             });
           }
         } catch (error) {

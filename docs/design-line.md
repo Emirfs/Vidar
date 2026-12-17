@@ -1,9 +1,10 @@
 # Design line
 
-The values behind ADR 0043's opaque sheets, as first set for the dark theme. Since ADR 0046 the dark theme
-wears the glass look over them ("The glass look" at the end); the light theme keeps its palettes on the same
-structure. Every rule in `apps/desktop/src/styles.css` should paint with these tokens, never with a raw
-colour. Names are the CSS custom properties to use.
+The values behind ADR 0043's opaque sheets, as first set for the dark theme. Since ADR 0046's amendment of
+2026-12-17 both themes default to **Crisp** ("Crisp, the default" below), which gives these tokens its own
+values; a glass palette ("The glass look" at the end) or a light palette replaces it only when the user picks
+one. Every rule in `apps/desktop/src/styles.css` should paint with these tokens, never with a raw colour.
+Names are the CSS custom properties to use.
 
 ## Tones
 
@@ -41,7 +42,8 @@ colour. Names are the CSS custom properties to use.
   editors, diffs, file contents, program output) and the characters; nothing else (ADR 0043, amended
   2026-12-15). Ids, SHAs, paths, file names, versions and columns of numbers use `--font` with
   `font-variant-numeric: tabular-nums` (`.num`).
-- `--font-brand`: Cinzel, for the wordmark and the start screen's greeting (30 px) only.
+- `--font-brand`: Cinzel, for the wordmark, and the start screen's greeting (30 px) in the Bone palette only.
+  Crisp sets the greeting in Geist 600 (below).
 - Sentence case everywhere; labels are words ("Flow", "Changes"), not capitals.
 
 ## Shape and size
@@ -75,8 +77,9 @@ animation, no canvas faster than 14 fps.
 
 ## Characters
 
-- Ramp: `. : - = + *` (the start screen's mark keeps the longer ` .:-=+*#%@`).
-- Start screen: the fang V and a faint field at the bottom (`#2f2f35`), drawn once and stepped slowly.
+- Ramp: `. : - = + *`.
+- Start screen: no picture. The greeting and the composer, still (the fang V intro and its fog were removed on
+  2026-12-17, ADR 0046's amendment).
 - Working: the wave beside a short label ("Compiling · 31 s"), `*` in `--live` for a working row or tab.
 - A device's last hours: one line, `!` for an outage, in `--meta`.
 - Composer: a still corner of characters at `#3e3e45`, decoration only and hidden from screen readers.
@@ -96,11 +99,59 @@ animation, no canvas faster than 14 fps.
 - **Git:** Fork's layout; lanes in `--live`, a warm orange and a soft pink, HEAD as a ring, branch labels in
   their lane's colour.
 
+## Crisp, the default (ADR 0046, amended 2026-12-17)
+
+Near-monochrome neutral surfaces, panes told apart by hairlines rather than blur or tone, high-contrast text,
+one restrained accent, and colour only for state (live, waiting, done, error). No wallpaper and no
+`backdrop-filter`, whatever the glass sliders hold. `look.css` sets these under `:root[data-finish="crisp"]`
+(light) and `:root[data-finish="crisp"][data-theme="dark"]`; `data-palette` is `crisp` so no palette's own
+rules apply.
+
+| Token | Dark | Light | Use |
+| --- | --- | --- | --- |
+| `--ground` | `#08090a` | `#f6f6f7` | Behind the panes; the rail and the chat list sit on it |
+| `--side` | `#08090a` | `#f6f6f7` | The sidebar: the ground itself, its right hairline (`--line`) the only edge |
+| `--page` | `#0f1012` | `#ffffff` | Panes |
+| `--rise` | `#16171a` | `#ffffff` | A step above the page |
+| `--raised` | `rgb(255 255 255 / 0.04)` | `rgb(0 0 0 / 0.035)` | Row tints, folded tool calls |
+| `--hover` | `#1c1d21` | `#ececee` | Hover, the owner's bubble |
+| `--active` | `rgb(255 255 255 / 0.08)` | `rgb(0 0 0 / 0.06)` | The chosen row or segment |
+| `--chip` | `#232429` | `#e9e9ec` | Chips |
+| `--well` | `#141518` | `#fafafa` | The composer, wells |
+| `--control` | `#2e3036` | `#d4d5d9` | Control borders |
+| `--line` | `#1f2024` | `#e6e6e9` | Hairlines: pane heads, the sidebar's edge, the composer and bubble edges |
+| `--rule` | `rgb(255 255 255 / 0.06)` | `rgb(0 0 0 / 0.06)` | Row rules inside a page |
+| `--edge` | `rgb(255 255 255 / 0.08)` | `rgb(0 0 0 / 0.09)` | Pane edges (inset 1 px) |
+| `--float` | `#131417` | `#ffffff` | Menus, pickers, dialogs, with a 1 px edge and a shadow |
+
+| Token | Dark | Light | Contrast on `--page` |
+| --- | --- | --- | --- |
+| `--text` | `#f4f5f6` | `#111113` | 17.4:1 / 18.9:1 |
+| `--text-2` | `#cfd1d6` | `#2c2d31` | 12.5:1 / 13.8:1 |
+| `--muted` | `#a2a5ad` | `#5b5d65` | 7.7:1 / 6.6:1 |
+| `--meta` | `#7d8089` | `#6c6e76` | 4.8:1 / 5.1:1 |
+
+| Token | Dark | Light | Use |
+| --- | --- | --- | --- |
+| `--signal` (accent, "Auto") | `#7c8aff` | `#4c57d6` | Focus, selection, the chosen palette tile; a user's own accent wins |
+| `--live` | `#7c8aff` | `#4c57d6` | The accent: something works now |
+| `--attention` | `#e8a33d` | `#a85b00` | Waiting for the owner |
+| `--done` | `#4cc38a` | `#1d7f45` | Done |
+| `--error` | `#f16a6f` | `#cf2f37` | Errors and removed lines |
+
+Primary buttons (Send) stay `--text` on `--ground`, as on the design line: the accent is not a fill.
+
+Type and chrome under Crisp: Geist throughout; the start screen's greeting in Geist 600 at 26 px with
+`-0.025em` (instead of the system serif at 34 px); page titles `-0.022em`; pane and tab titles `-0.005em`.
+Sizes, row heights and spacing are the design line's: the liked references (Linear, Raycast, Conductor) run
+the same 13 px chrome and 30 to 32 px rows, so only the tracking tightened. The composer and the owner's
+bubble take a 1 px hairline (`--line`, `--edge`) instead of a tone step alone.
+
 ## The glass look (ADR 0046)
 
-In the dark theme `apps/desktop/src/styles/look.css` re-points the tokens above to the look's values. The
-user's look preference sets the palette, the glass (`--look-glass`), the blur (`--look-blur`) and the
-corners (`--pane-radius`).
+With a glass palette chosen (`look.crisp` off), in the dark theme `apps/desktop/src/styles/look.css`
+re-points the tokens above to the look's values. The user's look preference sets the palette, the glass
+(`--look-glass`), the blur (`--look-blur`) and the corners (`--pane-radius`).
 
 | Token | Value | Use |
 | --- | --- | --- |
@@ -126,7 +177,8 @@ corners (`--pane-radius`).
 | Grafit (graphite) | `#26262c` | `#1d1d22` | `#2c2c33` | `#0a0a0b` | `#e4e4e7` |
 
 - Panes: `backdrop-filter: blur(--look-blur) saturate(1.5)`, an inset `--edge` and a soft drop shadow. Blur 0
-  or glass 1 drops the filter altogether.
+  or glass 1 drops the filter altogether. A glass palette picked fresh starts solid (glass 1, blur 0,
+  wallpaper off, the defaults since Crisp); the sliders bring the glass back.
 - The owner's bubble: the accent at 16 % over `--raised`, a 28 % accent edge, corners 14 14 4 14.
 - Spine: a 1.5 px `--edge` line 7 px from the left, 10 px dots; the owner's dot 18 px in the accent, his card
   with a 3 px accent left edge.

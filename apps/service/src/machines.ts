@@ -511,6 +511,7 @@ export class Machines implements MachineEngines {
       // The worker keeps the run's own session; it only needs to know the run goes on.
       ...(run.resume === undefined ? {} : { resume: true }),
       ...(controls === undefined ? {} : { controls }),
+      ...(run.unattended ? { unattended: true } : {}),
     });
     return {
       send: (text, _controls, _queue, attachments) =>

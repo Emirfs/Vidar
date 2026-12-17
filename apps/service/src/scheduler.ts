@@ -1,17 +1,27 @@
 /**
  * Schedules: the autopilot timer. Each enabled schedule has its next fire time stored; one timer wakes the
  * service at the soonest one (at least every minute, so a sleeping computer or a changed clock is noticed),
- * fires what is due, and stores the next time. A fire starts a run, sends a chat message, or creates a task
- * and starts it (an autopilot), then follows the run or chat until its turn ends to record the result. A
- * scheduled run ends after that turn.
+ * fires what is due, and stores the next time. A fire sends the prompt into the schedule's run, sends a chat
+ * message, or creates a task and starts it (an autopilot), then follows the run or chat until its turn ends
+ * to record the result.
+ *
+ * A run schedule keeps one conversation (`runs.schedule_id`): its first fire starts the run, every later one
+ * sends the prompt into it as the next message, so following a pull request every 15 minutes is one
+ * conversation that remembers what it saw, not a new one per fire. Its engine is released after each turn
+ * and resumed by the next fire. A fire while the last turn is still working is held and starts nothing; a
+ * run removed since, or one on another engine than the schedule's, makes the next fire start a new one.
  *
  * Missed fires: a time that passed while the service was down fires once at start, however many times it
  * was missed, and the next time is counted from then.
+ *
+ * Preflight: before a fire starts anything, and before an enabled schedule is saved, `preflight` looks at
+ * what the fire needs (the engine, Vidar's model and account, the folder, the chat). A fire that fails it
+ * starts nothing and is recorded as failed, so three in a row turn the schedule off and Health shows it.
  */
 import { excerpt } from "@vidar/gateways";
 import {
   type ChatMessage,
-  type EngineId,
+  type EngineInfo,
   type FireTrigger,
   isBusy,
   quotaHold,
@@ -24,7 +34,8 @@ import {
 } from "@vidar/protocol";
 import { checkSpec, nextFire, parseSpec, type ScheduleSpec, SpecError, withinWorkHours } from "./cron.ts";
 import type { ScheduleRow, ServiceDatabase } from "./db.ts";
-import { RequestError } from "./runs.ts";
+import { resolveFolder } from "./projects.ts";
+import { RequestError, type RunParams } from "./runs.ts";
 import type { NewTask } from "./tasks.ts";
 
 /** How many fires each schedule shows. */
@@ -35,16 +46,30 @@ const RESET_GRACE_MS = 60_000;
 const MAX_SLEEP_MS = 60_000;
 /** How much of an answer a fire keeps. */
 const DETAIL_CHARS = 600;
+/** A schedule whose last this-many fires all failed is turned off instead of starting the same failure again. */
+const OFF_AFTER_FAILURES = 3;
+/** How the fire that turned its schedule off begins its detail (Health tells it from a plain failure). */
+export const TURNED_OFF = `Turned off after ${OFF_AFTER_FAILURES} failures in a row.`;
+
+/** What a preflight looks at besides the database. */
+export interface ScheduleWorld {
+  /** The engines on this computer, once `available()` was asked. */
+  engines(): Promise<readonly EngineInfo[]>;
+  /**
+   * The models Vidar's model layer offers (catalog and discovered, for providers with a usable account);
+   * undefined while it cannot list them, so a failed listing never fails a fire.
+   */
+  models(): Promise<readonly { ref: string }[] | undefined>;
+}
 
 /** What a schedule can do; the service's run, chat and task managers. */
 export interface ScheduleActions {
-  startRun(params: {
-    cwd?: string;
-    engine: EngineId;
-    prompt: string;
-    model?: string;
-    accountId?: string;
-  }): string;
+  startRun(params: RunParams & { scheduleId: string }): string;
+  /**
+   * Sends the next prompt into the schedule's run at rest (`RunManager.send`, which resumes a released
+   * engine); a Vidar run is set to `model` and `accountId` (empty: the provider's rotation) first.
+   */
+  sendRun(runId: string, prompt: string, model?: string, accountId?: string): void;
   /** Ends a run's engine and keeps the run (`RunManager.release`). */
   releaseRun(runId: string): Promise<void>;
   createChat(params: { model: string; accountId?: string; cwd?: string; text: string }): string;
@@ -83,6 +108,7 @@ export class Scheduler {
     private readonly db: ServiceDatabase,
     private readonly actions: ScheduleActions,
     private readonly listener: ScheduleListener,
+    private readonly world: ScheduleWorld,
   ) {}
 
   /** Fires, once each, the schedules whose time passed while the service was down, then waits for the next. */
@@ -117,7 +143,118 @@ export class Scheduler {
     return soonest;
   }
 
-  set(schedule: Schedule, now: Date = new Date()): void {
+  /**
+   * Stores a schedule. Refused when its timing or quota pacing is wrong, and, while it is on, when its
+   * preflight finds problems: a schedule that can only fail is not armed.
+   */
+  async set(schedule: Schedule, now: Date = new Date()): Promise<void> {
+    const spec = this.#validate(schedule, now);
+    if (schedule.enabled) {
+      const problems = await this.preflight(schedule);
+      if (problems.length > 0) throw new RequestError(problems.join(" "));
+    }
+    const existing = this.db.getSchedule(schedule.id);
+    const keepNext =
+      existing?.schedule.enabled &&
+      existing.schedule.spec === schedule.spec &&
+      existing.nextFireAt !== undefined;
+    const row: ScheduleRow = {
+      schedule,
+      createdAt: existing?.createdAt ?? now.toISOString(),
+      ...(existing?.lastFireAt === undefined ? {} : { lastFireAt: existing.lastFireAt }),
+    };
+    if (schedule.enabled) {
+      const next = keepNext ? existing?.nextFireAt : nextFire(spec, now)?.toISOString();
+      if (next !== undefined) row.nextFireAt = next;
+    }
+    this.db.saveSchedule(row);
+    this.listener.changed();
+    this.#arm();
+  }
+
+  /**
+   * Everything that would refuse or fail the schedule, without storing or firing it (`schedule_check`):
+   * its timing and quota pacing, then its preflight whether it is on or not. Empty when it is ready.
+   */
+  async check(schedule: Schedule, now: Date = new Date()): Promise<string[]> {
+    const problems: string[] = [];
+    try {
+      this.#validate(schedule, now);
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      problems.push(error.message);
+    }
+    for (const problem of await this.preflight(schedule))
+      if (!problems.includes(problem)) problems.push(problem);
+    return problems;
+  }
+
+  /**
+   * What would make a fire fail before it does anything, each in words the owner can act on; starts
+   * nothing. The engine is installed and available; Vidar's model layer (a Vidar run or task, a new chat
+   * each time) has a `provider/model` it offers and an account of that provider, and a pinned account
+   * exists and matches; the folder exists; a chat target's chat exists.
+   */
+  async preflight(schedule: Schedule): Promise<string[]> {
+    const { target } = schedule;
+    const problems: string[] = [];
+    if (target.kind !== "chat") {
+      const engine = (await this.world.engines()).find((e) => e.id === target.engine);
+      if (!engine) problems.push(`The ${target.engine} engine is not installed on this computer.`);
+      else if (!engine.ok)
+        problems.push(`${engine.label} is not available${engine.reason ? `: ${engine.reason}` : "."}`);
+    }
+    if (target.kind === "chat" && target.chatId !== undefined) {
+      if (!this.db.getChat(target.chatId)) problems.push("That chat no longer exists.");
+    } else if (target.kind === "chat" || target.engine === "vidar") {
+      if (target.model === undefined)
+        problems.push(
+          target.kind === "chat"
+            ? "Pick the chat to write to, or a model for a new chat each time."
+            : "Vidar's own agent needs a model.",
+        );
+      else problems.push(...(await this.#modelProblems(target.model, target.accountId)));
+    }
+    const cwd = target.kind === "chat" && target.chatId !== undefined ? undefined : target.cwd;
+    if (cwd !== undefined) {
+      try {
+        resolveFolder(cwd);
+      } catch (error) {
+        problems.push(errorText(error));
+      }
+    }
+    return problems;
+  }
+
+  /** Whether Vidar's model layer can serve `model` on the schedule's account. */
+  async #modelProblems(model: string, accountId: string | undefined): Promise<string[]> {
+    const slash = model.indexOf("/");
+    if (slash <= 0 || slash === model.length - 1)
+      return [`"${model}" is not a model reference; use provider/model.`];
+    const provider = model.slice(0, slash);
+    const accounts = this.db.accounts.list();
+    const problems: string[] = [];
+    // A model the layer offers is served, whatever its accounts look like (a keyless provider has none);
+    // the account rules only explain why one is not offered.
+    const offered = await this.world.models();
+    if (!offered?.some((m) => m.ref === model)) {
+      const own = accounts.filter((a) => a.provider === provider);
+      if (own.length === 0) problems.push(`No ${provider} account is set up.`);
+      else if (own.every((a) => a.needsLogin)) problems.push(`Every ${provider} account needs a new login.`);
+      else if (offered)
+        problems.push(`Your ${provider} accounts do not offer "${model}"; pick a model from the list.`);
+    }
+    if (accountId) {
+      const pinned = accounts.find((a) => a.id === accountId);
+      if (!pinned) problems.push("The schedule's account no longer exists.");
+      else if (pinned.provider !== provider)
+        problems.push(`The schedule's account "${pinned.label}" is not a ${provider} account.`);
+    }
+    return problems;
+  }
+
+  /** The schedule's timing, quota pacing and chat target as `set` refuses them; returns the parsed timing. */
+  #validate(schedule: Schedule, now: Date): ScheduleSpec {
     let spec: ScheduleSpec;
     try {
       spec = checkSpec(schedule.spec, now);
@@ -148,25 +285,7 @@ export class Scheduler {
       if (target.chatId !== undefined && !this.db.getChat(target.chatId))
         throw new RequestError("That chat no longer exists.");
     }
-    if (target.kind === "task" && target.engine === "vidar" && !target.model)
-      throw new RequestError("Vidar's own agent needs a model.");
-    const existing = this.db.getSchedule(schedule.id);
-    const keepNext =
-      existing?.schedule.enabled &&
-      existing.schedule.spec === schedule.spec &&
-      existing.nextFireAt !== undefined;
-    const row: ScheduleRow = {
-      schedule,
-      createdAt: existing?.createdAt ?? now.toISOString(),
-      ...(existing?.lastFireAt === undefined ? {} : { lastFireAt: existing.lastFireAt }),
-    };
-    if (schedule.enabled) {
-      const next = keepNext ? existing?.nextFireAt : nextFire(spec, now)?.toISOString();
-      if (next !== undefined) row.nextFireAt = next;
-    }
-    this.db.saveSchedule(row);
-    this.listener.changed();
-    this.#arm();
+    return spec;
   }
 
   remove(scheduleId: string): void {
@@ -238,9 +357,26 @@ export class Scheduler {
     const text =
       status === "ok" ? (watch.answer ?? "Done.") : (watch.error ?? reason ?? watch.answer ?? "It failed.");
     const fire: ScheduleFire = { ...watch.fire, status, detail: excerpt(text, DETAIL_CHARS) };
-    if (this.db.getSchedule(watch.schedule.id)) this.db.saveScheduleFire(watch.schedule.id, fire);
+    if (this.db.getSchedule(watch.schedule.id)) {
+      this.db.saveScheduleFire(watch.schedule.id, fire);
+      if (status === "failed") this.#offAfterFailures(watch.schedule.id, fire);
+    }
     this.listener.changed();
     this.listener.result(watch.schedule, fire);
+  }
+
+  /** Turns a schedule off once its last fires all failed, so a broken one stops starting work on every tick. */
+  #offAfterFailures(scheduleId: string, fire: ScheduleFire): void {
+    const row = this.db.getSchedule(scheduleId);
+    if (!row?.schedule.enabled) return;
+    const recent = this.db.listScheduleFires(scheduleId, OFF_AFTER_FAILURES);
+    if (recent.length < OFF_AFTER_FAILURES || recent.some((f) => f.status !== "failed")) return;
+    row.schedule = { ...row.schedule, enabled: false };
+    delete row.nextFireAt;
+    this.db.saveSchedule(row);
+    fire.detail = excerpt(`${TURNED_OFF} ${fire.detail ?? ""}`.trim(), DETAIL_CHARS);
+    this.db.saveScheduleFire(scheduleId, fire);
+    this.#arm();
   }
 
   /** Starts what the schedule does and records the fire; never throws. */
@@ -256,6 +392,13 @@ export class Scheduler {
     }
     this.db.saveSchedule(row);
 
+    // Nothing starts that can only fail; the failed fire counts toward turning the schedule off.
+    const problems = await this.preflight(schedule);
+    if (problems.length > 0) {
+      fire.status = "failed";
+      fire.detail = excerpt(problems.join(" "), DETAIL_CHARS);
+      return this.#record(schedule, fire);
+    }
     const { target } = schedule;
     if (schedule.quotaReserve !== undefined) {
       const chat = target.kind === "chat" && target.chatId ? this.db.getChat(target.chatId) : undefined;
@@ -292,15 +435,35 @@ export class Scheduler {
     }
     try {
       if (target.kind === "run") {
-        fire.runId = this.actions.startRun({
-          engine: target.engine,
-          prompt: target.prompt,
-          ...(target.cwd === undefined ? {} : { cwd: target.cwd }),
-          ...(target.model === undefined ? {} : { model: target.model }),
-          ...(target.accountId === undefined ? {} : { accountId: target.accountId }),
-        });
-        // Watched at once: the engine reports only after `startRun` returned.
-        this.#watching.set(fire.runId, { schedule, fire, kind: "run", working: true });
+        const run = this.db.scheduleRun(schedule.id);
+        if (run?.engine === target.engine && (isBusy(run.status) || this.#watching.has(run.id))) {
+          fire.status = "held";
+          fire.detail = "The previous turn is still working.";
+        } else if (run?.engine === target.engine) {
+          // Watched before sending: a loaded engine at rest reports as soon as it has the prompt.
+          this.#watching.set(run.id, { schedule, fire, kind: "run", working: true });
+          fire.runId = run.id;
+          try {
+            if (target.engine === "vidar")
+              this.actions.sendRun(run.id, target.prompt, target.model, target.accountId ?? "");
+            else this.actions.sendRun(run.id, target.prompt);
+          } catch (error) {
+            this.#watching.delete(run.id);
+            throw error;
+          }
+        } else {
+          fire.runId = this.actions.startRun({
+            engine: target.engine,
+            prompt: target.prompt,
+            scheduleId: schedule.id,
+            unattended: true,
+            ...(target.cwd === undefined ? {} : { cwd: target.cwd }),
+            ...(target.model === undefined ? {} : { model: target.model }),
+            ...(target.accountId === undefined ? {} : { accountId: target.accountId }),
+          });
+          // Watched at once: the engine reports only after `startRun` returned.
+          this.#watching.set(fire.runId, { schedule, fire, kind: "run", working: true });
+        }
       } else if (target.kind === "task") {
         const { kind: _kind, ...task } = target;
         const started = this.actions.startTask(task, schedule.id);
@@ -334,7 +497,13 @@ export class Scheduler {
       fire.status = "failed";
       fire.detail = errorText(error);
     }
+    return this.#record(schedule, fire);
+  }
+
+  /** Stores a fire that started or failed at once; a failure is reported and counts toward turning it off. */
+  #record(schedule: Schedule, fire: ScheduleFire): ScheduleFire {
     this.db.saveScheduleFire(schedule.id, fire);
+    if (fire.status === "failed") this.#offAfterFailures(schedule.id, fire);
     this.listener.changed();
     if (fire.status === "failed") this.listener.result(schedule, fire);
     return fire;

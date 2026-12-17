@@ -29,6 +29,12 @@ export interface RunStart {
    * implement `RunHandle.compact` (Vidar's own) are started this way.
    */
   idle?: boolean;
+  /**
+   * Nobody is watching the turn start: a schedule, a task (Board, Jira, peer, autopilot) or a chat gateway
+   * started the run. Engines that plan and review for a watching user (Vidar's own) skip the forced first
+   * plan and the completion review.
+   */
+  unattended?: boolean;
 }
 
 /** `nothing`: too little conversation to summarise; `failed`: the summary call failed (reported as an error). */
@@ -132,6 +138,11 @@ export interface Engine {
   readonly id: EngineId;
   readonly label: string;
   available(): Promise<EngineAvailability>;
+  /**
+   * Why a new run with these settings could only fail, in words the user can act on; checked before the
+   * run is stored. Undefined when it can start.
+   */
+  refuse?(run: Pick<RunStart, "model">): string | undefined;
   /**
    * Starts a run (or resumes one, see `RunStart.resume`) and returns at once. Every later change arrives
    * through `sink`, starting with `status: starting`; it works on `prompt` at once. Must never throw after

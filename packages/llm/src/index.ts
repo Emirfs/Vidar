@@ -1,5 +1,6 @@
 export type { ModelSpec, Prices, WireApi } from "./catalog.ts";
 export type { ApiKeyCredential, Credential, OAuthCredential } from "./credentials.ts";
+export { isContextOverflow } from "./failures.ts";
 export { createLlm, type LlmDeps, refusedCall } from "./llm.ts";
 export {
   pkce,

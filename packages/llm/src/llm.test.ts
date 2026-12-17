@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { OAuthCredential } from "./credentials.ts";
-import { classifyFailure, DEFAULT_LIMIT_MS, OVERLOAD_LIMIT_MS } from "./failures.ts";
+import { classifyFailure, DEFAULT_LIMIT_MS, isContextOverflow, OVERLOAD_LIMIT_MS } from "./failures.ts";
 import { createLlm, PARALLEL_PER_ACCOUNT, shortTermLimit } from "./llm.ts";
 import type { OAuthFlow } from "./logins/oauth.ts";
 import type { AssistantMessage, Context } from "./messages.ts";
@@ -581,6 +581,16 @@ describe("limit classification", () => {
     expect(classifyFailure(failed('401 {"type":"authentication_error"}'), now)?.kind).toBe("auth");
     expect(classifyFailure(failed("400 prompt is too long"), now)).toBeUndefined();
     expect(classifyFailure(scriptedAnswer("fine"), now)).toBeUndefined();
+  });
+
+  test("a context overflow is told apart from a rate limit on tokens", () => {
+    expect(
+      isContextOverflow('400 {"error":{"message":"prompt is too long: 210000 tokens > 200000 maximum"}}'),
+    ).toBe(true);
+    expect(isContextOverflow("This model's maximum context length is 128000 tokens.")).toBe(true);
+    expect(isContextOverflow('{"code":"context_length_exceeded"}')).toBe(true);
+    expect(isContextOverflow("429 Too many tokens per minute; try again in 20s")).toBe(false);
+    expect(isContextOverflow("500 internal error")).toBe(false);
   });
 });
 

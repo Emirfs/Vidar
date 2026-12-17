@@ -24,8 +24,15 @@ import { logFailure } from "./log.ts";
 import { projectFor, resolveFolder } from "./projects.ts";
 import { TurnTracker } from "./turn-tracker.ts";
 
-/** How many runs the workspace state lists: the newest ones up to this count. */
+/** How many runs the workspace state lists: the newest ones up to this count, unused failures apart. */
 const LISTED_RUNS = 50;
+/**
+ * How many runs that failed without using a token the list adds apart from `LISTED_RUNS`: enough to see
+ * that something keeps failing, never so many that they push real conversations out.
+ */
+const LISTED_UNUSED_FAILURES = 20;
+/** How many days a run that failed without using a token is kept; the service deletes older ones daily. */
+export const UNUSED_FAILURE_DAYS = 7;
 /** How long a run's engine stays loaded once its turn is over; the next message after that resumes it. */
 export const RELEASE_AFTER_MS = 10 * 60_000;
 /** How long a transient failure waits before its automatic retry. */
@@ -114,6 +121,13 @@ export interface RunParams {
   forward?: boolean;
   /** The run's id; a worker uses the main service's, so the main service can resume it later. */
   id?: string;
+  /** The schedule whose fires drive the run (`RunSummary.scheduleId`). */
+  scheduleId?: string;
+  /**
+   * Nobody watches its turns start: a schedule's or a task's run. Kept with the run, so every engine it
+   * gets, resumes included, hears it (`RunStart.unattended`).
+   */
+  unattended?: boolean;
 }
 
 export interface RunManagerOptions {
@@ -241,6 +255,9 @@ export class RunManager {
       }
       cwd = resolveFolder(folder ?? this.homeDir);
     }
+    // Refused before a row exists: a run that can only fail would sit in the list as a dead conversation.
+    const refused = engine.refuse?.({ model: params.model });
+    if (refused !== undefined) throw new RequestError(refused);
 
     const now = new Date().toISOString();
     const row: RunRow = {
@@ -261,6 +278,8 @@ export class RunManager {
       costUsd: 0,
       costIsEstimate: false,
       forward: params.forward ?? this.forwardByDefault(),
+      ...(params.scheduleId === undefined ? {} : { scheduleId: params.scheduleId }),
+      ...(params.unattended ? { unattended: true as const } : {}),
     };
     this.db.insertRun(row);
     this.#load(row, engine, params.prompt, 0, params.model);
@@ -527,6 +546,37 @@ export class RunManager {
     await this.#unload(loaded);
   }
 
+  /**
+   * Deletes runs for good (`run_remove`), with their events, context and task links. Refused whole while
+   * any is on a turn; a loaded engine at rest is released first. Unknown ids are already gone.
+   */
+  async remove(runIds: readonly string[]): Promise<void> {
+    const ids = [...new Set(runIds)];
+    const busy = ids.some((id) => {
+      const status = this.statusOf(id);
+      return status !== undefined && isBusy(status);
+    });
+    if (busy) throw new RequestError("A conversation that is still working can't be removed; stop it first.");
+    await Promise.all(ids.flatMap((id) => (this.#loaded.has(id) ? [this.release(id)] : [])));
+    this.db.deleteRuns(ids);
+    for (const id of ids) {
+      this.#failures.delete(id);
+      this.#contextTokens.delete(id);
+      this.#turns.forget(id);
+    }
+    this.listener.changed();
+  }
+
+  /**
+   * Deletes the runs that failed without using a token and last changed more than `UNUSED_FAILURE_DAYS`
+   * ago: dead starts nobody will open again. Returns the ids that went.
+   */
+  async pruneUnusedFailures(now: number = Date.now()): Promise<string[]> {
+    const ids = this.db.unusedRunsBefore(new Date(now - UNUSED_FAILURE_DAYS * 86_400_000).toISOString());
+    if (ids.length > 0) await this.remove(ids);
+    return ids;
+  }
+
   /** The service is stopping: every engine ends, every run stays. */
   async stopAll(): Promise<void> {
     await Promise.allSettled(
@@ -537,10 +587,10 @@ export class RunManager {
   /** The run list; with `visibleTo`, as a member or viewer sees it (`ServiceDatabase.listRuns`). */
   summaries(visibleTo?: string): RunSummary[] {
     const projects = this.db.listProjects();
-    return this.db.listRuns(LISTED_RUNS, visibleTo).map((stored) => {
+    return this.db.listRuns(LISTED_RUNS, visibleTo, LISTED_UNUSED_FAILURES).map((stored) => {
       const loaded = this.#loaded.get(stored.id);
       // Resume details stay in the service.
-      const { session: _s, requestedModel, accountId, ...row } = loaded?.row ?? stored;
+      const { session: _s, unattended: _u, requestedModel, accountId, ...row } = loaded?.row ?? stored;
       // Projects are folders on this computer; a worker's folders are its own.
       const projectId = row.machineId === undefined ? projectFor(row.cwd, projects)?.id : undefined;
       const failure = this.#failureOf(row.id, row.status);
@@ -770,6 +820,7 @@ export class RunManager {
         ...(model === undefined ? {} : { model }),
         ...(row.accountId === undefined ? {} : { accountId: row.accountId }),
         ...(resume === undefined ? {} : { resume }),
+        ...(row.unattended ? { unattended: true } : {}),
         ...approvalsFrom(this.#controls(row.id)),
       },
       {

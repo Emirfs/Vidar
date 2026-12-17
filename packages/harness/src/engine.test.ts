@@ -130,14 +130,25 @@ afterEach(async () => {
 /** Gates (ADR 0041) are off unless a test asks for them: most scripts here write without reading first. */
 function startRun(
   steps: Step[],
-  options: { account?: () => Account; model?: string | null; gates?: GateSettings } = {},
+  options: {
+    account?: () => Account;
+    model?: string | null;
+    gates?: GateSettings;
+    unattended?: boolean;
+  } = {},
 ) {
   const { llm, requests } = fakeLlm(steps, options.account);
   const rec = recorder();
   const model = options.model === null ? undefined : (options.model ?? "faux/faux-1");
   const gates = options.gates ?? NO_GATES;
   const handle = createVidarEngine(llm, () => ({ gates: () => gates })).start(
-    { runId: "run-1", cwd: project, prompt: "Change beta", ...(model === undefined ? {} : { model }) },
+    {
+      runId: "run-1",
+      cwd: project,
+      prompt: "Change beta",
+      ...(model === undefined ? {} : { model }),
+      ...(options.unattended ? { unattended: true } : {}),
+    },
     rec.sink,
   );
   handles.push(handle);
@@ -937,7 +948,10 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     expect(summary).toContain("## Goal\nChange beta in note.txt.");
     expect(summary).toContain("archived word for word as ctx:");
     expect(summary).toContain("The user's messages in that part, word for word:\n> Change beta");
-    expect(rec.events).toContainEqual({ kind: "compacted", messages: 1, tokens: 100_000 });
+    // The provider's count for call 1 plus the estimate of its answer and the tool result added since.
+    const compacted = rec.events.find(isKind("compacted"));
+    expect(compacted).toMatchObject({ messages: 1 });
+    expect(compacted?.kind === "compacted" && compacted.tokens).toBeGreaterThan(100_000);
     expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Done." });
   });
 
@@ -963,6 +977,100 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     expect(requests[2]?.context.tools).toBeUndefined();
     expect(String(requests[2]?.context.messages[0]?.content)).toContain("### User\nChange beta");
     expect(String(requests[3]?.context.messages[0]?.content)).toContain("## Goal\nChange beta in note.txt.");
+  });
+
+  test("a call refused as too long compacts the conversation and is made once more", async () => {
+    await setup();
+    const { rec, requests } = startRun([
+      scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: "r1" })),
+      scriptedAnswer("", {
+        stopReason: "error",
+        errorMessage:
+          '400 {"type":"error","error":{"message":"prompt is too long: 210000 tokens > 200000 maximum"}}',
+      }),
+      scriptedAnswer("## Goal\nChange beta in note.txt."),
+      scriptedAnswer("Done."),
+    ]);
+    await rec.next(isStatus("idle"));
+    // The cached prefix would be refused too: the summary is written from a transcript at once.
+    expect(requests[2]?.context.systemPrompt).toBe(SUMMARY_SYSTEM_PROMPT);
+    const retried = requests[3]?.context.messages ?? [];
+    expect(retried.map((message) => message.role)).toEqual(["user", "assistant", "toolResult"]);
+    expect(String(retried[0]?.content)).toContain("## Goal\nChange beta in note.txt.");
+    expect(rec.events.some(isKind("compacted"))).toBe(true);
+    expect(rec.events.some(isKind("error"))).toBe(false);
+    expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Done." });
+  });
+
+  test("a call refused as too long again after compacting ends the turn with a clear error", async () => {
+    await setup();
+    const tooLong = scriptedAnswer("", {
+      stopReason: "error",
+      errorMessage: "This model's maximum context length is 128000 tokens.",
+    });
+    const { rec, requests } = startRun([
+      scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: "r1" })),
+      tooLong,
+      scriptedAnswer("## Goal\nChange beta in note.txt."),
+      tooLong,
+    ]);
+    await rec.next(isStatus("idle"));
+    expect(requests).toHaveLength(4);
+    const errors = rec.events.filter(isKind("error"));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({
+      message: expect.stringContaining("does not fit the model's context window, even after compacting it"),
+    });
+    // The run is not failed: the next message starts a new turn.
+    expect(statuses(rec.events).at(-1)).toBe("idle");
+  });
+
+  test("a large tool result reaches the model as its start, end and archive ref; context_get brings all of it", async () => {
+    await setup();
+    // Under the read tool's own outline threshold (24k characters), over the 16k every result is held to.
+    const lines = Array.from({ length: 400 }, (_, index) => `line ${index} ${"x".repeat(30)}`);
+    await writeFile(join(project, "big.txt"), `${lines.join("\n")}\n`);
+    let ref = "";
+    const { rec, requests } = startRun([
+      scriptedAnswer(toolCallBlock("read", { path: "big.txt" }, { id: "r1" })),
+      (request) => {
+        ref = /ctx:[0-9a-f]+#0/.exec(resultText(lastToolResult(request.context.messages)))?.[0] ?? "";
+        return scriptedAnswer(toolCallBlock("context_get", { ref }, { id: "g1" }));
+      },
+      scriptedAnswer("Read it."),
+    ]);
+    await rec.next(isStatus("idle"));
+    const seen = resultText(lastToolResult(requests[1]?.context.messages ?? []));
+    expect(ref).not.toBe("");
+    expect(seen.length).toBeLessThan(16_500);
+    expect(seen).toContain("line 0 ");
+    expect(seen).toContain("line 399 ");
+    expect(seen).not.toContain("line 290 ");
+    expect(seen).toContain("context_get brings it back");
+    const whole = resultText(lastToolResult(requests[2]?.context.messages ?? []));
+    expect(whole.length).toBeGreaterThan(16_000);
+    expect(whole).toContain("line 290 ");
+    expect(whole).toContain("line 399 ");
+  });
+
+  test("an unattended run gets no forced first plan and no completion review", async () => {
+    await setup();
+    const { rec, requests } = startRun(
+      [
+        scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Change beta", check: "read it back" }] })),
+        scriptedAnswer(
+          toolCallBlock("todo", { mark: [{ item: 1, status: "done", proof: "read shows BETA" }] }),
+        ),
+        scriptedAnswer("Done."),
+      ],
+      { gates: DEFAULT_GATES, unattended: true },
+    );
+    await rec.next(isStatus("idle"));
+    expect(requests).toHaveLength(3);
+    expect(requests[0]?.context.toolChoice).toBeUndefined();
+    expect(String(requests[0]?.context.messages[0]?.content)).toBe("Change beta");
+    expect(requests.some((request) => request.context.systemPrompt === REVIEW_SYSTEM_PROMPT)).toBe(false);
+    expect(rec.events.some(isKind("review"))).toBe(false);
   });
 
   test("a cut-off helper answer blocks dependants instead of spending their tokens", async () => {

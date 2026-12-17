@@ -71,6 +71,8 @@ the first plan. The service keeps the setting in `ui_state` (`apps/service/src/p
 chat and run reads it at each turn (`AgentStart.planReminders`), so a change applies from the next message.
 `sessionPlanSettings` narrows it per session:
 
+- A run nobody watches start (a schedule's, a task's or a chat gateway's run, `RunStart.unattended`) gets
+  no forced first plan and no completion review: nobody would read them.
 - A bot or a device's agent gets at most one reminder and no forced plan, because every wake would pay for
   them.
 - A consultation from another computer gets none.

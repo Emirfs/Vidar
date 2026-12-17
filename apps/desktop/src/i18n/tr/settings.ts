@@ -20,6 +20,12 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   Roomy: "Rahat",
   Look: "Görünüm",
   "Colours in the light theme": "Açık temanın renkleri",
+  Crisp: "Net",
+  "Crisp: white and near-white, hairlines (the dark theme turns Crisp too)":
+    "Net: beyaz ve beyaza yakın tonlar, ince çizgiler (koyu tema da Net olur)",
+  "Places in the rail": "Raydaki yerler",
+  "A place off the rail still opens from Ctrl+K and from links.":
+    "Raydan kaldırılan bir yer Ctrl+K ile ve bağlantılardan yine açılır.",
   Night: "Gece",
   Aurora: "Aurora",
   Sunset: "Gün batımı",
