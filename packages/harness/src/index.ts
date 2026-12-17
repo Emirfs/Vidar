@@ -9,7 +9,16 @@ export { type ContextArchive, newArchiveId } from "./archive.ts";
 export type { BotAccess, BotCard } from "./bots.ts";
 export type { CadAccess, CadCallInput, CadDesignInfo } from "./cad.ts";
 export { type ChatStart, startChat } from "./chat.ts";
-export type { PeerAccess, PeerListing } from "./consult.ts";
+export {
+  cappedApprovals,
+  checkPeerTask,
+  describePeerTask,
+  type PeerAccess,
+  type PeerListing,
+  type PeerTaskAccess,
+  type PeerTaskRequest,
+  type PeerTasks,
+} from "./consult.ts";
 export { answerConsultation, type ConsultStart } from "./consultation.ts";
 export { frontMatter } from "./context.ts";
 export { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation.ts";

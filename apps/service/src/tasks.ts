@@ -188,15 +188,17 @@ export class TaskManager {
    * Starts a run for the task on its machine; returns its id. A member who starts it gets the run (they
    * answer its approvals, and it may use only what is shared with them): pass them as `startedBy`. Started
    * by the owner or a schedule, the run is the assignee's, else the creator's. `prompt` replaces the one
-   * made from the title and description (a Jira task's brief).
+   * made from the title and description (a Jira task's brief). `runId` is the run's id when its controls
+   * were pinned under one first (a task another computer's agent handed over).
    */
-  start(taskId: string, startedBy?: string, prompt?: string): string {
+  start(taskId: string, startedBy?: string, prompt?: string, runId?: string): string {
     const row = this.#require(taskId);
     // A run still on its turn: a second one is not started next to it (a comment draft does not count).
     const busy = this.db.listTaskRuns().find((r) => r.taskId === taskId && !r.quiet && isBusy(r.status));
     if (busy) throw new RequestError("This task's run is still working; open it to follow along.");
     const { task } = row;
-    const runId = this.actions.startRun({
+    const startedRun = this.actions.startRun({
+      ...(runId === undefined ? {} : { id: runId }),
       engine: task.engine,
       prompt: prompt ?? taskPrompt(task, this.db.getJiraLink(taskId)?.jira.key),
       ownerUserId: startedBy ?? task.assigneeId ?? row.ownerUserId,
@@ -206,10 +208,10 @@ export class TaskManager {
       ...(task.accountId === undefined ? {} : { accountId: task.accountId }),
     });
     // Followed at once: the engine reports only after `startRun` returned.
-    this.db.linkTaskRun(taskId, runId, new Date().toISOString());
-    this.#turns.set(runId, newTurn(taskId));
+    this.db.linkTaskRun(taskId, startedRun, new Date().toISOString());
+    this.#turns.set(startedRun, newTurn(taskId));
     this.#save(row, "in_progress");
-    return runId;
+    return startedRun;
   }
 
   /**

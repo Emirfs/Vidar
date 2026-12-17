@@ -431,6 +431,10 @@ _Avoid_: agent, runner, node, helper agent (a helper agent is a short-lived agen
 One bounded question that an owner's chat agent sends, after the user approves it, to the agent of a linked machine about one of that machine's project folders. A read-only session there answers it within a deadline. It carries only the question, never the chat, and an answering session can never start another consultation. A worker may consult only the main computer's projects that its owner opened for it.
 _Avoid_: delegation (a helper agent takes a delegated task inside a run), remote run (a run forwarded to a worker can change files)
 
+**Handed-over task**:
+A task an owner's chat agent starts on another linked computer with `peer_task_start`, after the user approves it. It lands on the main computer's board with its origin (the asking computer and agent), the computer it runs on, its engine and model, and the asker follows, messages and stops it by its task id. Starting tasks is a permission of its own: a worker may start tasks only in the main computer's projects its owner opened for tasks, never in ones opened only for consultation.
+_Avoid_: remote task, delegation (a helper agent takes a delegated task inside a run), consultation (read only)
+
 **Call**:
 Talking with a chat's agent by voice in the app: microphone audio streams to the service, whisper writes it down, the chat's agent answers with all its tools and approvals, and the answer is spoken back sentence by sentence. Push to talk or hands-free.
 _Avoid_: voice chat, phone call (a phone call over the telephone network is a later phase), conversation

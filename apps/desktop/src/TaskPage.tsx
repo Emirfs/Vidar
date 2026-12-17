@@ -10,6 +10,7 @@ import { locale, t } from "./i18n.tsx";
 import { JiraIssuePanel, JiraTaskActions } from "./JiraTask.tsx";
 import { JiraKey } from "./jira.tsx";
 import { useNav } from "./nav.tsx";
+import { TaskRoute } from "./PeerTask.tsx";
 import { matchesQuery, Picker } from "./Picker.tsx";
 import { RetroFindingPanel } from "./RetroPanels.tsx";
 import { useStore } from "./store.tsx";
@@ -18,6 +19,7 @@ import {
   ENGINE_LABEL,
   folderLabel,
   formatCost,
+  machineName,
   PRIORITY_LABEL,
   StatusPill,
   TASK_STATUS_LABEL,
@@ -164,6 +166,18 @@ export function TaskPage({ taskId }: { taskId: string }) {
                   {" "}
                   · {t("updated {time}", { time: timeAgo(jira.updated) })}
                 </span>
+              </dd>
+            </>
+          )}
+          {task.origin && (
+            <>
+              <dt>{t("Handed over")}</dt>
+              <dd>
+                <TaskRoute
+                  origin={task.origin}
+                  target={task.machineId ? machineName(task.machineId, workspace) : t("this computer")}
+                />
+                <span className="muted num"> · {t("Task {id}", { id: task.id })}</span>
               </dd>
             </>
           )}

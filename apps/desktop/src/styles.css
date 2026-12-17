@@ -4183,6 +4183,61 @@ h1 {
   white-space: nowrap;
 }
 
+/* A task an agent handed over from another computer: who asked, from where, and where it runs. */
+/* It wraps: the computer it runs on, at the end, must not be cut off on a narrow screen. */
+.task-route {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.peer-task-list {
+  display: grid;
+  gap: var(--space-2, 8px);
+  margin: var(--space-2, 8px) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.peer-task {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+
+.peer-task-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.peer-task-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.peer-task-status {
+  flex: none;
+  font-size: var(--fs-small);
+}
+
+.peer-task-meta,
+.peer-task-id {
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.peer-task-waiting {
+  font-size: var(--fs-small);
+  color: var(--warning, inherit);
+}
+
 .task-card-foot {
   display: flex;
   flex-wrap: wrap;

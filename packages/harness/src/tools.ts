@@ -45,6 +45,8 @@ export interface ToolContext {
   beforeWrite(path: string): Promise<void>;
   /** The id of the call being prepared, as its `tool_call` event carries it: ties what a tool did to the call. */
   callId?: string;
+  /** The approval mode of the turn the call is made in: a tool never hands on more than the session has. */
+  approvals?: ApprovalMode;
 }
 
 export interface ToolOutcome {

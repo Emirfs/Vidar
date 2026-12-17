@@ -62,6 +62,7 @@ const NEVER: ReadonlyMap<string, string> = new Map([
     "worker_leave",
     "worker_remove",
     "machine_consult_set",
+    "machine_task_set",
     "status_widget_set",
   ].map(
     (type) =>

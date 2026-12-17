@@ -51,7 +51,7 @@ import {
   summaryRequest,
   transcript,
 } from "./compaction.ts";
-import { CONSULT_TOOLS, type PeerAccess, peerTools } from "./consult.ts";
+import { CONSULT_TOOLS, PEER_RULES, type PeerAccess, peerTools } from "./consult.ts";
 import { findRules, findSkills, type Skill, skillRoots, skillTool } from "./context.ts";
 import {
   type ChatHistoryItem,
@@ -612,6 +612,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const args: Record<string, unknown> = validateArguments(tool.definition, call);
       const context: ToolContext = Object.create(agent.name === undefined ? mainToolContext : toolContext, {
         callId: { value: id },
+        approvals: { value: controls?.approvals ?? "always-ask" },
       });
       const prepared = await tool.prepare(args, context);
       const tier = prepared.tier ?? tool.tier;
@@ -1444,9 +1445,11 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           ? [
               group(
                 "peers",
-                "ask the agents of the user's other joined computers",
+                session.peers.tasks
+                  ? "the user's other joined computers: consult their agents, hand them tasks and follow them by task id"
+                  : "ask the agents of the user's other joined computers",
                 peerTools(session.peers),
-                [],
+                session.peers.tasks ? PEER_RULES : [],
               ),
             ]
           : []),

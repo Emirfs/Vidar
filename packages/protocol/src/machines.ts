@@ -9,7 +9,9 @@
  */
 import { z } from "zod";
 import { Attachments } from "./attachments.ts";
-import { EngineId, EngineInfo, RunEvent } from "./runs.ts";
+import { ApprovalMode, ThinkingEffort } from "./chats.ts";
+import { EngineId, EngineInfo, RunEvent, RunStatus } from "./runs.ts";
+import { TaskStatus } from "./tasks.ts";
 
 /** Where a worker trades its one-time code for a token (POST, JSON `{ code, name }`). */
 export const WORKER_JOIN_PATH = "/worker/join";
@@ -24,10 +26,23 @@ export type WorkerJoined = z.infer<typeof WorkerJoined>;
 export const MachineFolder = z.object({ name: z.string(), path: z.string() });
 export type MachineFolder = z.infer<typeof MachineFolder>;
 
-/** What a worker offers: its engines, its home folder, its projects and recent run folders. */
+/**
+ * A model a machine can run with Vidar's own engine, as its accounts offer it: the `provider/modelId`
+ * reference that engine takes and the thinking levels the model has.
+ */
+export const MachineModel = z.object({
+  ref: z.string(),
+  name: z.string(),
+  thinkingLevels: z.array(ThinkingEffort).optional(),
+});
+export type MachineModel = z.infer<typeof MachineModel>;
+
+/** What a worker offers: its engines, its models, its home folder, its projects and recent run folders. */
 export const MachineInfo = z.object({
   version: z.string(),
   engines: z.array(EngineInfo),
+  /** Vidar's engine's models there; absent from a machine that did not say (then a model is not checked). */
+  models: z.array(MachineModel).optional(),
   homeDir: z.string(),
   projects: z.array(MachineFolder),
   recentFolders: z.array(z.string()),
@@ -45,6 +60,11 @@ export const MachineView = z.object({
   info: MachineInfo.optional(),
   /** Projects of this computer the machine's agents may consult (read only), by project id. */
   consultProjectIds: z.array(z.string()),
+  /**
+   * Projects of this computer the machine's agents may start tasks in (they run here and change files),
+   * by project id. Separate from consulting: one never grants the other. Empty until the owner opens one.
+   */
+  taskProjectIds: z.array(z.string()),
 });
 export type MachineView = z.infer<typeof MachineView>;
 
@@ -63,6 +83,43 @@ export const MachinesView = z.object({
 });
 export type MachinesView = z.infer<typeof MachinesView>;
 
+// Tasks one computer's agent hands to another (docs/learn/how-does-an-agent-hand-a-task-to-another-computer.md).
+
+/** The approval mode and thinking a task's run gets on the computer that runs it. */
+export const PeerTaskControls = z.object({ approvals: ApprovalMode, thinking: ThinkingEffort.optional() });
+export type PeerTaskControls = z.infer<typeof PeerTaskControls>;
+
+/**
+ * A task one agent handed to another computer, as both computers and the asking agent see it: who asked
+ * from where (`source`, `agent`), where it runs (`target`), with what, and how far it is.
+ */
+export const PeerTaskView = z.object({
+  taskId: z.string(),
+  runId: z.string().optional(),
+  title: z.string(),
+  /** The computer whose agent asked. */
+  source: z.string(),
+  /** The agent that asked, e.g. `chat:…` or `@lead`. */
+  agent: z.string(),
+  /** The computer the task runs on. */
+  target: z.string(),
+  engine: EngineId,
+  model: z.string().optional(),
+  cwd: z.string(),
+  controls: PeerTaskControls.optional(),
+  column: TaskStatus,
+  /** The run's status; absent before its run started. */
+  status: RunStatus.optional(),
+  /** The last answer of its run. */
+  answer: z.string().optional(),
+  error: z.string().optional(),
+  /** What its run waits for (an approval's action or a question) while `status` is waiting. */
+  waiting: z.string().optional(),
+  /** The start found the same task already working and returned it instead of starting another. */
+  existing: z.boolean().optional(),
+});
+export type PeerTaskView = z.infer<typeof PeerTaskView>;
+
 /** off: this service is no worker · connecting · online: joined and connected · error: see `error`. */
 export const WorkerLinkState = z.enum(["off", "connecting", "online", "error"]);
 export type WorkerLinkState = z.infer<typeof WorkerLinkState>;
@@ -77,6 +134,13 @@ export const WorkerLinkView = z.object({
   error: z.string().optional(),
   /** Folders of the main computer this computer's agents may consult; the main computer's owner opens them. */
   consultable: z.array(MachineFolder).optional(),
+  /** Folders of the main computer this computer's agents may start tasks in; opened apart from consulting. */
+  taskable: z.array(MachineFolder).optional(),
+  /** The main computer's engines and models, for tasks this computer's agents start there. */
+  mainEngines: z.array(EngineInfo).optional(),
+  mainModels: z.array(MachineModel).optional(),
+  /** Tasks this computer's agents handed to the main computer, newest first, as it last reported them. */
+  tasks: z.array(PeerTaskView).optional(),
 });
 export type WorkerLinkView = z.infer<typeof WorkerLinkView>;
 
@@ -131,6 +195,32 @@ export const WorkerResult = z.object({
   ok: z.boolean(),
   error: z.string().optional(),
 });
+/** What the asking agent wants a task to run with on the other computer. */
+export const PeerTaskStart = z.object({
+  folder: z.string().min(1),
+  engine: EngineId,
+  model: z.string().min(1).optional(),
+  title: z.string().trim().min(1).max(200),
+  prompt: z.string().trim().min(1).max(20_000),
+  controls: PeerTaskControls.optional(),
+  agent: z.string().min(1).max(120),
+});
+export type PeerTaskStart = z.infer<typeof PeerTaskStart>;
+
+export const PeerTaskAction = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("start"), start: PeerTaskStart }),
+  z.object({ action: z.literal("status"), taskId: z.string() }),
+  z.object({ action: z.literal("send"), taskId: z.string(), text: z.string().trim().min(1) }),
+  z.object({ action: z.literal("stop"), taskId: z.string() }),
+]);
+export type PeerTaskAction = z.infer<typeof PeerTaskAction>;
+
+/** A worker's agent asks the main computer to start, follow, message or stop a task there. */
+export const WorkerPeerTask = z.object({
+  type: z.literal("peer_task"),
+  requestId: z.string(),
+  request: PeerTaskAction,
+});
 
 export const WorkerToMain = z.discriminatedUnion("type", [
   WorkerHello,
@@ -138,6 +228,7 @@ export const WorkerToMain = z.discriminatedUnion("type", [
   WorkerRunEvent,
   WorkerRunRaw,
   WorkerResult,
+  WorkerPeerTask,
   ConsultAsk,
   ConsultReply,
   ConsultCancel,
@@ -166,6 +257,8 @@ export const MainRunStart = z.object({
   prompt: z.string(),
   model: z.string().optional(),
   resume: z.boolean().optional(),
+  /** The approval mode and thinking the run gets there (a task an agent handed over); always-ask when absent. */
+  controls: PeerTaskControls.optional(),
 });
 export const MainRunSend = z.object({
   type: z.literal("run_send"),
@@ -199,6 +292,26 @@ export const MainRunStop = z.object({
 });
 /** The main computer's folders this worker may consult; sent after `welcome` and whenever they change. */
 export const MainConsultable = z.object({ type: z.literal("consultable"), folders: z.array(MachineFolder) });
+/**
+ * The main computer's folders this worker's agents may start tasks in, with the engines and models a task
+ * can run with there; sent like `consultable`.
+ */
+export const MainTaskable = z.object({
+  type: z.literal("taskable"),
+  folders: z.array(MachineFolder),
+  engines: z.array(EngineInfo),
+  models: z.array(MachineModel).optional(),
+});
+/** The answer to a `peer_task`: the task as it is now, or why not. */
+export const MainPeerTaskResult = z.object({
+  type: z.literal("peer_task_result"),
+  requestId: z.string(),
+  ok: z.boolean(),
+  error: z.string().optional(),
+  task: PeerTaskView.optional(),
+});
+/** A task this worker's agent handed to the main computer moved on (its run's status changed). */
+export const MainPeerTaskUpdate = z.object({ type: z.literal("peer_task_update"), task: PeerTaskView });
 
 export const MainToWorker = z.discriminatedUnion("type", [
   MainWelcome,
@@ -209,6 +322,9 @@ export const MainToWorker = z.discriminatedUnion("type", [
   MainRunUndo,
   MainRunStop,
   MainConsultable,
+  MainTaskable,
+  MainPeerTaskResult,
+  MainPeerTaskUpdate,
   ConsultAsk,
   ConsultReply,
   ConsultCancel,

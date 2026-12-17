@@ -63,9 +63,19 @@ export function TaskDialog({
 
   const vidar = engine === "vidar";
   const chosenModel = models.find((m) => m.ref === model.trim());
+  // A second PC runs Vidar's engine with its own accounts: its models, when it says which.
+  const machineModels = machineId ? machine?.info?.models : undefined;
+  const listedModels = machineId ? (machineModels ?? []) : models;
+  const modelOk = machineId
+    ? machineModels
+      ? machineModels.some((m) => m.ref === model.trim())
+      : /^[^/\s]+\/\S+$/.test(model.trim())
+    : chosenModel !== undefined;
+  // Claude Code takes its own model names; a provider/model is Vidar's engine's.
+  const claudeMixup = engine === "claude" && model.trim().includes("/");
   const modelAccounts = chosenModel ? accounts.filter((a) => a.provider === chosenModel.provider) : [];
   // A card handed to a bot is worked on by the bot, with its own model: the engine fields do not matter.
-  const valid = Boolean(title.trim() && (bot || !vidar || (machineId ? model.trim() : chosenModel)));
+  const valid = Boolean(title.trim() && (bot || ((!vidar || modelOk) && !claudeMixup)));
 
   const build = (): Task => ({
     id: task?.id ?? crypto.randomUUID(),
@@ -79,6 +89,8 @@ export function TaskDialog({
     ...(model.trim() ? { model: model.trim() } : bot && vidar ? { model: bot.model } : {}),
     ...(vidar && accountId && !machineId ? { accountId } : {}),
     ...(machineId ? { machineId } : {}),
+    // Who handed it over stays with the task through edits.
+    ...(task?.origin ? { origin: task.origin } : {}),
     ...(assigneeId ? { assigneeId } : {}),
     ...(bot ? { botId: bot.id } : {}),
     // A finding's card stays its finding's (ADR 0042, ADR 0050).
@@ -222,14 +234,20 @@ export function TaskDialog({
                 }}
               />
               <datalist id={modelListId}>
-                {models.map((m) => (
+                {listedModels.map((m) => (
                   <option key={m.ref} value={m.ref}>
                     {m.name}
                   </option>
                 ))}
               </datalist>
-              {model.trim() && !chosenModel && (
-                <span className="inline-error">{t("Pick a model from the list.")}</span>
+              {model.trim() && !modelOk && (
+                <span className="inline-error">
+                  {machine && machineModels
+                    ? t("{name} has no such model: pick one from its list.", { name: machine.name })
+                    : machineId
+                      ? t("Give the model as provider/model.")
+                      : t("Pick a model from the list.")}
+                </span>
               )}
             </label>
             <label className="field">
@@ -260,6 +278,11 @@ export function TaskDialog({
               }
               onChange={(event) => setModel(event.target.value)}
             />
+            {claudeMixup && (
+              <span className="inline-error">
+                {t("Claude Code takes its own model names; a provider/model runs on Vidar's engine.")}
+              </span>
+            )}
           </label>
         )}
 

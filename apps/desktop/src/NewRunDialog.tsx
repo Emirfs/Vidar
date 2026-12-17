@@ -43,11 +43,28 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
 
   const vidar = engine === "vidar";
   const chosenModel = models.find((m) => m.ref === model.trim());
+  // A second PC runs Vidar's engine with its own accounts: its models, when it says which.
+  const machineModels = machine?.info?.models;
+  const remoteModel = machineModels?.find((m) => m.ref === model.trim());
+  const listedModels = machine ? (machineModels ?? []) : models;
+  const modelOk = machine
+    ? machineModels
+      ? remoteModel !== undefined
+      : /^[^/\s]+\/\S+$/.test(model.trim())
+    : chosenModel !== undefined;
+  // Claude Code takes its own model names; a provider/model is Vidar's engine's.
+  const claudeMixup = engine === "claude" && model.trim().includes("/");
   const modelAccounts = chosenModel ? accounts.filter((a) => a.provider === chosenModel.provider) : [];
   const rotation = workspace?.providers.find((p) => p.id === chosenModel?.provider)?.rotation;
-  const levels = chosenModel?.thinkingLevels ?? [];
+  const levels = (machine ? remoteModel?.thinkingLevels : chosenModel?.thinkingLevels) ?? [];
   // A level the chosen model lacks falls back to its default without forgetting the preference.
   const thinking = levels.find((level) => level === thinkingChoice);
+  // Approvals and thinking reach Vidar's own engine, here or on a second PC; Claude Code takes approvals.
+  const controls = vidar
+    ? { controls: { approvals, ...(thinking ? { thinking } : {}) } }
+    : engine === "claude"
+      ? { controls: { approvals } }
+      : {};
 
   const start = useAction(
     () =>
@@ -56,18 +73,10 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
         engine,
         prompt: prompt.trim(),
         model: model.trim() || undefined,
+        ...controls,
         ...(machine
           ? { machineId: machine.id, ...(folder.trim() ? { cwd: folder.trim() } : {}) }
-          : {
-              cwd: folder.trim() || "~",
-              accountId: vidar && accountId ? accountId : undefined,
-              // Approvals and thinking reach Vidar's own engine on this computer; Claude Code takes approvals.
-              ...(vidar
-                ? { controls: { approvals, ...(thinking ? { thinking } : {}) } }
-                : engine === "claude"
-                  ? { controls: { approvals } }
-                  : {}),
-            }),
+          : { cwd: folder.trim() || "~", accountId: vidar && accountId ? accountId : undefined }),
       }),
     (ack) => {
       if (vidar) localStorage.setItem(LAST_MODEL_KEY, model.trim());
@@ -85,7 +94,7 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
 
   const selectedEngine = engines.find((e) => e.id === engine);
   const canStart = Boolean(
-    prompt.trim() && selectedEngine?.ok && !start.busy && (!vidar || (machine ? model.trim() : chosenModel)),
+    prompt.trim() && selectedEngine?.ok && !start.busy && !claudeMixup && (!vidar || modelOk),
   );
   const submit = () => {
     if (canStart) void start.trigger();
@@ -188,7 +197,7 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
         </fieldset>
 
         {vidar ? (
-          models.length === 0 ? (
+          !machine && models.length === 0 ? (
             <div className="empty">
               <strong>{t("No model accounts yet.")}</strong>
               <span className="muted">
@@ -222,14 +231,20 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
                     }}
                   />
                   <datalist id={modelListId}>
-                    {models.map((m) => (
+                    {listedModels.map((m) => (
                       <option key={m.ref} value={m.ref}>
                         {m.name}
                       </option>
                     ))}
                   </datalist>
-                  {model.trim() && !chosenModel && (
-                    <span className="inline-error">{t("Pick a model from the list.")}</span>
+                  {model.trim() && !modelOk && (
+                    <span className="inline-error">
+                      {machine
+                        ? machineModels
+                          ? t("{name} has no such model: pick one from its list.", { name: machine.name })
+                          : t("Give the model as provider/model.")
+                        : t("Pick a model from the list.")}
+                    </span>
                   )}
                 </label>
                 {!machine && (
@@ -254,7 +269,7 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
                   </label>
                 )}
               </div>
-              {!machine && (
+              {(!machine || remoteModel || !machineModels) && (
                 <div className="chat-composer-bar">
                   <ControlPickers
                     levels={levels}
@@ -286,8 +301,13 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
                 }
                 onChange={(event) => setModel(event.target.value)}
               />
+              {claudeMixup && (
+                <span className="inline-error">
+                  {t("Claude Code takes its own model names; a provider/model runs on Vidar's engine.")}
+                </span>
+              )}
             </label>
-            {engine === "claude" && !machine && (
+            {engine === "claude" && (
               <div className="chat-composer-bar">
                 <ControlPickers
                   levels={[]}

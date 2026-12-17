@@ -12,12 +12,18 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import type { Engine, RunHandle, RunSink, RunStart } from "@vidar/engines";
+import type { PeerListing } from "@vidar/harness";
 import {
   type EngineId,
+  type EngineInfo,
   type MachineFolder,
   type MachineInfo,
+  type MachineModel,
   type MachinesView,
   type MainToWorker,
+  type PeerTaskAction,
+  type PeerTaskControls,
+  type PeerTaskView,
   PROTOCOL_VERSION,
   parseFrame,
   WorkerToMain,
@@ -25,7 +31,7 @@ import {
 import type { ServerWebSocket } from "bun";
 import type { Consultations } from "./consultations.ts";
 import type { ServiceDatabase, WorkerRow } from "./db.ts";
-import { PairingCode } from "./gateway.ts";
+import { errorText, PairingCode } from "./gateway.ts";
 import { type MachineEngines, RequestError } from "./runs.ts";
 import type { Connection } from "./server.ts";
 
@@ -66,6 +72,12 @@ interface Forwarded {
   sink: RunSink;
 }
 
+/** What this computer offers a worker's tasks: its engines and models. */
+export interface LocalOffer {
+  engines: EngineInfo[];
+  models?: MachineModel[];
+}
+
 export class Machines implements MachineEngines {
   readonly #db: ServiceDatabase;
   readonly #consultations: Consultations;
@@ -81,6 +93,12 @@ export class Machines implements MachineEngines {
   /** Stops and undos waiting for the worker's answer. */
   readonly #answers = new Map<string, { workerId: string; done: (error?: string) => void }>();
   #timer: ReturnType<typeof setInterval> | undefined;
+  /** Approval mode and thinking for runs about to be forwarded (a handed-over task's), by run id. */
+  readonly #startControls = new Map<string, PeerTaskControls>();
+  /** What this computer offers a worker's tasks; told to workers with the folders they may start tasks in. */
+  localOffer: () => LocalOffer = () => ({ engines: [] });
+  /** Runs a worker agent's task request here (`PeerTaskService.handle`). */
+  onPeerTask?: (workerId: string, request: PeerTaskAction) => Promise<PeerTaskView>;
 
   constructor(
     db: ServiceDatabase,
@@ -120,6 +138,7 @@ export class Machines implements MachineEngines {
           ...(row.lastSeenAt ? { lastSeenAt: row.lastSeenAt } : {}),
           ...(info ? { info } : {}),
           consultProjectIds: row.consultProjects,
+          taskProjectIds: row.taskProjects,
         };
       }),
       ...(local && "pairingCode" in pairing
@@ -159,6 +178,7 @@ export class Machines implements MachineEngines {
       tokenHash: hashToken(token),
       pairedAt: new Date().toISOString(),
       consultProjects: [],
+      taskProjects: [],
     };
     this.#db.addWorker(row);
     this.#rows.set(row.id, row);
@@ -209,17 +229,66 @@ export class Machines implements MachineEngines {
     return { engine, homeDir: link.info.homeDir };
   }
 
-  /** The other computers as a consulting agent here sees them: each with the folders it offers. */
-  peers(): { id: string; name: string; online: boolean; folders: MachineFolder[] }[] {
+  /**
+   * The other computers as an agent here sees them: each with the folders it offers to consult, and the tasks
+   * it takes. A joined worker runs this computer's work in any of its folders (the owner joined it for that).
+   */
+  peers(): PeerListing[] {
     return [...this.#rows.values()].map((row) => {
       const link = this.#links.get(row.id);
+      const info = link?.info ?? row.info;
       return {
         id: row.id,
         name: row.name,
         online: link?.greeted === true,
-        folders: (link?.info ?? row.info)?.projects ?? [],
+        folders: info?.projects ?? [],
+        ...(info
+          ? {
+              engines: info.engines,
+              ...(info.models ? { models: info.models } : {}),
+              tasks: { anyFolder: true, folders: info.projects, homeDir: info.homeDir },
+            }
+          : {}),
       };
     });
+  }
+
+  /** What a worker offered when it was last online. */
+  info(machineId: string): MachineInfo | undefined {
+    return this.#links.get(machineId)?.info ?? this.#rows.get(machineId)?.info;
+  }
+
+  /** The approval mode and thinking the next forwarded start of `runId` carries to its worker. */
+  setStartControls(runId: string, controls: PeerTaskControls): void {
+    this.#startControls.set(runId, controls);
+  }
+
+  /** Folders of this computer a worker's agents may start tasks in, from the projects that still exist. */
+  taskFolders(workerId: string): MachineFolder[] {
+    const allowed = new Set(this.#rows.get(workerId)?.taskProjects ?? []);
+    return this.#db
+      .listProjects()
+      .filter((p) => allowed.has(p.id))
+      .map(({ name, path }) => ({ name, path }));
+  }
+
+  /** Which projects of this computer a worker's agents may start tasks in; it learns the change at once. */
+  setTasks(workerId: string, projectIds: readonly string[]): void {
+    const row = this.#rows.get(workerId);
+    if (!row) throw new RequestError("This machine is no longer joined.");
+    const known = new Set(this.#db.listProjects().map((p) => p.id));
+    const ids = [...new Set(projectIds)];
+    if (ids.some((id) => !known.has(id))) throw new RequestError("One of those projects no longer exists.");
+    row.taskProjects = ids;
+    this.#db.setWorkerTasks(workerId, ids);
+    this.#announceTaskable(workerId);
+    this.#changed();
+  }
+
+  /** Tells the worker whose agent handed a task here how it is now. */
+  taskUpdate(workerId: string, task: PeerTaskView): void {
+    const link = this.#links.get(workerId);
+    if (link?.greeted) this.#send(link.ws, { type: "peer_task_update", task });
   }
 
   /** Asks a worker's agent one question about one of its projects. */
@@ -250,7 +319,10 @@ export class Machines implements MachineEngines {
 
   /** Projects changed: every online worker learns which folders it may still consult. */
   projectsChanged(): void {
-    for (const workerId of this.#links.keys()) this.#announceConsultable(workerId);
+    for (const workerId of this.#links.keys()) {
+      this.#announceConsultable(workerId);
+      this.#announceTaskable(workerId);
+    }
   }
 
   /** The folders a worker may consult here, from the projects that still exist. */
@@ -265,6 +337,34 @@ export class Machines implements MachineEngines {
   #announceConsultable(workerId: string): void {
     const link = this.#links.get(workerId);
     if (link?.greeted) this.#send(link.ws, { type: "consultable", folders: this.#consultable(workerId) });
+  }
+
+  #announceTaskable(workerId: string): void {
+    const link = this.#links.get(workerId);
+    if (!link?.greeted) return;
+    const offer = this.localOffer();
+    this.#send(link.ws, {
+      type: "taskable",
+      folders: this.taskFolders(workerId),
+      engines: offer.engines,
+      ...(offer.models ? { models: offer.models } : {}),
+    });
+  }
+
+  /** A worker's agent asks for a task here; the answer goes back under its request id. */
+  async #peerTask(
+    ws: ServerWebSocket<Connection>,
+    workerId: string,
+    requestId: string,
+    request: PeerTaskAction,
+  ) {
+    try {
+      if (!this.onPeerTask) throw new RequestError("This computer takes no tasks from other computers.");
+      const task = await this.onPeerTask(workerId, request);
+      this.#send(ws, { type: "peer_task_result", requestId, ok: true, task });
+    } catch (error) {
+      this.#send(ws, { type: "peer_task_result", requestId, ok: false, error: errorText(error) });
+    }
   }
 
   // The worker's WebSocket on the remote listener.
@@ -299,6 +399,7 @@ export class Machines implements MachineEngines {
         const row = this.#rows.get(workerId);
         this.#send(ws, { type: "welcome", workerId, name: row?.name ?? "", heartbeatMs: this.#heartbeatMs });
         this.#announceConsultable(workerId);
+        this.#announceTaskable(workerId);
         return;
       }
       case "heartbeat":
@@ -324,6 +425,9 @@ export class Machines implements MachineEngines {
         waiting.done(message.ok ? undefined : (message.error ?? "The machine refused."));
         return;
       }
+      case "peer_task":
+        if (link.greeted) void this.#peerTask(ws, workerId, message.requestId, message.request);
+        return;
       case "consult":
       case "consult_reply":
       case "consult_cancel":
@@ -395,6 +499,8 @@ export class Machines implements MachineEngines {
       const link = this.#links.get(workerId);
       if (link) this.#send(link.ws, message);
     };
+    const controls = this.#startControls.get(runId);
+    this.#startControls.delete(runId);
     send({
       type: "run_start",
       runId,
@@ -404,6 +510,7 @@ export class Machines implements MachineEngines {
       ...(run.model === undefined ? {} : { model: run.model }),
       // The worker keeps the run's own session; it only needs to know the run goes on.
       ...(run.resume === undefined ? {} : { resume: true }),
+      ...(controls === undefined ? {} : { controls }),
     });
     return {
       send: (text, _controls, _queue, attachments) =>

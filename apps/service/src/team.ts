@@ -286,6 +286,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   worker_pair: "owner",
   worker_remove: "owner",
   machine_consult_set: "owner",
+  machine_task_set: "owner",
   worker_join: "owner",
   worker_leave: "owner",
   // A path can name any file the service can read.
@@ -449,6 +450,7 @@ const LOCAL_ONLY: Partial<Record<ClientRequest["type"], string>> = {
   worker_pair: "Workers are managed only from the computer Vidar runs on.",
   worker_remove: "Workers are managed only from the computer Vidar runs on.",
   machine_consult_set: "Workers are managed only from the computer Vidar runs on.",
+  machine_task_set: "Workers are managed only from the computer Vidar runs on.",
   worker_join: "Workers are managed only from the computer Vidar runs on.",
   worker_leave: "Workers are managed only from the computer Vidar runs on.",
   // It reads a file of this computer by its path.
