@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.1](https://github.com/Emirfs/Vidar/compare/v0.13.0...v0.13.1) (2026-12-17)
+
+
+### Fixes
+
+* **desktop:** a box wears the same face as its bot ([#131](https://github.com/Emirfs/Vidar/issues/131)) ([fba56f8](https://github.com/Emirfs/Vidar/commit/fba56f8daefc50c37b7fd174dceff24b85bd6afb))
+
 ## [0.13.0](https://github.com/Emirfs/Vidar/compare/v0.12.3...v0.13.0) (2026-12-17)
 
 
