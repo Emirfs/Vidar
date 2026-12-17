@@ -18,7 +18,7 @@ import {
   type DeviceAgentView,
   type DeviceEvent,
   type DeviceSummary,
-  type ProtocolCard,
+  ProtocolCard,
   type ProtocolCommand,
   type ProtocolField,
 } from "@vidar/protocol";
@@ -410,6 +410,12 @@ export class DeviceAgents {
     };
     if (commands.length === 0) delete card.commands;
     if (fields.length === 0) delete card.fields;
+    // The list drops a stored card that does not fit the protocol, so one that does not is refused here.
+    const checked = ProtocolCard.safeParse(card);
+    if (!checked.success)
+      throw new RequestError(
+        `The card does not fit: ${checked.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`,
+      );
     this.deps.db.saveProtocolCard(card);
     // Its report and sheet in the device's home, and the index of them all (ADR 0035).
     const device = this.deps.devices.get(deviceId);
