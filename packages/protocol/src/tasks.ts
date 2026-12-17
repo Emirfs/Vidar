@@ -28,6 +28,13 @@ export const Task = z.object({
   accountId: z.string().optional(),
   /** The machine the runs work on: a joined worker's id, this computer when omitted (owner only). */
   machineId: z.string().optional(),
+  /**
+   * Who handed the task over when an agent did (peer_task_start): the computer it asked from (`machine`, by
+   * name; `machineId` the worker's id when a worker asked this computer) and the agent itself.
+   */
+  origin: z
+    .object({ machine: z.string().min(1), machineId: z.string().optional(), agent: z.string().min(1) })
+    .optional(),
   /** The user the task is for; its results land in their inbox. Anyone on the board can be assigned. */
   assigneeId: z.string().optional(),
   /**

@@ -11,11 +11,18 @@
  * them itself. When the connection drops, the forwarded runs' engines are released here: the main service
  * has marked them interrupted, and the next message it forwards resumes them.
  */
+
+import type { PeerListing } from "@vidar/harness";
 import type { SecretStore } from "@vidar/llm";
 import {
+  type EngineInfo,
   type MachineFolder,
   type MachineInfo,
+  type MachineModel,
   MainToWorker,
+  type PeerTaskAction,
+  type PeerTaskControls,
+  type PeerTaskView,
   PROTOCOL_VERSION,
   parseFrame,
   type RunEvent,
@@ -35,6 +42,10 @@ const SETTINGS_ID = "worker";
 const SECRET_ID = "worker:main";
 const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 30_000;
+/** How long a task request waits for the main computer's answer. */
+const PEER_TASK_ANSWER_MS = 30_000;
+/** Handed-over tasks the link view keeps. */
+const TASKS_SHOWN = 20;
 /** How this computer's consultations name the main computer (one link, so one peer). */
 export const MAIN_PEER = "main";
 
@@ -51,6 +62,12 @@ export interface WorkerLinkDeps {
   /** What this computer offers right now. */
   info(): MachineInfo;
   changed(): void;
+  /** Stores a forwarded run's approval mode and thinking under its id before it starts (`RunControls.pin`). */
+  pinControls?: (
+    runId: string,
+    params: { engine: MachineInfo["engines"][number]["id"]; cwd?: string },
+    controls: PeerTaskControls,
+  ) => Promise<void>;
 }
 
 export class WorkerLink {
@@ -68,6 +85,15 @@ export class WorkerLink {
   readonly #forwarded = new Set<string>();
   /** Folders of the main computer this computer's agents may consult, as it last said. */
   #consultable: MachineFolder[] = [];
+  /** Folders of the main computer this computer's agents may start tasks in, and what runs there. */
+  #taskable: { folders: MachineFolder[]; engines: EngineInfo[]; models?: MachineModel[] } = {
+    folders: [],
+    engines: [],
+  };
+  /** Task requests waiting for the main computer's answer, by request id. */
+  readonly #taskRequests = new Map<string, { done: (task?: PeerTaskView, error?: string) => void }>();
+  /** Tasks this computer's agents handed to the main computer, as last reported, newest first. */
+  #tasks: PeerTaskView[] = [];
 
   constructor(deps: WorkerLinkDeps) {
     this.#deps = deps;
@@ -92,21 +118,68 @@ export class WorkerLink {
       state: this.#state,
       ...(this.#settings ? { url: this.#settings.url, name: this.#settings.name } : {}),
       ...(this.#error ? { error: this.#error } : {}),
-      ...(this.#state === "online" ? { consultable: this.#consultable } : {}),
+      ...(this.#state === "online"
+        ? {
+            consultable: this.#consultable,
+            taskable: this.#taskable.folders,
+            mainEngines: this.#taskable.engines,
+            ...(this.#taskable.models ? { mainModels: this.#taskable.models } : {}),
+          }
+        : {}),
+      ...(this.#tasks.length > 0 ? { tasks: this.#tasks } : {}),
     };
   }
 
-  /** The main computer as a consulting agent here sees it; empty when this computer is no worker. */
-  peers(): { id: string; name: string; online: boolean; folders: MachineFolder[] }[] {
+  /** The main computer as an agent here sees it; empty when this computer is no worker. */
+  peers(): PeerListing[] {
     if (!this.#settings) return [];
+    const online = this.#state === "online";
+    const { folders, engines, models } = this.#taskable;
     return [
       {
         id: MAIN_PEER,
         name: `Main computer (${new URL(this.#settings.url).host})`,
-        online: this.#state === "online",
+        online,
         folders: this.#consultable,
+        // Tasks only where the main computer's owner opened folders for them; consulting grants none.
+        ...(online && folders.length > 0
+          ? { engines, ...(models ? { models } : {}), tasks: { anyFolder: false, folders } }
+          : {}),
       },
     ];
+  }
+
+  /** Whether a task id is one this computer's agents handed to the main computer. */
+  handedOver(taskId: string): boolean {
+    return this.#tasks.some((t) => t.taskId === taskId);
+  }
+
+  /** Asks the main computer to start, follow, message or stop a task there; resolves with the task as it is. */
+  peerTask(request: PeerTaskAction): Promise<PeerTaskView> {
+    if (this.#state !== "online") return Promise.reject(new Error("The main computer is not connected."));
+    const requestId = crypto.randomUUID();
+    const { promise, resolve, reject } = Promise.withResolvers<PeerTaskView>();
+    const timer = setTimeout(() => {
+      this.#taskRequests.delete(requestId);
+      reject(new Error("The main computer did not answer."));
+    }, PEER_TASK_ANSWER_MS);
+    this.#taskRequests.set(requestId, {
+      done: (task, error) => {
+        clearTimeout(timer);
+        if (task) {
+          this.#remember(task);
+          resolve(task);
+        } else reject(new Error(error ?? "The main computer refused."));
+      },
+    });
+    this.#send({ type: "peer_task", requestId, request });
+    return promise;
+  }
+
+  #remember(task: PeerTaskView): void {
+    const { existing: _existing, ...kept } = task;
+    this.#tasks = [kept, ...this.#tasks.filter((t) => t.taskId !== task.taskId)].slice(0, TASKS_SHOWN);
+    this.#deps.changed();
   }
 
   /** Asks the main computer's agent one question about one of the folders it opened for this computer. */
@@ -229,6 +302,11 @@ export class WorkerLink {
       void this.#deps.runs.release(runId, "The main service disconnected during this turn.").catch(() => {});
     }
     this.#consultable = [];
+    this.#taskable = { folders: [], engines: [] };
+    for (const [requestId, waiting] of this.#taskRequests) {
+      this.#taskRequests.delete(requestId);
+      waiting.done(undefined, "The main computer disconnected.");
+    }
     this.#deps.consultations.drop(MAIN_PEER, "The main computer disconnected.");
   }
 
@@ -253,6 +331,16 @@ export class WorkerLink {
             // The run is stored here under the main service's id; this computer resumes its own engine.
             runs.send(message.runId, message.prompt);
           } else {
+            // A handed-over task's approval mode and thinking are stored under the run's id first.
+            if (message.controls) {
+              if (!this.#deps.pinControls)
+                throw new RequestError("This computer cannot take a run's controls.");
+              await this.#deps.pinControls(
+                message.runId,
+                { engine: message.engine, ...(message.cwd === undefined ? {} : { cwd: message.cwd }) },
+                message.controls,
+              );
+            }
             runs.start({
               id: message.runId,
               engine: message.engine,
@@ -306,6 +394,25 @@ export class WorkerLink {
       case "consultable":
         this.#consultable = message.folders;
         this.#deps.changed();
+        return;
+      case "taskable":
+        this.#taskable = {
+          folders: message.folders,
+          engines: message.engines,
+          ...(message.models ? { models: message.models } : {}),
+        };
+        this.#deps.changed();
+        return;
+      case "peer_task_result": {
+        const waiting = this.#taskRequests.get(message.requestId);
+        if (!waiting) return;
+        this.#taskRequests.delete(message.requestId);
+        waiting.done(message.ok ? message.task : undefined, message.error);
+        return;
+      }
+      case "peer_task_update":
+        // Only tasks this computer handed over are followed here.
+        if (this.handedOver(message.task.taskId)) this.#remember(message.task);
         return;
       case "consult":
       case "consult_reply":

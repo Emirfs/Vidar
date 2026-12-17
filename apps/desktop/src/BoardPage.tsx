@@ -20,6 +20,7 @@ import { EditIcon, MoreIcon, PlusIcon, RunsIcon, TrashIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
 import { useNav } from "./nav.tsx";
+import { TaskRoute } from "./PeerTask.tsx";
 import { useStore } from "./store.tsx";
 import {
   ENGINE_LABEL,
@@ -140,6 +141,12 @@ function TaskCard({
           {t(ENGINE_LABEL[task.engine])}
           {task.model ? ` · ${task.model}` : ""} · {taskPlace(view, workspace)}
         </span>
+        {task.origin && (
+          <TaskRoute
+            origin={task.origin}
+            target={task.machineId ? machineName(task.machineId, workspace) : t("this computer")}
+          />
+        )}
         <span className="task-card-foot">
           {latest ? (
             <span className="task-card-run" data-status={latest.status}>

@@ -745,6 +745,8 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
    END;`,
   // 63: the retro (ADR 0050): friction signals from the owner's conversations, and the findings they became.
   RETRO_MIGRATION,
+  // 64: projects a worker's agents may start tasks in, apart from the ones they may consult.
+  addColumns("workers", { task_projects: "TEXT NOT NULL DEFAULT '[]'" }),
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -792,6 +794,8 @@ export interface WorkerRow {
   info?: MachineInfo;
   /** Ids of this computer's projects the worker's agents may consult, read only. */
   consultProjects: string[];
+  /** Ids of this computer's projects the worker's agents may start tasks in (they change files). */
+  taskProjects: string[];
 }
 
 /** A device's topic in Telegram: the paired chat it was opened in, and its thread. */
@@ -1260,6 +1264,7 @@ export interface ServiceDatabase {
   /** Notes when a worker was seen, and what it offers when that changed. */
   setWorkerSeen(id: string, at: string, info?: MachineInfo): void;
   setWorkerConsult(id: string, projectIds: readonly string[]): void;
+  setWorkerTasks(id: string, projectIds: readonly string[]): void;
   /** By label. */
   listEspDevices(): EspDeviceRow[];
   /** Adds the device, or replaces every field of the one with its id. */
@@ -1890,10 +1895,14 @@ export function openDatabase(path: string): ServiceDatabase {
     last_seen_at: string | null;
     info: string | null;
     consult_projects: string;
+    task_projects: string;
   }
   const toWorkerRow = (r: WorkerRecord): WorkerRow => {
     const info = r.info === null ? undefined : MachineInfo.safeParse(JSON.parse(r.info));
-    const consult: unknown = JSON.parse(r.consult_projects);
+    const ids = (raw: string): string[] => {
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+    };
     return {
       id: r.id,
       name: r.name,
@@ -1901,13 +1910,12 @@ export function openDatabase(path: string): ServiceDatabase {
       pairedAt: r.paired_at,
       ...(r.last_seen_at === null ? {} : { lastSeenAt: r.last_seen_at }),
       ...(info?.success ? { info: info.data } : {}),
-      consultProjects: Array.isArray(consult)
-        ? consult.filter((id): id is string => typeof id === "string")
-        : [],
+      consultProjects: ids(r.consult_projects),
+      taskProjects: ids(r.task_projects),
     };
   };
   const listWorkers = db.query<WorkerRecord, []>(
-    "SELECT id, name, token_hash, paired_at, last_seen_at, info, consult_projects FROM workers ORDER BY paired_at",
+    "SELECT id, name, token_hash, paired_at, last_seen_at, info, consult_projects, task_projects FROM workers ORDER BY paired_at",
   );
   const addWorker = db.query(
     `INSERT INTO workers (id, workspace_id, name, token_hash, paired_at)
@@ -2165,6 +2173,7 @@ export function openDatabase(path: string): ServiceDatabase {
   const setWorkerSeen = db.query("UPDATE workers SET last_seen_at = $at WHERE id = $id");
   const setWorkerInfo = db.query("UPDATE workers SET last_seen_at = $at, info = $info WHERE id = $id");
   const setWorkerConsult = db.query("UPDATE workers SET consult_projects = $projects WHERE id = $id");
+  const setWorkerTasks = db.query("UPDATE workers SET task_projects = $projects WHERE id = $id");
   interface ScheduleRecord {
     schedule: string;
     created_at: string;
@@ -2924,6 +2933,7 @@ export function openDatabase(path: string): ServiceDatabase {
       else setWorkerInfo.run({ id, at, info: JSON.stringify(info) });
     },
     setWorkerConsult: (id, projectIds) => setWorkerConsult.run({ id, projects: JSON.stringify(projectIds) }),
+    setWorkerTasks: (id, projectIds) => setWorkerTasks.run({ id, projects: JSON.stringify(projectIds) }),
     listEspDevices: () => listEspDevices.all().map(toEspDeviceRow),
     saveEspDevice: (device) =>
       saveEspDevice.run({

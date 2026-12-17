@@ -461,6 +461,17 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "no engine": "motor yok",
   "Projects it may consult here ({count} of {total})":
     "Burada danışabileceği projeler ({total} projeden {count})",
+  "Agents can also hand a joined computer a task: it lands on this board with who asked, where it runs and the engine and model, and they follow it by its id. Starting tasks is a separate permission: a second PC may start tasks here only in the projects you tick under “Projects it may start tasks in”, never in the ones it may only consult.":
+    "Ajanlar katılmış bir bilgisayara görev de devredebilir: görev, kimin istediği, nerede çalıştığı, motoru ve modeliyle bu panoya düşer ve ajanlar onu kimliğiyle izler. Görev başlatmak ayrı bir izindir: ikinci bilgisayar burada yalnızca “Görev başlatabileceği projeler” altında işaretlediğiniz projelerde görev başlatabilir, yalnızca danışabildiği projelerde asla.",
+  "Projects it may start tasks in here ({count} of {total})":
+    "Burada görev başlatabileceği projeler ({total} projeden {count})",
+  "{count} model": "{count} model",
+  "{count} models": "{count} model",
+  "Agents here may start tasks on the main computer in: {names}.":
+    "Buradaki ajanlar ana bilgisayarda şu projelerde görev başlatabilir: {names}.",
+  "The main computer has not opened any project for tasks from here.":
+    "Ana bilgisayar buradan görev başlatılmak üzere hiçbir proje açmadı.",
+  "Tasks handed to the main computer": "Ana bilgisayara devredilen görevler",
   "On the second PC, with its Vidar service running, run once (valid until {time}):":
     "İkinci bilgisayarda, Vidar hizmeti çalışırken bir kez şunu çalıştırın ({time} saatine kadar geçerli):",
   "or enter this address and code on its Team page.": "veya bu adresi ve kodu onun Ekip sayfasına girin.",

@@ -291,7 +291,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 112;
+export const PROTOCOL_VERSION = 113;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -960,6 +960,14 @@ export const MachineConsultSet = request("machine_consult_set", {
   projectIds: z.array(z.string()).max(50),
 });
 /**
+ * Which of this computer's projects a worker's agents may start tasks in (owner, this computer only). Apart
+ * from consulting: a task changes files here, a consultation only reads.
+ */
+export const MachineTaskSet = request("machine_task_set", {
+  machineId: z.string(),
+  projectIds: z.array(z.string()).max(50),
+});
+/**
  * On the second PC: joins the main service at `url` (its remote address) with the code it showed, then
  * keeps a connection to it. Replaces an earlier join.
  */
@@ -1278,6 +1286,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   WorkerPair,
   WorkerRemove,
   MachineConsultSet,
+  MachineTaskSet,
   WorkerJoin,
   WorkerLeave,
   CallStart,

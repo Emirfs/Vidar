@@ -15,6 +15,7 @@ import { useState } from "react";
 import { formatClock } from "./format.ts";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
+import { PeerTaskRow } from "./PeerTask.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { useStore } from "./store.tsx";
 import { ENGINE_LABEL, timeAgo, useAction, useNow } from "./ui.tsx";
@@ -309,6 +310,9 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
   const consult = useAction(({ machineId, projectIds }: { machineId: string; projectIds: string[] }) =>
     request({ type: "machine_consult_set", machineId, projectIds }),
   );
+  const tasks = useAction(({ machineId, projectIds }: { machineId: string; projectIds: string[] }) =>
+    request({ type: "machine_task_set", machineId, projectIds }),
+  );
   const listening = workspace.remote.listening !== undefined;
   return (
     <section className="panel" aria-labelledby="machines-title">
@@ -333,6 +337,11 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
           "Agents in your chats can ask a joined computer one question at a time about one of its projects, after you approve the exact question. The answering agent only reads and searches that folder. A second PC may consult this computer only in the projects you tick for it below.",
         )}
       </p>
+      <p className="field-hint">
+        {t(
+          "Agents can also hand a joined computer a task: it lands on this board with who asked, where it runs and the engine and model, and they follow it by its id. Starting tasks is a separate permission: a second PC may start tasks here only in the projects you tick under “Projects it may start tasks in”, never in the ones it may only consult.",
+        )}
+      </p>
       {machines.list.length > 0 && (
         <ul className="device-list">
           {machines.list.map((machine) => (
@@ -351,7 +360,11 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
                           .filter((e) => e.ok)
                           .map((e) => ENGINE_LABEL[e.id])
                           .join(", ") || t("no engine")
-                      } · ${plural(machine.info.projects.length, "{count} project", "{count} projects")}`
+                      } · ${plural(machine.info.projects.length, "{count} project", "{count} projects")}${
+                        machine.info.models
+                          ? ` · ${plural(machine.info.models.length, "{count} model", "{count} models")}`
+                          : ""
+                      }`
                     : ""}
                 </span>
                 {workspace.projects.length > 0 && (
@@ -374,6 +387,34 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
                               projectIds: event.target.checked
                                 ? [...machine.consultProjectIds, project.id]
                                 : machine.consultProjectIds.filter((id) => id !== project.id),
+                            })
+                          }
+                        />
+                        {project.name} <span className="muted num">{project.path}</span>
+                      </label>
+                    ))}
+                  </details>
+                )}
+                {workspace.projects.length > 0 && (
+                  <details>
+                    <summary>
+                      {t("Projects it may start tasks in here ({count} of {total})", {
+                        count: machine.taskProjectIds.length,
+                        total: workspace.projects.length,
+                      })}
+                    </summary>
+                    {workspace.projects.map((project) => (
+                      <label key={project.id} className="check">
+                        <input
+                          type="checkbox"
+                          checked={machine.taskProjectIds.includes(project.id)}
+                          disabled={tasks.busy || servedRemotely}
+                          onChange={(event) =>
+                            void tasks.trigger({
+                              machineId: machine.id,
+                              projectIds: event.target.checked
+                                ? [...machine.taskProjectIds, project.id]
+                                : machine.taskProjectIds.filter((id) => id !== project.id),
                             })
                           }
                         />
@@ -414,7 +455,7 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
           {machines.pairing ? t("New code") : t("Add a second PC")}
         </button>
         {!listening && <span className="muted">{t("Turn remote access on first.")}</span>}
-        <ErrorLine error={pair.error ?? remove.error ?? consult.error} />
+        <ErrorLine error={pair.error ?? remove.error ?? consult.error ?? tasks.error} />
       </div>
     </section>
   );
@@ -511,13 +552,32 @@ function WorkerSection({ workspace }: { workspace: WorkspaceState }) {
             })}
           </p>
           {view.state === "online" && (
-            <p className="field-hint">
-              {view.consultable?.length
-                ? t("Agents in your chats here may consult the main computer about: {names}.", {
-                    names: view.consultable.map((f) => f.name).join(", "),
-                  })
-                : t("The main computer has not opened any project for consultation from here.")}
-            </p>
+            <>
+              <p className="field-hint">
+                {view.consultable?.length
+                  ? t("Agents in your chats here may consult the main computer about: {names}.", {
+                      names: view.consultable.map((f) => f.name).join(", "),
+                    })
+                  : t("The main computer has not opened any project for consultation from here.")}
+              </p>
+              <p className="field-hint">
+                {view.taskable?.length
+                  ? t("Agents here may start tasks on the main computer in: {names}.", {
+                      names: view.taskable.map((f) => f.name).join(", "),
+                    })
+                  : t("The main computer has not opened any project for tasks from here.")}
+              </p>
+            </>
+          )}
+          {view.tasks && view.tasks.length > 0 && (
+            <div className="peer-tasks">
+              <h3 className="panel-subtitle">{t("Tasks handed to the main computer")}</h3>
+              <ul className="peer-task-list">
+                {view.tasks.map((task) => (
+                  <PeerTaskRow key={task.taskId} task={task} />
+                ))}
+              </ul>
+            </div>
           )}
           {view.error && (
             <p className="inline-error" role="alert">

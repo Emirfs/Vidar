@@ -11,6 +11,7 @@ import type {
   DeviceSheet,
   MemoryAccess,
   MemoryItem,
+  PeerTasks,
   ProtocolCardInput,
   RunExtras,
   TesterAccess,
@@ -36,6 +37,7 @@ import {
   type GatewayId,
   JIRA_DEFAULT_INTERVAL_MINUTES,
   type MachineInfo,
+  type MachineModel,
   OWNER_USER_ID,
   PROTOCOL_VERSION,
   type Preferences,
@@ -104,6 +106,7 @@ import { Memories } from "./memory.ts";
 import { recallMessage } from "./memory-recall.ts";
 import { MemorySelector } from "./memory-selector.ts";
 import { Parts } from "./parts.ts";
+import { PeerTaskService } from "./peer-tasks.ts";
 import { PiSessionLog } from "./pi-sessions.ts";
 import { PlanReminders } from "./plan-reminders.ts";
 import { PlanUsagePoller } from "./plan-usage.ts";
@@ -1204,6 +1207,7 @@ export function startService({
         if (ownersRun(runId)) for (const gateway of gateways()) gateway.runEvent(runId, stored.event);
         scheduler.runEvent(runId, stored.event);
         tasks.runEvent(runId, stored.event);
+        peerTasks.runEvent(runId, stored.event);
         inbox.runEvent(runId, stored.event);
         agents.event("run", runId, stored.event);
         if (stored.event.kind === "status") {
@@ -1512,6 +1516,8 @@ export function startService({
                     ? worker.consult(request, signal)
                     : machines.consult(peerId, request, signal);
                 },
+                // Tasks handed over by this chat's agent; followed on the side that runs them.
+                tasks: peerTaskAccess(device ? `${device.label}'s agent` : `chat:${row.id}`),
               },
             }
           : {}),
@@ -1675,6 +1681,61 @@ export function startService({
     { changed: publishState },
     homeDir,
   );
+
+  /**
+   * The models Vidar's engine has here, as other computers' agents pick from them; refreshed in the
+   * background at most once a minute, since a machine's offer is read synchronously.
+   */
+  let offeredModels: MachineModel[] | undefined;
+  let modelsReadAt = 0;
+  const refreshOfferedModels = () => {
+    if (Date.now() - modelsReadAt < 60_000) return;
+    modelsReadAt = Date.now();
+    void llm
+      .models()
+      .then((list) => {
+        const next = list.map((m) => ({
+          ref: m.ref,
+          name: m.name,
+          ...(m.thinkingLevels ? { thinkingLevels: m.thinkingLevels } : {}),
+        }));
+        if (JSON.stringify(next) === JSON.stringify(offeredModels)) return;
+        offeredModels = next;
+        machines.projectsChanged();
+      })
+      .catch(() => {});
+  };
+  const localOffer = () => {
+    refreshOfferedModels();
+    return { engines: engineInfo, ...(offeredModels ? { models: offeredModels } : {}) };
+  };
+  /** Tasks one computer's agent hands to another, both ways (peer-tasks.ts). */
+  const peerTasks = new PeerTaskService({ db, tasks, runs, machines, runControls, localOffer });
+  machines.localOffer = localOffer;
+  machines.onPeerTask = (workerId, request) => peerTasks.handle(workerId, request);
+  /**
+   * What an agent here does with tasks on other computers: a worker's run here through the board, the main
+   * computer's through the link. A task id is followed where it was handed over from this computer.
+   */
+  const peerTaskAccess = (agent: string): PeerTasks => {
+    const local = { kind: "local" } as const;
+    // Not handed over from here: the main computer knows it, when this computer works for one.
+    const viaMain = (taskId: string) => !peerTasks.isLocal(taskId) && worker.peers().length > 0;
+    return {
+      start: async (peerId, request) =>
+        peerId === MAIN_PEER
+          ? worker.peerTask({ action: "start", start: { ...request, agent } })
+          : peerTasks.startOnWorker(peerId, agent, request),
+      status: async (taskId) =>
+        viaMain(taskId) ? worker.peerTask({ action: "status", taskId }) : peerTasks.view(taskId, local),
+      send: async (taskId, text) =>
+        viaMain(taskId)
+          ? worker.peerTask({ action: "send", taskId, text })
+          : peerTasks.send(taskId, text, local),
+      stop: async (taskId) =>
+        viaMain(taskId) ? worker.peerTask({ action: "stop", taskId }) : peerTasks.stop(taskId, local),
+    };
+  };
 
   /** Bots (ADR 0022): named agents that hold a job, each in its own chat and folder, woken by the service. */
   const bots: BotManager = new BotManager({
@@ -2221,13 +2282,20 @@ export function startService({
     runs,
     consultations,
     changed: publishState,
-    info: (): MachineInfo => ({
-      version,
-      engines: engineInfo,
-      homeDir,
-      projects: db.listProjects().map(({ name, path }) => ({ name, path })),
-      recentFolders: db.recentFolders(RECENT_FOLDERS),
-    }),
+    info: (): MachineInfo => {
+      const offer = localOffer();
+      return {
+        version,
+        engines: offer.engines,
+        ...(offer.models ? { models: offer.models } : {}),
+        homeDir,
+        projects: db.listProjects().map(({ name, path }) => ({ name, path })),
+        recentFolders: db.recentFolders(RECENT_FOLDERS),
+      };
+    },
+    pinControls: async (runId, params, controls) => {
+      await runControls.pin(params, controls, runId);
+    },
   });
 
   ledger.onChange = () => {
@@ -2255,6 +2323,7 @@ export function startService({
     }),
   ).then((info) => {
     engineInfo = info;
+    refreshOfferedModels();
     publishState();
   });
 
@@ -2792,6 +2861,24 @@ export function startService({
         // service chooses. A client's request ids restart at 1 with every connection.
         const { controls, id: _requestId, type: _type, ...params } = request;
         if (controls === undefined) return runs.start({ ...params, ownerUserId: actor.userId });
+        if (params.machineId !== undefined) {
+          // A second PC's run takes its approval mode (and thinking on Vidar's engine) with it; the worker
+          // stores them under the run's id, chosen here.
+          if (controls.profile !== undefined)
+            throw new RequestError("Agent profiles work only for runs on this computer.");
+          if (params.engine === "omp" || (params.engine === "claude" && controls.thinking !== undefined))
+            throw new RequestError(
+              params.engine === "omp"
+                ? "omp takes no approval mode or thinking from here."
+                : "Claude Code takes the approval mode; thinking works only with Vidar's engine.",
+            );
+          const id = crypto.randomUUID();
+          machines.setStartControls(id, {
+            approvals: controls.approvals,
+            ...(controls.thinking === undefined ? {} : { thinking: controls.thinking }),
+          });
+          return runs.start({ ...params, id, ownerUserId: actor.userId });
+        }
         const pinned = await runControls.pin(params, controls);
         try {
           return runs.start({ ...params, ...pinned, ownerUserId: actor.userId });
@@ -3379,6 +3466,9 @@ export function startService({
         return undefined;
       case "machine_consult_set":
         machines.setConsult(request.machineId, request.projectIds);
+        return undefined;
+      case "machine_task_set":
+        machines.setTasks(request.machineId, request.projectIds);
         return undefined;
       case "worker_join":
         await worker.join(request.url, request.code, request.name ?? hostname());

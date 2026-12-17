@@ -144,11 +144,13 @@ export class RunControls {
 
   /**
    * Checks and stores the controls for a run about to start; returns the id and folder the run must start
-   * with, so `RunManager.start` finds them under that id when the engine asks for its extras.
+   * with, so `RunManager.start` finds them under that id when the engine asks for its extras. `id` is given
+   * when someone else chose the run's id (a worker runs a forwarded run under the main computer's).
    */
   async pin(
     params: { engine: EngineId; cwd?: string; projectId?: string; machineId?: string },
     controls: ChatControls,
+    id: string = crypto.randomUUID(),
   ): Promise<{ id: string; cwd: string }> {
     this.#check(params, controls);
     let folder = params.cwd;
@@ -158,7 +160,6 @@ export class RunControls {
     }
     const cwd = resolveFolder(folder ?? this.homeDir);
     const resolved = await chatTurnControls(controls, cwd, this.homeDir);
-    const id = crypto.randomUUID();
     this.db.setUiValue(controlsKey(id), resolved);
     return { id, cwd };
   }
