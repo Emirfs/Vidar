@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.2](https://github.com/Emirfs/Vidar/compare/v0.12.1...v0.12.2) (2026-12-17)
+
+
+### Fixes
+
+* **remote:** build the phone's web app again after an update ([#124](https://github.com/Emirfs/Vidar/issues/124)) ([f1cf25b](https://github.com/Emirfs/Vidar/commit/f1cf25b3a10520329ae20edcc05db0aebb0fbf1c))
+
 ## [0.12.1](https://github.com/Emirfs/Vidar/compare/v0.12.0...v0.12.1) (2026-12-16)
 
 
