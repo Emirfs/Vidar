@@ -115,6 +115,26 @@ test("an account shows while its login expired, a provider refuses its version, 
   expect(health.items()).toEqual([]);
 });
 
+test("work an update set aside in the service's checkout shows until its stash is gone", () => {
+  health.setAside([
+    {
+      stash: "stash@{0}",
+      message: "Set aside by the Vidar update to v0.13.2",
+      at: "2026-12-17T14:00:00.000Z",
+    },
+  ]);
+  expect(health.items()).toEqual([
+    expect.objectContaining({
+      kind: "failure",
+      severity: "warning",
+      title: "Vidar's code",
+      detail: expect.stringContaining("stash@{0}"),
+    }),
+  ]);
+  health.setAside([]);
+  expect(health.items()).toEqual([]);
+});
+
 test("failures the owner must fix are kept for a day, one per message, the newest few", () => {
   const run = (id: string, title: string) =>
     db.insertRun({

@@ -3,7 +3,13 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { compareVersions, SelfUpdateError, updateCheckout } from "./self-update.ts";
+import {
+  compareVersions,
+  SET_ASIDE,
+  SelfUpdateError,
+  setAsideStashes,
+  updateCheckout,
+} from "./self-update.ts";
 
 const folders: string[] = [];
 afterEach(() => {
@@ -73,13 +79,26 @@ test("a checkout that already holds the release only restarts", async () => {
   expect(sh(checkout, "rev-parse", "HEAD")).toBe(head);
 });
 
-test("uncommitted work, another branch or local commits are never moved", async () => {
-  const dirty = setup();
-  writeFileSync(join(dirty.checkout, "apps", "version.txt"), "mine\n");
-  await expect(
-    updateCheckout("0.2.0", { checkout: dirty.checkout, running: "0.1.0", install: noInstall }),
-  ).rejects.toThrow(/uncommitted/);
+test("uncommitted work under apps/ or packages/ is set aside in a stash for the release, then the update goes on", async () => {
+  const { checkout } = setup();
+  sh(checkout, "config", "user.email", "test@example.invalid");
+  sh(checkout, "config", "user.name", "Test");
+  writeFileSync(join(checkout, "apps", "version.txt"), "mine\n");
+  writeFileSync(join(checkout, "apps", "new.txt"), "a bot's new file\n");
 
+  expect(await updateCheckout("0.2.0", { checkout, running: "0.1.0", install: noInstall })).toBe("restart");
+  expect(sh(checkout, "rev-parse", "HEAD")).toBe(sh(checkout, "rev-parse", "v0.2.0^{commit}"));
+  expect(readFileSync(join(checkout, "apps", "version.txt"), "utf8").trim()).toBe("0.2.0");
+  expect(existsSync(join(checkout, "apps", "new.txt"))).toBe(false);
+  expect(await setAsideStashes(checkout)).toEqual([
+    { stash: "stash@{0}", message: `${SET_ASIDE} to v0.2.0`, at: expect.any(String) },
+  ]);
+  // Nothing is lost: the stash holds the change and, in its untracked part, the new file.
+  expect(sh(checkout, "show", "stash@{0}:apps/version.txt")).toBe("mine");
+  expect(sh(checkout, "show", "stash@{0}^3:apps/new.txt")).toBe("a bot's new file");
+});
+
+test("another branch or local commits are never moved", async () => {
   const branch = setup();
   sh(branch.checkout, "switch", "-q", "-c", "work");
   await expect(

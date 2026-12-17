@@ -11,7 +11,7 @@ import { installTimestamps } from "./log.ts";
 import { cacheDir, prepareDataDir, setting } from "./paths.ts";
 import { configuredProjectRoots } from "./projects.ts";
 import { seedIfEmpty } from "./seed.ts";
-import { spawnSuccessor, updateCheckout, waitForPredecessor } from "./self-update.ts";
+import { SERVICE_CHECKOUT, spawnSuccessor, updateCheckout, waitForPredecessor } from "./self-update.ts";
 import { type RunningService, startService } from "./server.ts";
 import { fakeLlm, loadFakeScript } from "./testing.ts";
 import { refreshWebApp } from "./web-app.ts";
@@ -73,6 +73,8 @@ const service = startService({
   retroWatch: !fake,
   // Vidar's own calls where tokscale reads Pi's sessions; it has no source of its own for Vidar.
   ...(fake ? {} : { piSessions: join(homedir(), ".pi", "agent", "sessions", "vidar") }),
+  // Uncommitted work an update set aside in this checkout shows on Home until it is brought back.
+  ...(fake ? {} : { checkout: SERVICE_CHECKOUT }),
   // A test Vidar runs from a worktree the tester bot keeps up to date; only the owner's service updates itself.
   selfUpdate: fake
     ? undefined
