@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.3](https://github.com/Emirfs/Vidar/compare/v0.12.2...v0.12.3) (2026-12-17)
+
+
+### Features
+
+* **usage:** write Vidar's own calls as Pi sessions for tokscale ([#126](https://github.com/Emirfs/Vidar/issues/126)) ([f215bc5](https://github.com/Emirfs/Vidar/commit/f215bc5068a4032edd27b6d1cb16ff4d03a1e1fd))
+
 ## [0.12.2](https://github.com/Emirfs/Vidar/compare/v0.12.1...v0.12.2) (2026-12-17)
 
 
