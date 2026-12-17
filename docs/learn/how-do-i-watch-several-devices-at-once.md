@@ -26,12 +26,12 @@ Every device gets a colour and a box face:
   a fixed list of ten far-apart hues; past ten the golden angle picks the next. The order never changes
   while a device lives, so its colour is the same on every screen. CSS turns the hue into `--id` with
   `oklch(...)`: every hue has the same lightness, so no board looks louder than another.
-- **`DeviceFace`** (`BoxFace.tsx`) draws the box face in that colour: a small device with a screen, an LED
-  and an antenna. It is the pane's tab icon and sits at the top left of the pane. A ring goes out once each
-  time the board says something (an event, a heartbeat, a serial line: `useBeat` keys a small element on
-  the newest one, so it remounts and its animation plays once); its eyes glance over the work while the bot
-  thinks or acts, it looks worried with a red LED while a fault is active, and it sleeps while the board is
-  offline (see `how-does-the-boxes-board-show-every-box.md`).
+- **`DeviceFace`** (`BoxFace.tsx`) draws the box face in that colour: the same face its bot wears, with the
+  antenna. It is the pane's tab icon and sits at the top left of the pane. A ring goes out once each time
+  the board says something (an event, a heartbeat, a serial line: `useBeat` keys a small element on the
+  newest one, so it remounts and its animation plays once); the face is busy while the bot thinks or acts,
+  failed while a fault is active, and offline while the board is silent (see
+  `how-does-the-boxes-board-show-every-box.md`).
 
 The pane's left stripe, its sparklines, the `usb` column of its wire and the bot's live line wear the same
 colour.

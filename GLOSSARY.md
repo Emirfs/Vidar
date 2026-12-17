@@ -971,7 +971,7 @@ How a bot or a chat looks (`Face.tsx`, `styles/faces.css`): a small soft dome in
 _Avoid_: avatar, icon
 
 **Box face**:
-How a box itself looks (`BoxFace.tsx`): a small device in the box's colour with a screen, an LED and an antenna; the eyes on its screen show its mood (`boxMood`): awake and looking around while online, glancing over the work while its bot or a firmware update works, worried with a red screen and LED while a fault is active, asleep while offline (eyes closed, LED dark, antenna drooping, a "z"). A ring goes out each time the board says something. Its bot still wears a Face.
+How a box itself looks (`BoxFace.tsx`): the same Face its bot and its chat wear, antenna included, in the box's colour, its mood read from the board (`boxMood`): awake while online, busy while its bot or a firmware update works, failed while a fault is active, offline while the board is silent. A ring goes out each time the board says something.
 _Avoid_: avatar, monogram
 
 **Boxes board**:
