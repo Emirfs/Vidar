@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { type LogCursor, localDay, type SpendByScope, type UsageRecord } from "@vidar/ledger";
+import { type LogCursor, localDay, type SpendByScope, type Tokens, type UsageRecord } from "@vidar/ledger";
 import type { Account, AccountMetaStore, RotationMode } from "@vidar/llm";
 import {
   Bot,
@@ -847,6 +847,18 @@ export type UserUsageRecord = UsageRecord & { userId?: string; sessionId?: strin
 /** One day's billed spend by scope, for budgets, and its estimated spend, also per user. */
 export type DaySpend = SpendByScope & { estimated: number; estimatedByUser: ReadonlyMap<string, number> };
 
+/** One model call Vidar made itself: its own agent, a chat, memory or a consultation. */
+export interface OwnCall extends Tokens {
+  id: string;
+  /** The run or chat it was made for. */
+  sessionId: string;
+  /** ISO time of the call. */
+  at: string;
+  provider?: string;
+  model: string;
+  cwd?: string;
+}
+
 export interface TaskRow {
   task: Task;
   /** The user who created it. */
@@ -1147,6 +1159,11 @@ export interface ServiceDatabase {
    * `from`, oldest hour first; with `userId`, that user's calls only.
    */
   ledgerRows(from: string, userId?: string): LedgerRow[];
+  /**
+   * The owner's model calls Vidar made itself (not read from another engine's logs), of every session with
+   * such a call at or after the ISO time `from`, by session and oldest first.
+   */
+  ownCallsSince(from: string): OwnCall[];
   /** One day's billed spend by scope, for budgets, and its estimated spend. Logs count as the owner's. */
   daySpend(day: string): DaySpend;
   logCursor(path: string): LogCursor | undefined;
@@ -1778,6 +1795,26 @@ export function openDatabase(path: string): ServiceDatabase {
      FROM usage WHERE at >= ?1 AND (?2 IS NULL OR coalesce(user_id, '${OWNER_USER_ID}') = ?2)
      GROUP BY hour, source, provider, model, account_id, cwd, user_id, bot_id, session_id
      ORDER BY hour, billed + estimated DESC, calls DESC`,
+  );
+  interface OwnCallRecord {
+    id: string;
+    session_id: string;
+    at: string;
+    provider: string | null;
+    model: string;
+    cwd: string | null;
+    input_tokens: number;
+    output_tokens: number;
+    cache_read_tokens: number;
+    cache_write_tokens: number;
+  }
+  const ownCall = `user_id = '${OWNER_USER_ID}' AND session_id IS NOT NULL AND source NOT IN ('claude-code', 'omp')`;
+  const ownCallsSince = db.query<OwnCallRecord, [string]>(
+    `SELECT id, session_id, at, provider, model, cwd, input_tokens, output_tokens, cache_read_tokens,
+       cache_write_tokens
+     FROM usage
+     WHERE ${ownCall} AND session_id IN (SELECT session_id FROM usage WHERE at >= ?1 AND ${ownCall})
+     ORDER BY session_id, at, id`,
   );
   const daySpend = db.query<
     { provider: string | null; account_id: string | null; user: string; billed: number; estimated: number },
@@ -2676,6 +2713,19 @@ export function openDatabase(path: string): ServiceDatabase {
         billedUsd: r.billed,
         estimatedUsd: r.estimated,
         unpricedCalls: r.unpriced,
+      })),
+    ownCallsSince: (from) =>
+      ownCallsSince.all(from).map((r) => ({
+        id: r.id,
+        sessionId: r.session_id,
+        at: r.at,
+        ...(r.provider === null ? {} : { provider: r.provider }),
+        model: r.model,
+        ...(r.cwd === null ? {} : { cwd: r.cwd }),
+        inputTokens: r.input_tokens,
+        outputTokens: r.output_tokens,
+        cacheReadTokens: r.cache_read_tokens,
+        cacheWriteTokens: r.cache_write_tokens,
       })),
     daySpend: (day) => {
       const byProvider = new Map<string, number>();
