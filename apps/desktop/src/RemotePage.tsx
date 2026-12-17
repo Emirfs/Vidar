@@ -80,7 +80,9 @@ function ListenerSection({ view }: { view: RemoteView }) {
       )}
       {!view.webApp && (
         <p className="pairing-code">
-          {t("The web app is not built yet, so a phone would get only the connection. Build it with:")}{" "}
+          {t(
+            "The web app is not built yet, so a phone would get only the connection. The service builds it when it starts, in a minute or two; to build it yourself:",
+          )}{" "}
           <code className="shell-command">bun run --cwd apps/desktop build</code>.
         </p>
       )}

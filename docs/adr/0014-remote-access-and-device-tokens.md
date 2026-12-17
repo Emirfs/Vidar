@@ -75,6 +75,9 @@ A WebSocket is not bound by the same-origin policy: any website open in the user
   calls (`call_*`, `call_event`) arrived in the same version.
 - The PWA is served by the remote listener from `apps/desktop/dist`; it has to be built
   (`bun run --cwd apps/desktop build`). Without the build the listener serves only the WebSocket.
+  Amended: the service builds it at start whenever `apps/desktop` or `packages` changed since the last
+  build (`apps/service/src/web-app.ts`), since an update (ADR 0044) moves the code but not the ignored
+  `dist`, and a phone would otherwise keep an app of an older protocol.
 - The manifest is fetched with the device cookie (`crossorigin="use-credentials"`). Browsers that fetch it
   without credentials get 401: they still run the app, but may not offer to install it from the manifest
   (iOS uses the `apple-touch-icon` and meta tags instead).

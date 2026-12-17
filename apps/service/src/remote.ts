@@ -27,6 +27,7 @@ import type { Machines } from "./machines.ts";
 import { RequestError } from "./runs.ts";
 import type { Connection } from "./server.ts";
 import { type TunnelOptions, Tunnels } from "./tunnel.ts";
+import { WEB_ROOT } from "./web-app.ts";
 
 const SETTINGS_ID = "remote";
 export const PAIR_PATH = "/pair";
@@ -200,7 +201,7 @@ export class RemoteAccess {
 
   constructor(deps: RemoteDeps) {
     this.#deps = deps;
-    this.#webRoot = resolve(deps.options.webRoot ?? join(import.meta.dir, "../../desktop/dist"));
+    this.#webRoot = resolve(deps.options.webRoot ?? WEB_ROOT);
     this.#tunnels = new Tunnels(deps.options.tunnels ?? {}, deps.changed);
     this.#settings = readSettings(deps.db.getGatewayConfig(SETTINGS_ID));
   }

@@ -384,8 +384,8 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   Off: "Kapalı",
   "A second address for your phone and other devices. Every request needs a paired device's token, except the pairing page and the WhatsApp webhook (which Meta signs). The app on this computer keeps using 127.0.0.1:{port} without a token.":
     "Telefonunuz ve diğer cihazlarınız için ikinci bir adres. Eşleştirme sayfası ve WhatsApp webhook'u (Meta imzalar) dışında her istek eşleşmiş bir cihazın belirtecini ister. Bu bilgisayardaki uygulama belirteçsiz 127.0.0.1:{port} adresini kullanmaya devam eder.",
-  "The web app is not built yet, so a phone would get only the connection. Build it with:":
-    "Web uygulaması henüz derlenmedi, bu yüzden telefon yalnızca bağlantıyı alır. Şununla derleyin:",
+  "The web app is not built yet, so a phone would get only the connection. The service builds it when it starts, in a minute or two; to build it yourself:":
+    "Web uygulaması henüz derlenmedi, bu yüzden telefon yalnızca bağlantıyı alır. Servis açılırken bir iki dakikada derler; kendin derlemek için:",
   "Turn remote access on": "Uzaktan erişimi aç",
   Address: "Adres",
   Port: "Bağlantı noktası",

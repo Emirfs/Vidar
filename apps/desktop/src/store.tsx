@@ -29,7 +29,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { t } from "./i18n.tsx";
-import { pairAgainIfUnpaired, SERVICE_URL } from "./pwa.ts";
+import { pairAgainIfUnpaired, reloadOnNewBuild, SERVICE_URL } from "./pwa.ts";
 
 export type { Ack };
 
@@ -284,6 +284,8 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
     /** The latest `fresh_start` progress not drawn yet, and the wait before it is. */
     let freshStartNext: FreshStartProgress | undefined;
     let freshStartTimer: number | undefined;
+    /** Stops waiting for a newer web app after the service refused this one's protocol. */
+    let stopReloadWatch: (() => void) | undefined;
     const showFreshStart = () => {
       window.clearTimeout(freshStartTimer);
       freshStartTimer = undefined;
@@ -349,6 +351,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
             if (message.code === "protocol_mismatch") {
               stopped = true;
               setConnection({ state: "incompatible", reason: message.message });
+              stopReloadWatch ??= reloadOnNewBuild();
             }
             break;
           case "models":
@@ -496,6 +499,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
       stopped = true;
       window.clearTimeout(timer);
       window.clearTimeout(freshStartTimer);
+      stopReloadWatch?.();
       socket.current?.close();
     };
   }, [generation]);

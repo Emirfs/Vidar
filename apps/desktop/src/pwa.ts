@@ -36,6 +36,37 @@ export const SERVICE_URL: string =
     ? `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}${lookSocket ?? "/ws"}`
     : `ws://127.0.0.1:${DEFAULT_SERVICE_PORT}`);
 
+/** How often a refused remote app asks whether the service serves a newer build. */
+const NEW_BUILD_POLL_MS = 15_000;
+
+/** The built script a page loads: Vite names it after its content, so a new build has a new name. */
+function entryScript(html: Document): string | null {
+  return html.querySelector('script[type="module"][src]')?.getAttribute("src") ?? null;
+}
+
+/**
+ * After the service refused this app's protocol: on the remote listener, reloads once the service serves
+ * a different build. The service builds the web app again at start after an update (`web-app.ts` in the
+ * service), so a phone left open gets the new app by itself. Returns the stop function.
+ */
+export function reloadOnNewBuild(): () => void {
+  if (!servedRemotely || lookSocket !== undefined) return () => {};
+  const current = entryScript(document);
+  const check = async () => {
+    try {
+      const response = await fetch("/", { cache: "no-store" });
+      if (!response.ok) return;
+      const served = entryScript(new DOMParser().parseFromString(await response.text(), "text/html"));
+      if (served !== null && served !== current) window.location.reload();
+    } catch {
+      // Unreachable now; the next check asks again.
+    }
+  };
+  void check();
+  const timer = window.setInterval(() => void check(), NEW_BUILD_POLL_MS);
+  return () => window.clearInterval(timer);
+}
+
 /** Installs the service worker that caches the app's shell; only on the remote listener. */
 export function registerServiceWorker(): void {
   if (!servedRemotely || lookSocket !== undefined || !("serviceWorker" in navigator)) return;
