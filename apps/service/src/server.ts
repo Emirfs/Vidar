@@ -104,6 +104,7 @@ import { Memories } from "./memory.ts";
 import { recallMessage } from "./memory-recall.ts";
 import { MemorySelector } from "./memory-selector.ts";
 import { Parts } from "./parts.ts";
+import { PiSessionLog } from "./pi-sessions.ts";
 import { PlanReminders } from "./plan-reminders.ts";
 import { PlanUsagePoller } from "./plan-usage.ts";
 import { PrTimeline } from "./pr-timeline.ts";
@@ -161,6 +162,11 @@ export interface ServiceOptions {
    * repository. Off in tests and in a test Vidar.
    */
   retroWatch?: boolean;
+  /**
+   * Where Vidar writes its own model calls as Pi session logs for tools that count tokens, such as tokscale
+   * (`pi-sessions.ts`); off when undefined, as in tests and a test Vidar.
+   */
+  piSessions?: string;
   db: ServiceDatabase;
   version: string;
   engines: readonly Engine[];
@@ -308,6 +314,7 @@ export function startService({
   loopbackOrigins = false,
   selfUpdate,
   retroWatch = false,
+  piSessions,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   const memorySelector = new MemorySelector(db, ledger);
@@ -2228,6 +2235,8 @@ export function startService({
     inbox.budgetsChanged(ledger.budgets());
   };
   ledger.start();
+  const piSessionLog = piSessions === undefined ? undefined : new PiSessionLog(db, piSessions);
+  piSessionLog?.start();
   const planUsage = new PlanUsagePoller(llm, publishState);
   planUsage.start();
 
@@ -4131,7 +4140,7 @@ export function startService({
       github.stop();
       statusWidget.stop();
       await Promise.all([telegram.stop(), whatsapp.stop(), worker.stop()]);
-      await Promise.all([runs.stopAll(), chats.stopAll(), ledger.stop()]);
+      await Promise.all([runs.stopAll(), chats.stopAll(), ledger.stop(), piSessionLog?.stop()]);
       await Promise.all([remote.stop(), server.stop(true)]);
     },
   };

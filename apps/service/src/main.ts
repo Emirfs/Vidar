@@ -71,6 +71,8 @@ const service = startService({
   loopbackOrigins: setting("ALLOW_ORIGINS") === "loopback",
   // Only the owner's service merges the retro's fixes on Vidar's repository (ADR 0050).
   retroWatch: !fake,
+  // Vidar's own calls where tokscale reads Pi's sessions; it has no source of its own for Vidar.
+  ...(fake ? {} : { piSessions: join(homedir(), ".pi", "agent", "sessions", "vidar") }),
   // A test Vidar runs from a worktree the tester bot keeps up to date; only the owner's service updates itself.
   selfUpdate: fake
     ? undefined
