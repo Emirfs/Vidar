@@ -266,287 +266,21 @@
 }
 
 /* ==========================================================================================================
- * A box's face (`BoxFace.tsx`): a small device in the box's colour; a screen with the eyes, an LED in the
- * corner, an antenna on top. The eyes and the LED carry the mood (`data-mood`): on, work, fault, off.
- * Every size scales from `--s`; the small sizes drop the antenna, the LED and the "z".
+ * A box's face (`BoxFace.tsx`): the shared face, and a ring that goes out once each time the board says
+ * something.
  * ======================================================================================================= */
 .box-face {
-  --face: oklch(0.8 0.09 var(--face-hue, 250));
-  --led: var(--done);
-  --s: 40px;
   position: relative;
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: var(--s);
-  height: var(--s);
-  margin-top: calc(var(--s) * 0.08);
-  border-radius: calc(var(--s) * 0.27);
-  background: linear-gradient(
-    170deg,
-    color-mix(in srgb, var(--face) 42%, var(--raised)),
-    color-mix(in srgb, var(--face) 20%, var(--raised))
-  );
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--face) 38%, transparent),
-    inset 0 calc(var(--s) * -0.07) 0 rgb(0 0 0 / 0.2);
 }
 
-.box-face[data-size="large"] {
-  --s: 58px;
-}
-
-.box-face[data-size="small"] {
-  --s: 22px;
-  margin-top: 0;
-}
-
-.box-face[data-size="xs"] {
-  --s: 16px;
-  margin-top: 0;
-}
-
-.box-face-screen {
-  display: grid;
-  place-items: center;
-  width: 72%;
-  height: 54%;
-  border-radius: calc(var(--s) * 0.13);
-  background: rgb(4 6 10 / 0.62);
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.06),
-    inset 0 2px 6px rgb(0 0 0 / 0.45);
-  translate: 0 6%;
-  transition: background 0.4s;
-}
-
-.box-face-eyes {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--s) * 0.15);
-  transition: translate 0.5s ease;
-}
-
-.box-face-eyes i {
-  display: block;
-  width: calc(var(--s) * 0.1);
-  height: calc(var(--s) * 0.18);
-  border-radius: 1.5px;
-  background: var(--face);
-  box-shadow: 0 0 calc(var(--s) * 0.12) color-mix(in srgb, var(--face) 70%, transparent);
-  animation: face-blink var(--bl, 5s) var(--bd, 0s) infinite;
-  transition:
-    height 0.3s,
-    rotate 0.3s;
-}
-
-.box-face[data-size="small"] .box-face-eyes i,
-.box-face[data-size="xs"] .box-face-eyes i {
-  border-radius: 1px;
-}
-
-.box-face-led {
-  position: absolute;
-  top: 10%;
-  right: 9%;
-  width: max(3px, calc(var(--s) * 0.08));
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: var(--led);
-  box-shadow: 0 0 5px var(--led);
-  animation: box-face-led 2.6s ease-in-out infinite;
-}
-
-.box-face-antenna {
-  position: absolute;
-  bottom: 100%;
-  left: 24%;
-  width: 1.5px;
-  height: calc(var(--s) * 0.14);
-  background: color-mix(in srgb, var(--face) 55%, transparent);
-  transform-origin: bottom center;
-  transition: rotate 0.5s;
-}
-
-.box-face-antenna::after {
-  position: absolute;
-  top: -3px;
-  left: 50%;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--face) 85%, transparent);
-  content: "";
-  translate: -50% 0;
-}
-
-.box-face-z {
-  position: absolute;
-  top: -2px;
-  right: -8px;
-  color: var(--meta);
-  font-size: 10px;
-  font-style: italic;
-  font-weight: 600;
-  line-height: 1;
-  opacity: 0;
-  animation: box-face-z 3.6s var(--bd, 0s) ease-out infinite;
-}
-
-.box-face[data-size="small"] :is(.box-face-antenna, .box-face-z),
-.box-face[data-size="xs"] :is(.box-face-antenna, .box-face-led, .box-face-z) {
-  display: none;
-}
-
-@keyframes box-face-led {
-  50% {
-    opacity: 0.45;
-  }
-}
-
-@keyframes box-face-z {
-  0% {
-    opacity: 0;
-    translate: 0 4px;
-  }
-
-  30% {
-    opacity: 0.9;
-  }
-
-  100% {
-    opacity: 0;
-    translate: 4px -5px;
-  }
-}
-
-/* Online and idle: awake, now and then it looks around. */
-.box-face[data-mood="on"] .box-face-eyes {
-  animation: box-face-look 9s var(--bd, 0s) ease-in-out infinite;
-}
-
-@keyframes box-face-look {
-  0%,
-  40%,
-  80%,
-  100% {
-    translate: 0 0;
-  }
-
-  46%,
-  56% {
-    translate: calc(var(--s) * -0.06) calc(var(--s) * -0.04);
-  }
-
-  62%,
-  74% {
-    translate: calc(var(--s) * 0.06) 0;
-  }
-}
-
-/* Working: its bot is busy; the eyes glance over the work, the LED blinks fast. */
-.box-face[data-mood="work"] {
-  --led: var(--live);
-}
-
-.box-face[data-mood="work"] .box-face-eyes {
-  animation: face-glance 6s var(--bd, 0s) ease-in-out infinite;
-}
-
-@keyframes face-glance {
-  0%,
-  38%,
-  100% {
-    translate: calc(var(--s) * 0.08) 0;
-  }
-
-  50%,
-  88% {
-    translate: calc(var(--s) * -0.08) 0;
-  }
-}
-
-.box-face[data-mood="work"] .box-face-led {
-  animation-duration: 1s;
-}
-
-/* A fault: worried brows, eyes up, a red screen and LED, a small shiver now and then. */
-.box-face[data-mood="fault"] {
-  --led: var(--error);
-  animation: box-face-shiver 5s ease-in-out infinite;
-}
-
-.box-face[data-mood="fault"] .box-face-screen {
-  background: color-mix(in srgb, var(--error) 16%, rgb(4 6 10 / 0.7));
-}
-
-.box-face[data-mood="fault"] .box-face-eyes {
-  translate: 0 calc(var(--s) * -0.03);
-}
-
-.box-face[data-mood="fault"] .box-face-eyes i {
-  height: calc(var(--s) * 0.12);
-}
-
-.box-face[data-mood="fault"] .box-face-eyes i:first-child {
-  rotate: 22deg;
-}
-
-.box-face[data-mood="fault"] .box-face-eyes i:last-child {
-  rotate: -22deg;
-}
-
-.box-face[data-mood="fault"] .box-face-led {
-  animation-duration: 0.7s;
-}
-
-@keyframes box-face-shiver {
-  0%,
-  88%,
-  100% {
-    translate: 0 0;
-  }
-
-  90%,
-  94% {
-    translate: -1px 0;
-  }
-
-  92%,
-  96% {
-    translate: 1px 0;
-  }
-}
-
-/* Offline: asleep; eyes closed, the LED dark, the antenna drooping, a "z" drifting up. */
-.box-face[data-mood="off"] {
-  filter: saturate(0.35);
-  opacity: 0.78;
-}
-
-.box-face[data-mood="off"] .box-face-eyes i {
-  height: max(1.5px, calc(var(--s) * 0.04));
-  box-shadow: none;
-  opacity: 0.8;
-  animation: none;
-}
-
-.box-face[data-mood="off"] .box-face-led {
-  background: rgb(255 255 255 / 0.16);
-  box-shadow: none;
-  animation: none;
-}
-
-.box-face[data-mood="off"] .box-face-antenna {
-  rotate: -38deg;
-}
-
-/* The board said something: a soft ring goes out once. */
 .box-face-ping {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--led) 55%, transparent);
+  border-radius: 40%;
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--done) 55%, transparent);
   animation: box-face-ping 1s ease-out forwards;
   pointer-events: none;
 }
@@ -558,9 +292,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .box-face,
-  .box-face *,
-  .box-face-eyes {
-    animation: none !important;
+  .box-face-ping {
+    animation: none;
+    display: none;
   }
 }

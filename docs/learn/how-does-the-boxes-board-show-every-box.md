@@ -21,10 +21,9 @@ identity cards (`box_profiles`), the boxes without one last; the choice is kept 
 
 ## The box face
 
-`BoxFace` (`BoxFace.tsx`, CSS at the end of `styles/faces.css`) draws a small device in the box's colour
-(`deviceHue`): a screen with two eyes, an LED and an antenna. `data-mood` moves them: `on` looks around now
-and then, `work` glances over the work with a fast blue LED, `fault` frowns with a red screen, a red LED
-and a shiver, `off` closes its eyes, darkens the LED, lets the antenna droop and lets a "z" drift up.
+`BoxFace` (`BoxFace.tsx`, the ring's CSS at the end of `styles/faces.css`) draws the shared `Face` in the
+box's colour (`deviceHue`), antenna included, so a box looks like the teammate it is. Its `boxMood` becomes
+the face's mood: `on` awake, `work` busy, `fault` failed, `off` offline.
 `DeviceFace` binds it to a device: its colour, its mood, and a ring that goes out once each time the board
 says something (a key built from the newest event or serial line remounts the ring). The same face is the
 tab icon of a device pane and the face at the top of the pane.
