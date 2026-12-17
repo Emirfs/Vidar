@@ -335,6 +335,16 @@ test("the notebook keeps revisions and cards are added and updated; removing the
   expect(() =>
     agents.saveCard("fa-1", { id: "nope", title: "x", confidence: "guess", examples: [] }),
   ).toThrow("No protocol card");
+  // A card or a finding past the protocol's limits is refused, and the cards already there stay listed.
+  expect(() =>
+    agents.saveCard("fa-1", { title: "Bus", model: "x".repeat(81), confidence: "guess", examples: [] }),
+  ).toThrow("model: ");
+  expect(() =>
+    agents.saveFinding("fa-1", card.id, {
+      command: { name: "Power on", meaning: "Turns the unit on", frame: "A".repeat(1001), status: "guess" },
+    }),
+  ).toThrow("commands.0.frame: ");
+  expect(agents.cards("fa-1")).toMatchObject([{ id: card.id, examples: ["52 AE C3", "52 AE C4"] }]);
 
   // A finding goes in at once as a guess; verified needs evidence; confirmed needs every command verified.
   agents.saveFinding("fa-1", card.id, {
