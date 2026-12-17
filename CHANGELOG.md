@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.13.0](https://github.com/Emirfs/Vidar/compare/v0.12.3...v0.13.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* schedules keep one conversation, Health on Home, the Crisp look and new faces (protocol 116) ([#130](https://github.com/Emirfs/Vidar/issues/130))
+* agents hand tasks to other joined computers and follow them by id ([#128](https://github.com/Emirfs/Vidar/issues/128))
+
+### Features
+
+* agents hand tasks to other joined computers and follow them by id ([#128](https://github.com/Emirfs/Vidar/issues/128)) ([17c33d5](https://github.com/Emirfs/Vidar/commit/17c33d5defcb3fb2091f1f4232d486ab2212c107))
+* schedules keep one conversation, Health on Home, the Crisp look and new faces (protocol 116) ([#130](https://github.com/Emirfs/Vidar/issues/130)) ([eeae808](https://github.com/Emirfs/Vidar/commit/eeae8082f84c955e9a86946862e3d9bc3b4ea469))
+
 ## [0.12.3](https://github.com/Emirfs/Vidar/compare/v0.12.2...v0.12.3) (2026-12-17)
 
 
