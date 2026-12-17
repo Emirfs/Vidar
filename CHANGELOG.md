@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.3](https://github.com/Emirfs/Vidar/compare/v0.13.2...v0.13.3) (2026-12-17)
+
+
+### Fixes
+
+* **service:** an update sets uncommitted changes aside instead of stopping ([#135](https://github.com/Emirfs/Vidar/issues/135)) ([42b0321](https://github.com/Emirfs/Vidar/commit/42b03217e5222501090ead464588113239264a79))
+
 ## [0.13.2](https://github.com/Emirfs/Vidar/compare/v0.13.1...v0.13.2) (2026-12-17)
 
 
