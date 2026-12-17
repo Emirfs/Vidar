@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.2](https://github.com/Emirfs/Vidar/compare/v0.13.1...v0.13.2) (2026-12-17)
+
+
+### Fixes
+
+* **devices:** refuse a protocol card that does not fit, instead of saving one the list drops ([#133](https://github.com/Emirfs/Vidar/issues/133)) ([e4fe12b](https://github.com/Emirfs/Vidar/commit/e4fe12b6ff3c0c1c1e631df840422e67de215efa))
+
 ## [0.13.1](https://github.com/Emirfs/Vidar/compare/v0.13.0...v0.13.1) (2026-12-17)
 
 
