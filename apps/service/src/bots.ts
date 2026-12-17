@@ -338,7 +338,7 @@ export class BotManager {
       model: bot.model,
       ...(bot.accountId ? { accountId: bot.accountId } : {}),
       cwd: bot.workspace,
-      title: bot.deviceId ? `📟 ${bot.name}` : `🤖 ${bot.name}`,
+      title: bot.name,
       forward: bot.deviceId !== undefined,
     });
     row.chatId = chatId;

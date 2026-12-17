@@ -111,6 +111,14 @@ const NEVER: ReadonlyMap<string, string> = new Map([
       ] as const,
   ),
   [
+    "run_remove",
+    "Removing runs deletes their whole history; the user removes them in the app (the sidebar), never an agent.",
+  ] as const,
+  [
+    "health_dismiss",
+    "Dismissing a problem on Home says the user has seen it; only the user does that, in the app.",
+  ] as const,
+  [
     "plan_reminders_set",
     "How the agent is held to its plan is the user's to change in the app (Settings › Workspace › Plan reminders); an agent never loosens it for itself.",
   ] as const,

@@ -24,13 +24,13 @@ The tool trims the name, refuses an empty or too long one, and turns `firmware o
 The call's row does not show in the thread (`showsCard` in `RunView.tsx`): the sidebar already shows it.
 
 ## 3. You move it
-"Move to topic…" in a chat's menu (`TopicPicker` in `Conversations.tsx`) shows the folder's topics as
-chips, a field for a new one and No topic. A chat dragged from the list onto a topic heading moves under
-it; onto its folder heading, out of any topic. Both send `chat_topic`.
+With the list grouped by project, a chat dragged onto a topic heading moves under it; onto its folder
+heading, out of any topic. Both send `chat_topic`.
 
 ## 4. The sidebar
-`ConversationList` groups by folder (`folderGroup`), then splits each folder's chats into topics, the topic
-that moved last first, with the chats without a topic after them. `GroupHead` is the heading: a click
+Grouped by project, `ConversationList` groups by folder (`folderGroup`), then splits each folder's chats
+into topics, the topic that moved last first, with the chats without a topic after them. `GroupHead` is
+the heading: a click
 folds it (`useFolded`, kept in `localStorage` as `vidar.sidebar.folded`). A folded heading still shows how
 many it holds, a `*` when one works, the amber dot when one waits for you and the blue dot when one is new.
 While you type in the filter every group is open, so what matches always shows.

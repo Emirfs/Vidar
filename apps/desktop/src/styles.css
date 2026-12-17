@@ -1552,25 +1552,6 @@ h1 {
   padding: 0 4px;
 }
 
-.chat-group .nav-group-label {
-  margin: 0;
-  padding: 14px 8px 4px;
-}
-
-/* Runs waiting on you: pinned above the days, their count in the warning pill. */
-.chat-group[data-waiting] .nav-group-label {
-  color: var(--text);
-}
-
-.chat-group .nav-badge {
-  margin-left: 0;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  font-size: calc(11px * var(--text-scale));
-  line-height: 18px;
-}
-
 .chat-list-empty {
   padding: 8px;
   margin: 0;
@@ -3901,6 +3882,17 @@ h1 {
 
 .schedule-examples .chip:hover {
   background: var(--active);
+}
+
+/* The schedule dialog's Check: "Ready", or what would keep it from firing, one line each. */
+.schedule-check {
+  margin: 0;
+}
+
+ul.schedule-check {
+  display: grid;
+  gap: 2px;
+  padding-left: 18px;
 }
 
 .inline-link {
@@ -7347,15 +7339,6 @@ h1 {
   line-height: 1.15;
 }
 
-/* The new conversation's opening picture (AsciiIntro.tsx): characters in the text colour, sized by script. */
-.ascii-intro {
-  display: block;
-  max-width: 100%;
-  margin-bottom: 6px;
-  color: var(--text);
-  pointer-events: none;
-}
-
 .chat-welcome p {
   font-size: calc(14px * var(--text-scale));
 }
@@ -9931,6 +9914,10 @@ select option {
 }
 
 .task-bot {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-left: 2px;
   white-space: nowrap;
 }
 
@@ -12718,15 +12705,6 @@ select option {
   font-weight: 400;
 }
 
-.list-tab .nav-badge {
-  margin: 0;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  font-size: calc(11px * var(--text-scale));
-  line-height: 18px;
-}
-
 /* Two lines a row: the title, then where it works and when it last moved. */
 .chat-item-main {
   height: auto;
@@ -12795,29 +12773,10 @@ select option {
   background: color-mix(in srgb, var(--text) 4%, transparent);
 }
 
-/* The start screen: the character field (AsciiIntro.tsx) behind the greeting and a smaller composer. */
+/* The start screen: the greeting and a smaller composer, still. */
 .chat-start {
   position: relative;
-  isolation: isolate;
   overflow: hidden;
-}
-
-.chat-start > :not(.ascii-field) {
-  position: relative;
-  z-index: 1;
-}
-
-.ascii-field {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  color: var(--text);
-  pointer-events: none;
-}
-
-.ascii-field canvas {
-  display: block;
 }
 
 /* The status bar: one quiet line, numbers in even widths, the connection a dot and a word. */
@@ -12883,24 +12842,6 @@ select option {
   }
 }
 
-/* Empty pages' pictures (AsciiScene): centred above the words, in the text colour, no frame of their own. */
-.ascii-scene {
-  display: grid;
-  justify-items: center;
-  margin: 4px 0 10px;
-  color: var(--text);
-  pointer-events: none;
-}
-
-.ascii-scene canvas {
-  display: block;
-  max-width: 100%;
-}
-
-.empty:has(.ascii-scene) {
-  padding: 22px 16px 20px;
-}
-
 /* Live work in characters: in Bone a working run's mark is a glyph that climbs the start screen's ramp and back
  * (. : - = + * # *), in the signal hue, instead of a pulsing dot: the glyphs stand in a column that steps up
  * one line at a time behind a one-line window. Still under reduced motion. */
@@ -12943,10 +12884,10 @@ select option {
   }
 }
 
-/* The splash (App.tsx): night and bone whatever the palette, the brand's own first screen. */
+/* The splash (App.tsx): Crisp's near-black and white whatever the palette, flat and still. */
 .splash {
-  --text: #f2efe8;
-  --signal: #a9c1d9;
+  --text: #f4f5f6;
+  --signal: #7c8aff;
   position: fixed;
   inset: 0;
   z-index: 100;
@@ -12954,8 +12895,8 @@ select option {
   place-content: center;
   justify-items: center;
   gap: 18px;
-  background: radial-gradient(60vw 50vh at 50% 40%, rgb(242 239 232 / 0.06), transparent 70%), #050505;
-  color: #f2efe8;
+  background: #08090a;
+  color: #f4f5f6;
   transition: opacity 600ms var(--ease);
 }
 
@@ -12964,13 +12905,9 @@ select option {
   pointer-events: none;
 }
 
-.splash .ascii-intro {
-  color: #f2efe8;
-}
-
 .splash-state {
   margin: 0;
-  color: #a29d93;
+  color: #7d8089;
   font-size: calc(12px * var(--text-scale));
   letter-spacing: 0.08em;
 }
@@ -16685,11 +16622,6 @@ body,
   font-weight: 500;
 }
 
-/* The start screen's field: a faint horizon, quieter than before. */
-.chat-start .ascii-field {
-  opacity: 0.6;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .left-off {
     animation: none;
@@ -16891,67 +16823,8 @@ body,
   margin-left: 10px;
 }
 
-/* "Move to topic": the folder's topics as chips and a field for a new one, under the row. */
-.topic-picker {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  flex-basis: 100%;
-  margin: 2px 6px 6px 22px;
-  padding: 8px;
-  border-radius: 10px;
-  background: var(--well);
-  box-shadow: inset 0 0 0 1px var(--edge);
-  animation: side-enter 200ms var(--ease) both;
-}
-
-.topic-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.topic-chip {
-  height: 24px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--chip);
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--fs-small);
-  cursor: pointer;
-  transition:
-    background-color var(--fast) var(--ease),
-    color var(--fast) var(--ease);
-}
-
-.topic-chip:hover,
-.topic-chip[aria-pressed="true"] {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.topic-chip-none {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--edge);
-}
-
-.topic-picker input {
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 7px;
-  background: var(--page);
-  box-shadow: inset 0 0 0 1px var(--edge);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-small);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .fold[data-open] > .fold-inner,
-  .topic-picker {
+  .fold[data-open] > .fold-inner {
     animation: none;
   }
 }
@@ -17011,11 +16884,11 @@ body,
 }
 
 /* Buttons give a little under a press. */
-:is(.button, .icon-button, .topic-chip, .tool-peek, .left-off-row):active:not(:disabled) {
+:is(.button, .icon-button, .tool-peek, .left-off-row):active:not(:disabled) {
   transform: scale(0.97);
 }
 
-:is(.button, .icon-button, .topic-chip, .tool-peek, .left-off-row) {
+:is(.button, .icon-button, .tool-peek, .left-off-row) {
   transition-property: background-color, color, box-shadow, opacity, transform;
   transition-duration: var(--fast);
   transition-timing-function: var(--ease);
@@ -17048,7 +16921,7 @@ body,
   .turn-done {
     animation: none;
   }
-  :is(.button, .icon-button, .topic-chip, .tool-peek, .left-off-row):active {
+  :is(.button, .icon-button, .tool-peek, .left-off-row):active {
     transform: none;
   }
 }

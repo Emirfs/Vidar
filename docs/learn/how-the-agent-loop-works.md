@@ -123,7 +123,8 @@ Two profile settings add a second model to the turn:
   becomes an `advice` event. A `blocker` makes its call wait for your approval even in `yolo`, with the
   advisor's words in the approval card. An advisor that cannot answer (wrong model, no account, garbled
   reply) blocks nothing, but the turn shows one error saying the calls ran without review.
-- **Prewalk.** The profile's model plans; at the turn's first file change (`handOff`, called when an
-  `edit`, `write`, `delete` or `move` call is prepared; memory writes do not count) the rest of the turn
+- **Prewalk.** The profile's model plans; at the main agent's first file change in the turn (`handOff`,
+  called when an `edit`, `write`, `delete` or `move` call is prepared; memory writes and a helper's changes
+  do not count) the rest of the turn
   moves to the cheaper `prewalk` model, and a `model` event says it handed off. The next turn starts on
   the planning model again, so the ledger shows both.

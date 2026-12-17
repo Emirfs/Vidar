@@ -1,8 +1,11 @@
 /* ==========================================================================================================
- * The glass look (ADR 0046, amending ADR 0043): in the dark theme the panes are tinted glass over a coloured
- * wallpaper, with a palette, glass, blur, wallpaper and corners from the user's look preference. `look.ts`
- * sets `data-look` (dark theme only), `data-wallpaper`, `data-glass`, `data-blur`, `data-chat-style`,
- * `data-thinking` and the variables `--w1..3`, `--look-ground`, `--look-accent`,
+ * The look (ADR 0046, amending ADR 0043; amended 2026-12-17). Crisp, the default, in both themes: solid
+ * neutral panes on a near-black (or near-white) ground, split by hairlines, one restrained accent, colour
+ * only for state, no wallpaper and no blur. `look.ts` sets `data-finish="crisp"` for it (and `data-palette`
+ * to `crisp`, so no palette's own rules reach it). Otherwise the glass look: in the dark theme the panes are
+ * tinted glass over a coloured wallpaper, with a palette, glass, blur, wallpaper and corners from the user's
+ * look preference. `look.ts` sets `data-look` (dark theme only), `data-wallpaper`, `data-glass`,
+ * `data-blur`, `data-chat-style`, `data-thinking` and the variables `--w1..3`, `--look-ground`, `--look-accent`,
  * `--look-ink`, `--look-glass`, `--look-blur` and `--pane-radius` on <html>. Imported after styles.css, so this
  * last layer re-points the design line's tokens; the chat layouts, thinking modes, density and corners apply
  * in every theme.
@@ -15,6 +18,124 @@
 
 .chat-composer {
   border-radius: calc(var(--pane-radius) + 2px);
+}
+
+/* ---------- Crisp: the design line's tokens at Crisp's values (docs/design-line.md, "Crisp") ---------- */
+:root[data-finish="crisp"] {
+  color-scheme: light;
+  --paper-ground: #f6f6f7;
+  --paper: #ffffff;
+  --paper-raised: #f3f3f4;
+  --paper-active: #ececee;
+  --border: #e6e6e9;
+  --paper-rule: #efeff1;
+  --control: #d4d5d9;
+  --text: #111113;
+  --text-2: #2c2d31;
+  --muted: #5b5d65;
+  --meta: #6c6e76;
+  --palette-signal: #4c57d6;
+  --on-primary: #ffffff;
+  --negative: #cf2f37;
+  --warning: #a85b00;
+  --paper-pill-neutral-bg: #efeff1;
+  --pill-neutral-ink: #2c2d31;
+  --ground: #f6f6f7;
+  --page: #ffffff;
+  --surface: var(--page);
+  --side: #f6f6f7;
+  --rise: #ffffff;
+  --raised: rgb(0 0 0 / 0.035);
+  --hover: #ececee;
+  --active: rgb(0 0 0 / 0.06);
+  --chip: #e9e9ec;
+  --well: #fafafa;
+  --line: #e6e6e9;
+  --rule: rgb(0 0 0 / 0.06);
+  --edge: rgb(0 0 0 / 0.09);
+  --live: var(--signal);
+  --attention: #a85b00;
+  --done: #1d7f45;
+  --error: #cf2f37;
+  --float: #ffffff;
+  --float-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 12px 32px rgb(16 16 20 / 0.1);
+}
+
+:root[data-finish="crisp"][data-theme="dark"] {
+  color-scheme: dark;
+  --paper-ground: #08090a;
+  --paper: #0f1012;
+  --paper-raised: #16171a;
+  --paper-active: #1c1d21;
+  --border: #1f2024;
+  --paper-rule: #18191c;
+  --control: #2e3036;
+  --text: #f4f5f6;
+  --text-2: #cfd1d6;
+  --muted: #a2a5ad;
+  --meta: #7d8089;
+  --palette-signal: #7c8aff;
+  --on-primary: #08090a;
+  --negative: #f16a6f;
+  --warning: #e8a33d;
+  --paper-pill-neutral-bg: #1c1d21;
+  --pill-neutral-ink: #cfd1d6;
+  --ground: #08090a;
+  --page: #0f1012;
+  --side: #08090a;
+  --rise: #16171a;
+  --raised: rgb(255 255 255 / 0.04);
+  --hover: #1c1d21;
+  --active: rgb(255 255 255 / 0.08);
+  --chip: #232429;
+  --well: #141518;
+  --line: #1f2024;
+  --rule: rgb(255 255 255 / 0.06);
+  --edge: rgb(255 255 255 / 0.08);
+  --attention: #e8a33d;
+  --done: #4cc38a;
+  --error: #f16a6f;
+  --float: #131417;
+  --float-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 16px 40px rgb(0 0 0 / 0.6);
+}
+
+/* The rail sits on the ground like the list beside it: one tone, the hairline at its edge does the rest. */
+:root[data-finish="crisp"] .side-rail {
+  background: none;
+}
+
+/* The message box: the page's tone with a hairline, firmer while typing. */
+:root[data-finish="crisp"] .chat-composer,
+:root[data-finish="crisp"][data-theme="dark"] .chat-composer {
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+:root[data-finish="crisp"] .chat-composer:focus-within,
+:root[data-finish="crisp"][data-theme="dark"] .chat-composer:focus-within {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent);
+}
+
+/* The owner's words: a hairline bubble a step above the page. */
+:root[data-finish="crisp"] .chat-msg-user .chat-bubble {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+/* Type: Geist throughout, titles tight and set in 600 like the product UIs it follows, no serif greeting. */
+:root[data-finish="crisp"] .chat-welcome h1 {
+  font-family: var(--font);
+  font-size: calc(26px * var(--text-scale));
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+:root[data-finish="crisp"] :is(.page-hero h1, .title-row h1:not(.task-title), .notes-list-head h1) {
+  letter-spacing: -0.022em;
+}
+
+:root[data-finish="crisp"] :is(.pane-title, .tab-title) {
+  letter-spacing: -0.005em;
 }
 
 /* ---------- Tokens: the prototype's look mapped onto the app's names ---------- */
@@ -361,6 +482,12 @@
 
 .look-palettes button[aria-pressed="true"] {
   border-color: var(--text);
+}
+
+/* Crisp's swatch: its ground and page side by side, a hairline round it, no shadow under its name. */
+.look-palettes .look-crisp {
+  box-shadow: inset 0 0 0 1px var(--edge);
+  text-shadow: none;
 }
 
 .look-dot {

@@ -3,9 +3,9 @@
 The sidebar holds what you come back to many times a day, and nothing else:
 
 1. **New conversation** and **Search and commands** (Ctrl+K) at the top.
-2. **The conversation list**: every chat and run, newest first, grouped by day. Runs that are waiting on
-   you (an approval, a question, or a finished turn that takes a follow-up) are pinned above the days in a
-   **Waiting for you** group with their count. This count used to be a badge on the Runs page.
+2. **The conversation list**: every chat and run, newest first, with a schedule's runs, what is two weeks
+   old and the failed runs folded away (see "What is in the sidebar, and what does Home show?"). What waits
+   for you is Home's to show.
 3. **The places in groups**: Boxes, Work and a More menu with every other place, Inbox and Settings
    included ("How is the sidebar grouped?").
 

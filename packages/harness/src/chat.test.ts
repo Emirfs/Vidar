@@ -608,6 +608,28 @@ test("prewalk hands the turn to the cheaper model at the first file change, and 
   expect(models[1]?.kind === "model" ? models[1].reason : "").toContain("first file change");
 });
 
+test("a helper's file change does not hand the main agent's turn to the prewalk model", async () => {
+  const { handle, store, requests } = openChat([
+    scriptedAnswer(
+      toolCallBlock(
+        "task",
+        { write: true, tasks: [{ name: "writer", prompt: "Write beta to out.txt", tools: ["write"] }] },
+        { id: "t1" },
+      ),
+    ),
+    scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "beta\n" }, { id: "w1" })),
+    scriptedAnswer("Wrote it."),
+    scriptedAnswer("The helper wrote it."),
+  ]);
+  handle.send("Have a helper write beta", {
+    approvals: "yolo",
+    profile: profile({ prewalk: "faux/cheap-1" }),
+  });
+  await store.idle(2);
+  expect(requests).toHaveLength(4);
+  expect(requests.every((request) => request.model === "faux/faux-1")).toBe(true);
+});
+
 test("a Jira comment goes through unasked unless the user asks before Jira writes, and a board's firmware updates in yolo", async () => {
   const posted: string[] = [];
   let ask = false;

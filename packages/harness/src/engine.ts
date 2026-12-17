@@ -8,21 +8,25 @@ import type {
   RunSink,
   RunStart,
 } from "@vidar/engines";
-import type {
-  Account,
-  AssistantMessage,
-  Context,
-  Llm,
-  Message,
-  ModelCall,
-  ToolCall,
-  ToolResultMessage,
-  UserMessage,
+import {
+  type Account,
+  type AssistantMessage,
+  type Context,
+  estimateContextTokens,
+  estimateMessageTokens,
+  isContextOverflow,
+  type Llm,
+  type Message,
+  type ModelCall,
+  type ToolCall,
+  type ToolResultMessage,
+  type UserMessage,
 } from "@vidar/llm";
 import type { ApprovalDecision, Attachment, RunEvent, RunStatus, TodoItem } from "@vidar/protocol";
 import { advise } from "./advisor.ts";
 import { AGENT_RULES, type AgentAccess, agentTools } from "./agents.ts";
 import {
+  budgetedOutput,
   type ContextArchive,
   contextGetTool,
   memoryArchive,
@@ -163,6 +167,15 @@ const EVENT_OUTPUT_CHARS = 4096;
 /** How much of one call's thinking a `thinking` event keeps. */
 const THINKING_CHARS = 16_000;
 const MODEL_REF = /^[^/\s]+\/\S+$/;
+
+/** Why `model` cannot drive Vidar's engine; undefined when it is a provider/model reference. */
+function modelProblem(model: string): string | undefined {
+  if (MODEL_REF.test(model)) return undefined;
+  return model === ""
+    ? "The Vidar engine needs a model: pick one as provider/model, e.g. anthropic/claude-sonnet-4-5."
+    : `"${model}" is not a model reference; use provider/model, e.g. anthropic/claude-sonnet-4-5.`;
+}
+
 /** Archiving old tool results is enough when it brings the prompt under this share of the threshold. */
 const PRUNED_ENOUGH = 0.7;
 /** What of a helper's answer the main agent reads; the rest is archived (ADR 0028). */
@@ -255,6 +268,11 @@ export interface AgentStart {
    * `DEFAULT_GATES` when not given. A consultation passes no gates.
    */
   gates?: () => GateSettings;
+  /**
+   * Nobody watches the turns start (a schedule, a task or a chat gateway started the session): no forced
+   * first plan and no completion review, which would only cost calls nobody reads (`RunStart.unattended`).
+   */
+  unattended?: boolean;
 }
 
 /** A change to the main agent's conversation, reported so a chat can store it and replay it later. */
@@ -330,8 +348,13 @@ interface Agent {
   tools: readonly HarnessTool[];
   /** Tools it may run through `call_tool` without them being declared (ADR 0028). */
   mounted?: readonly HarnessTool[];
-  /** Prompt tokens of the last call when they passed the compaction threshold; the next call compacts first. */
-  compactFrom?: number;
+  /**
+   * The prompt tokens the provider counted for the call that answered with `after`: the next prompt is that
+   * plus `after` and the messages since (`pendingTokens`). Dropped when the conversation is rewritten.
+   */
+  measured?: { tokens: number; after: Message };
+  /** Compacting before a call freed nothing this turn: it is not tried before every later call. */
+  compactStuck?: boolean;
   /** What its reads returned while still in its context (`RereadGuard`). */
   reads: RereadGuard;
 }
@@ -418,6 +441,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     sessionPlanSettings(session.planReminders?.() ?? DEFAULT_PLAN_REMINDERS, {
       consult: session.mode === "consult",
       bot: session.bot !== undefined,
+      unattended: session.unattended === true,
     });
   /** Plan mode (ADR 0041 §3): this turn only reads, plans and asks. A bot works its job and never plans so. */
   const planning = (): boolean =>
@@ -587,8 +611,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   /**
-   * Prewalk: the turn's first file change (edit, write, delete, move; not other `write`-tier calls such as
-   * memory) hands the rest of the turn to the profile's cheaper model; the planner already decided what to change.
+   * Prewalk: the main agent's first file change in a turn (edit, write, delete, move; not other `write`-tier
+   * calls such as memory) hands the rest of the turn to the profile's cheaper model; the planner already
+   * decided what to change. A helper's change does not: the planner may still be planning around it.
    */
   const handOff = (): void => {
     const prewalk = controls?.profile?.prewalk;
@@ -627,7 +652,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
             if (refusal !== undefined) return { ok: false, output: refusal };
           }
         }
-        handOff();
+        if (agent.name === undefined) handOff();
       }
       // Without controls (runs, gateways, schedules) every change asks, as before approval modes. A call
       // that says `alwaysAsk` waits in every mode, like one the advisor objects to; one that says `unasked`
@@ -710,7 +735,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       toolCallId: call.id,
       toolName: call.name,
       content: [
-        { type: "text", text: repeated ?? outcome.output },
+        {
+          type: "text",
+          text: repeated ?? budgetedOutput(outcome.output, call.name, archive, session.sessionId),
+        },
         ...(outcome.images ?? []).map((image) => ({ type: "image" as const, ...image })),
       ],
       isError: !outcome.ok,
@@ -757,24 +785,27 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     flush();
   };
 
-  /**
-   * One model call with `context`; undefined when it failed (reported) or the session stops. `live`
-   * marks the main agent's answer, whose text streams to the sink.
-   */
   /** The same call once more without its forced tool choice, which the provider refused. */
   const callUnforced = (
     agent: Agent,
     context: Context,
     live: boolean,
+    onOverflow: ((error: string) => void) | undefined,
   ): Promise<AssistantMessage | undefined> => {
     toolChoiceRefused = true;
     const { toolChoice: _refused, ...unforced } = context;
-    return callModel(agent, unforced, live);
+    return callModel(agent, unforced, live, onOverflow);
   };
+  /**
+   * One model call with `context`; undefined when it failed (reported) or the session stops. `live`
+   * marks the main agent's answer, whose text streams to the sink. With `onOverflow`, a refusal for being
+   * too long for the context window goes there instead of being reported: the caller shortens and retries.
+   */
   const callModel = async (
     agent: Agent,
     context: Context,
     live = false,
+    onOverflow?: (error: string) => void,
   ): Promise<AssistantMessage | undefined> => {
     const switches: string[] = [];
     const { signal } = abort;
@@ -811,8 +842,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       message = await Promise.race([call.result(), aborted]);
     } catch (error) {
       if (!signal.aborted && refusedToolChoice(context, errorMessage(error)))
-        return callUnforced(agent, context, live);
-      if (!signal.aborted) report(agent, `The model call failed: ${errorMessage(error)}`);
+        return callUnforced(agent, context, live, onOverflow);
+      if (!signal.aborted && onOverflow !== undefined && isContextOverflow(errorMessage(error)))
+        onOverflow(errorMessage(error));
+      else if (!signal.aborted) report(agent, `The model call failed: ${errorMessage(error)}`);
       return undefined;
     } finally {
       signal.removeEventListener("abort", onAbort);
@@ -865,8 +898,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       });
     }
     if (message.stopReason === "error") {
-      if (refusedToolChoice(context, message.errorMessage ?? "")) return callUnforced(agent, context, live);
-      report(agent, message.errorMessage ?? "The model call failed.");
+      const failure = message.errorMessage ?? "";
+      if (refusedToolChoice(context, failure)) return callUnforced(agent, context, live, onOverflow);
+      if (onOverflow !== undefined && isContextOverflow(failure)) onOverflow(failure);
+      else report(agent, failure || "The model call failed.");
       return undefined;
     }
     // The main agent's answer calls are what the cache holds and the next turn reads back.
@@ -902,13 +937,38 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   /**
+   * Rough tokens of the agent's next request: what the provider counted for the latest call plus what was
+   * added since (its answer, the tool results); the whole request estimated when there is no count for this
+   * conversation (none yet, or it was replaced by a compaction, rewind or clear).
+   */
+  const pendingTokens = (agent: Agent): number => {
+    const { measured, messages } = agent;
+    const from = measured === undefined ? -1 : messages.lastIndexOf(measured.after);
+    if (measured === undefined || from === -1)
+      return estimateContextTokens({
+        systemPrompt: agent.system,
+        messages,
+        tools: agent.tools.map((tool) => tool.definition),
+      });
+    let tokens = measured.tokens;
+    for (let index = from; index < messages.length; index++)
+      tokens += estimateMessageTokens(messages[index] as Message);
+    return tokens;
+  };
+
+  /**
    * The summary of `agent.messages` before `cut`. First as the conversation's own next message, so the
    * provider reads the conversation from its prompt cache (same system prompt, tools, model and thinking as
    * the agent's calls), then checked once more against the conversation it can still read: the model
    * corrects what its draft got wrong or left out. When the first answer has no text, from a transcript on a
-   * fresh prompt, as before.
+   * fresh prompt, as before; at once when the conversation `overflowed` the window (the cached prefix would too).
    */
-  const summarize = async (agent: Agent, cut: number, window: number): Promise<string | undefined> => {
+  const summarize = async (
+    agent: Agent,
+    cut: number,
+    window: number,
+    overflowed: boolean,
+  ): Promise<string | undefined> => {
     const asked: Message[] = [
       ...agent.messages,
       { role: "user", content: prefixSummaryRequest(agent.messages[cut]), timestamp: Date.now() },
@@ -920,7 +980,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         tools: agent.tools.map((tool) => tool.definition),
         ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
       });
-    const draft = await onPrefix(asked);
+    const draft = overflowed ? undefined : await onPrefix(asked);
     if (halted()) return undefined;
     const text = draft === undefined ? "" : textOf(draft);
     if (draft !== undefined && text !== "") {
@@ -954,12 +1014,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
    * `requested`: the user asked for it between turns, so everything before their latest message goes (or
    * more, when that exchange alone is large; a single small exchange is left as it is). `idle`: the
    * conversation waits and its prompt cache is about to expire (ADR 0028): it is brought well under
-   * `IDLE_COMPACT_TOKENS`, so the next message starts small.
+   * `IDLE_COMPACT_TOKENS`, so the next message starts small. `overflow`: the provider refused the
+   * conversation as too long; like `auto`, but the summary is written from a transcript.
    */
   const compact = async (
     agent: Agent,
     tokens: number,
-    mode: "auto" | "requested" | "idle" = "auto",
+    mode: "auto" | "requested" | "idle" | "overflow" = "auto",
   ): Promise<CompactOutcome> => {
     const requested = mode === "requested";
     const window = await contextWindow();
@@ -981,6 +1042,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const pruned = pruneToolResults(agent.messages, archive, session.sessionId);
       if (pruned !== undefined && tokens - pruned.removedChars / 4 < enough) {
         agent.messages = pruned.messages;
+        agent.measured = undefined;
         agent.reads.reset();
         if (agent.name === undefined) research.reset();
         if (agent.name === undefined) cached = undefined;
@@ -997,7 +1059,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       }
     }
     const older = agent.messages.slice(0, cut);
-    const summary = await summarize(agent, cut, window);
+    const summary = await summarize(agent, cut, window, mode === "overflow");
     if (summary === undefined) return "failed";
     if (summary === "") {
       report(agent, "The summary for compaction came back empty; the conversation goes on uncompacted.");
@@ -1013,6 +1075,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       agent.name === undefined && session.memory?.pinned
         ? pinnedBlock(await session.memory.pinned().catch(() => []))
         : undefined;
+    agent.measured = undefined;
     agent.messages = compactedMessages(summary, older, agent.messages.slice(cut), plan, notes, {
       ...(pinned === undefined ? {} : { pinned }),
       archiveId,
@@ -1129,27 +1192,48 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     // Answers in a row the output limit cut off; the next whole answer starts the count again.
     let cutOffs = 0;
     for (;;) {
-      if (agent.compactFrom !== undefined) {
-        const tokens = agent.compactFrom;
-        agent.compactFrom = undefined;
-        await compact(agent, tokens);
-        if (halted()) return undefined;
-      }
       const live = agent.name === undefined;
       // The forced first plan applies to the first model call of its turn only.
       const forced = live ? forceTool : undefined;
       if (live) forceTool = undefined;
-      const message = await callModel(
-        agent,
-        {
-          systemPrompt: agent.system,
-          messages: [...agent.messages],
-          tools: agent.tools.map((tool) => tool.definition),
-          ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
-          ...(forced === undefined ? {} : { toolChoice: forced }),
-        },
-        live,
-      );
+      const request = (): Context => ({
+        systemPrompt: agent.system,
+        messages: [...agent.messages],
+        tools: agent.tools.map((tool) => tool.definition),
+        ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
+        ...(forced === undefined ? {} : { toolChoice: forced }),
+      });
+      // What this call would carry, the tool results just added included: past the threshold it compacts
+      // first, instead of finding out from the provider's refusal.
+      if (!agent.compactStuck) {
+        const tokens = pendingTokens(agent);
+        if (tokens > compactThreshold(await contextWindow())) {
+          const outcome = await compact(agent, tokens);
+          if (halted()) return undefined;
+          if (outcome !== "compacted" || pendingTokens(agent) >= tokens) agent.compactStuck = true;
+        }
+      }
+      let overflow: string | undefined;
+      const onOverflow = (error: string): void => {
+        overflow = error;
+      };
+      let message = await callModel(agent, request(), live, onOverflow);
+      if (overflow !== undefined && !halted()) {
+        // Refused as too long: old results to the archive, else a summary, then the same call once more.
+        const window = await contextWindow();
+        const refused = overflow;
+        overflow = undefined;
+        const outcome = await compact(agent, Math.max(pendingTokens(agent), window), "overflow");
+        if (halted()) return undefined;
+        if (outcome === "compacted") message = await callModel(agent, request(), live, onOverflow);
+        if (outcome !== "compacted" || overflow !== undefined) {
+          report(
+            agent,
+            `The conversation does not fit the model's context window${outcome === "compacted" ? ", even after compacting it" : ", and compacting it freed nothing"}: ${overflow ?? refused}`,
+          );
+          message = undefined;
+        }
+      }
       if (message === undefined) {
         // A stopped answer stays as far as it got, as plain text: the user saw it, the model should too.
         const partial = liveText.trim();
@@ -1159,7 +1243,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       keep(agent, message);
       const tokens = promptTokens(message.usage);
       if (agent.name === undefined) lastPromptTokens = tokens;
-      if (tokens > compactThreshold(await contextWindow())) agent.compactFrom = tokens;
+      // A provider that reports no usage leaves the next estimate to the whole conversation.
+      agent.measured = tokens > 0 ? { tokens, after: message } : undefined;
       const text = textOf(message);
       // A helper's text goes back to the agent that started it, not to the user.
       if (text !== "" && agent.name === undefined) emit({ kind: "message", role: "assistant", text });
@@ -1277,10 +1362,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const rewound = kept === undefined ? undefined : rewoundMessages(agent.messages, kept);
       if (rewound !== undefined) {
         agent.messages = rewound.messages;
+        agent.measured = undefined;
         agent.reads.reset();
         research.reset();
-        // The exploration that filled the context is gone; a compaction it called for is not needed.
-        agent.compactFrom = undefined;
         sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
         emit({ kind: "compacted", messages: rewound.removed, tokens });
       }
@@ -1383,7 +1467,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
    * undefined lets the turn end. At most `REVIEWS_PER_MESSAGE` times per owner message.
    */
   const completionReview = async (answer: string): Promise<string | undefined> => {
-    if (!gates().review || consulting || !cycle.planned || cycle.reviews >= REVIEWS_PER_MESSAGE)
+    if (
+      !gates().review ||
+      consulting ||
+      session.unattended === true ||
+      !cycle.planned ||
+      cycle.reviews >= REVIEWS_PER_MESSAGE
+    )
       return undefined;
     const items = todo.items();
     if (items.length === 0 || items.some(isOpenStep) || awaitingAnswer(answer)) return undefined;
@@ -1808,6 +1898,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         main.messages = closeOpenToolCalls(main.messages);
         if (next.id !== undefined && !stopping && !ended) sink.delivered?.(next.id);
         keep(main, { role: "user", content: userContent(content, next.attachments), timestamp: Date.now() });
+        main.compactStuck = undefined;
         try {
           await runTurn(main);
           // The plan as this message left it, with proof or reason per step: the turn's report (ADR 0041 §4).
@@ -1836,14 +1927,11 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   sink.emit({ kind: "status", status });
-  let modelOk = MODEL_REF.test(model);
-  if (!modelOk) {
-    const message =
-      model === ""
-        ? "The Vidar engine needs a model: pick one as provider/model, e.g. anthropic/claude-sonnet-4-5."
-        : `"${model}" is not a model reference; use provider/model, e.g. anthropic/claude-sonnet-4-5.`;
-    sink.emit({ kind: "error", message });
-    setStatus("failed", message);
+  const problem = modelProblem(model);
+  let modelOk = problem === undefined;
+  if (problem !== undefined) {
+    sink.emit({ kind: "error", message: problem });
+    setStatus("failed", problem);
   } else if (session.prompt === undefined) {
     setStatus("idle");
   } else {
@@ -1974,9 +2062,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       cached = undefined;
       disarm();
       main.messages = [];
+      main.measured = undefined;
       main.reads.reset();
       research.reset();
-      main.compactFrom = undefined;
       lastPromptTokens = undefined;
       // A cleared conversation starts like a new one: with the fixed memory block.
       pinnedShown = false;
@@ -2059,6 +2147,7 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
     label: "vidar",
     // Accounts are checked per model call; a run without a usable account reports it as an error.
     available: async () => ({ ok: true }),
+    refuse: (run) => modelProblem(run.model?.trim() ?? ""),
     start: (run, sink) => {
       const items = resumedItems(run.resume);
       const notes = notesFrom(items);
@@ -2108,6 +2197,7 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
           ...(archive === undefined ? {} : { archive }),
           ...(planReminders === undefined ? {} : { planReminders }),
           ...(gates === undefined ? {} : { gates }),
+          ...(run.unattended ? { unattended: true } : {}),
         },
         {
           emit: (event) => sink.emit(event),

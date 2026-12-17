@@ -332,8 +332,12 @@
   border-radius: 12px;
   background: var(--float);
   box-shadow: 0 14px 36px rgb(0 0 0 / 0.5);
-  backdrop-filter: blur(20px);
   font-size: calc(12.75px * var(--text-scale));
+}
+
+/* Blurred only when the look's blur is on; Crisp never blurs. */
+:root[data-blur="on"] .composer-pop {
+  backdrop-filter: blur(20px);
 }
 
 .composer-pop-wide {

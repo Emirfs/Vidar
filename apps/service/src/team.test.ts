@@ -208,6 +208,14 @@ test("members see only their own chats and runs; approvals are answered only by 
   ).state;
   expect(owner.runs.find((r) => r.id === runId)).toMatchObject({ ownerUserId: ana.userId });
   expect((await bo.client.next("state")).state.runs).toEqual([]);
+
+  // Removing a run deletes its history: the owner's alone, even for the member who started it.
+  expect(await ana.client.request({ type: "run_remove", runIds: [runId] })).toMatchObject({
+    ok: false,
+    error: "Only the owner can do this.",
+  });
+  expect(await local.request({ type: "run_remove", runIds: [runId] })).toMatchObject({ ok: true });
+  await local.next("state", (s) => !s.state.runs.some((r) => r.id === runId));
 });
 
 test("the board is shared: anyone sees every task, only its creator and assignee change it", async () => {

@@ -327,6 +327,8 @@ export const WORK: Readonly<Record<string, string>> = {
     "Ajanın her seferinde yapması gerekenler. Görev panoya, sonucu gelen kutusuna düşer.",
   "What should the agent do each time?": "Ajan her seferinde ne yapmalı?",
   "On: fire at its times": "Açık: zamanı gelince çalışsın",
+  Check: "Kontrol et",
+  Schedule: "Zamanlanmış iş",
   "Today {time}": "Bugün {time}",
   "Tomorrow {time}": "Yarın {time}",
   Run: "Çalıştırma",

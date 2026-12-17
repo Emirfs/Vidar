@@ -104,6 +104,12 @@
   color: #fff;
 }
 
+/* Trouble counted apart from what waits (Home's Health errors) sits in the lower corner. */
+.side-badge[data-corner="low"] {
+  top: auto;
+  bottom: 4px;
+}
+
 .side-rail hr {
   flex: none;
   width: 22px;
@@ -297,6 +303,54 @@
 
 .chat-item[data-bar="wait"] {
   --bar: var(--attention);
+}
+
+.chat-item[data-bar="fail"] {
+  --bar: var(--error);
+}
+
+/* A schedule's clock after the title, with how many runs its row folds. */
+.chat-item-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  color: var(--meta);
+  font-size: calc(11px * var(--text-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-item-mark svg {
+  width: 12px;
+  height: 12px;
+}
+
+.schedule-fold .fold-inner > .chat-item {
+  margin-left: 10px;
+}
+
+/* The folds at the list's foot (Older, failed): the failed one carries Clear beside its heading. */
+.chat-fold-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-fold-head .group-head {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-fold-head > .link-button,
+.chat-fold-head .chat-item-confirm {
+  flex: none;
+  margin: 0;
+  padding: 0 8px;
+  font-size: var(--fs-small);
+}
+
+.chat-group[data-failed] .group-head-label {
+  color: var(--error);
 }
 
 /* ---------- The tab strip: one tab per open chat or page ---------- */

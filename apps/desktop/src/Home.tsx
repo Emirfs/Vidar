@@ -30,6 +30,7 @@ import { DayFlow, dayLine, dayOf } from "./DayFlow.tsx";
 import { faultTitle } from "./DeviceFaults.tsx";
 import { botHue, boxState, deviceHue, Face } from "./Face.tsx";
 import { formatDuration } from "./format.ts";
+import { HealthStrip } from "./HealthStrip.tsx";
 import { msg, plural, t } from "./i18n.tsx";
 import { ArrowUpIcon } from "./icons.tsx";
 import { useNav } from "./nav.tsx";
@@ -940,6 +941,7 @@ export function HomePage() {
   return (
     <div className="canvas-inner home">
       <HomeCards variant="board">
+        <HealthStrip />
         {owner && (
           <details className="home-day">
             <summary>

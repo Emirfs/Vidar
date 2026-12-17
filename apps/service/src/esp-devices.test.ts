@@ -218,7 +218,7 @@ test("each device gets a Telegram topic whose messages go to the device's own ch
   await telegram.waitFor(inThread(threadId, (t) => t.includes("Lab is fine.")));
   const linked = await client.next("state", (s) => s.state.devices.list[0]?.chatId !== undefined);
   const deviceChat = linked.state.devices.list[0]?.chatId as string;
-  expect(linked.state.chats.find((c) => c.id === deviceChat)?.title).toBe("📟 Lab");
+  expect(linked.state.chats.find((c) => c.id === deviceChat)?.title).toBe("Lab");
   // The Devices page's "Open device chat" opens the same chat.
   expect(await client.request({ type: "device_chat", deviceId: DEVICE })).toMatchObject({
     ok: true,
@@ -324,7 +324,7 @@ test("devices are imported from a devices.json or generated, keys never leave th
     s.state.devices.list.some((d) => d.chatId === opened.createdId),
   );
   expect(empty.state.chats.find((c) => c.id === opened.createdId)).toMatchObject({
-    title: "📟 Test device",
+    title: "Test device",
     model: "fake/echo-1",
   });
   // Opening it empty calls no model.

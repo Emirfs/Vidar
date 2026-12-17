@@ -194,6 +194,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   run_clear: "member",
   run_stop: "member",
   run_forward: "member",
+  // Deletes conversations with their whole history.
+  run_remove: "owner",
   chat_create: "member",
   chat_send: "member",
   chat_plan_approve: "member",
@@ -270,6 +272,9 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   schedule_set: "owner",
   schedule_remove: "owner",
   schedule_run_now: "owner",
+  schedule_check: "owner",
+  // Health is the owner's list (only they get it in their state).
+  health_dismiss: "owner",
   remote_set: "owner",
   remote_pair: "owner",
   remote_revoke: "owner",

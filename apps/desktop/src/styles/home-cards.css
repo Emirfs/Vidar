@@ -24,6 +24,65 @@
   padding: 0 6px;
 }
 
+/* Health (`HealthStrip.tsx`): one folded line while something is broken, nothing otherwise. */
+.health-strip {
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--attention) 45%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--attention) 8%, transparent);
+  font-size: 12.5px;
+}
+
+.health-strip[data-severity="error"] {
+  border-color: color-mix(in srgb, var(--error) 50%, transparent);
+  background: color-mix(in srgb, var(--error) 8%, transparent);
+}
+
+.health-strip > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.health-list {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+
+.health-item {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.health-kind {
+  color: var(--meta);
+  font-size: 11.5px;
+}
+
+.health-item[data-severity="error"] .health-kind {
+  color: var(--error);
+}
+
+.health-title {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.health-detail {
+  overflow: hidden;
+  color: var(--meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.health-at {
+  color: var(--meta);
+}
+
 .hc-board {
   display: flex;
   flex: 1;

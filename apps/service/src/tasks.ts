@@ -199,6 +199,9 @@ export class TaskManager {
     const { task } = row;
     const startedRun = this.actions.startRun({
       ...(runId === undefined ? {} : { id: runId }),
+      // Whoever started it is not watching its turns: the inbox item reports them.
+      unattended: true,
+      ...(row.scheduleId === undefined ? {} : { scheduleId: row.scheduleId }),
       engine: task.engine,
       prompt: prompt ?? taskPrompt(task, this.db.getJiraLink(taskId)?.jira.key),
       ownerUserId: startedBy ?? task.assigneeId ?? row.ownerUserId,
@@ -221,7 +224,7 @@ export class TaskManager {
    */
   startQuiet(taskId: string, params: RunParams): string {
     this.#require(taskId);
-    const runId = this.actions.startRun(params);
+    const runId = this.actions.startRun({ ...params, unattended: true });
     this.db.linkTaskRun(taskId, runId, new Date().toISOString(), true);
     this.listener.changed();
     return runId;

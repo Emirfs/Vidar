@@ -259,6 +259,8 @@ export const MainRunStart = z.object({
   resume: z.boolean().optional(),
   /** The approval mode and thinking the run gets there (a task an agent handed over); always-ask when absent. */
   controls: PeerTaskControls.optional(),
+  /** Nobody watches its turns start (a schedule's or a task's run): `RunStart.unattended`. */
+  unattended: z.boolean().optional(),
 });
 export const MainRunSend = z.object({
   type: z.literal("run_send"),

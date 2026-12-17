@@ -164,6 +164,22 @@ test("a failed turn writes one log line with its run, engine and class, without 
   }
 });
 
+test("runs that failed without a token go after a week at rest; a used one stays", async () => {
+  turns = [failing("Unknown engine error", "failed")];
+  const dead = await restingAfter(() => runs.start({ engine: "vidar", prompt: "Build it" }));
+  turns = [answering];
+  const used = await restingAfter(() => runs.start({ engine: "vidar", prompt: "Answer" }));
+  await runs.release(used.id);
+  expect(dead).toMatchObject({ status: "failed", inputTokens: 0, outputTokens: 0 });
+
+  // Six days on, it stays; eight days on, it goes with its events.
+  expect(await runs.pruneUnusedFailures(Date.now() + 6 * 86_400_000)).toEqual([]);
+  expect(await runs.pruneUnusedFailures(Date.now() + 8 * 86_400_000)).toEqual([dead.id]);
+  expect(db.getRun(dead.id)).toBeUndefined();
+  expect(db.listEvents(dead.id)).toEqual([]);
+  expect(db.getRun(used.id)).toBeDefined();
+});
+
 test("helpers appear on a task call and end on its result", async () => {
   const { promise: called, resolve: onCalled } = Promise.withResolvers<() => void>();
   turns = [

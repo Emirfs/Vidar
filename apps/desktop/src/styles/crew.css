@@ -243,12 +243,6 @@
     transform 0.15s;
 }
 
-.crew-node .face-eyes i {
-  width: 5px;
-  height: 9px;
-  border-radius: 2px;
-}
-
 .crew-node:hover .face,
 .crew-node:hover .crew-me {
   transform: translateY(-2px);
@@ -1112,12 +1106,6 @@
 .crew-bot-head .face,
 .crew-bot-head .crew-me {
   --s: 46px;
-}
-
-.crew-bot-head .face-eyes i {
-  width: 5.5px;
-  height: 10px;
-  border-radius: 2px;
 }
 
 .crew-bot-name {

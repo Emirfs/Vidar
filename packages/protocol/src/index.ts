@@ -142,6 +142,7 @@ import {
 } from "./gateways.ts";
 import { GitCancel, GitId, GitPath, GitRead, GitReply, GitRun } from "./git.ts";
 import { BotGithub, GITHUB_REQUESTS, GithubPrMerge, GithubPrs, GithubPrsView, GithubView } from "./github.ts";
+import { HealthDismiss, HealthItem } from "./health.ts";
 import {
   ChatSearchHit,
   ClaudeCodeImportReport,
@@ -262,6 +263,7 @@ export * from "./fresh-start.ts";
 export * from "./gateways.ts";
 export * from "./git.ts";
 export * from "./github.ts";
+export * from "./health.ts";
 export * from "./imports.ts";
 export * from "./infra.ts";
 export * from "./jira.ts";
@@ -290,8 +292,25 @@ export * from "./tester.ts";
 export * from "./today.ts";
 export * from "./updates.ts";
 
-/** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 113;
+/**
+ * The messages' version; bumped on every change to them. Each bump either keeps `MIN_CLIENT_PROTOCOL` or
+ * raises it to the new version:
+ *
+ * - additive (kept): a new optional field, a new field in a message only the service sends (clients drop
+ *   fields they do not know), a new request type, a new ack field, a new service message type;
+ * - breaking (raised): a field removed or renamed, a field whose meaning changes, a request field that
+ *   becomes required or changes shape, a new value in an enum an older client parses (its whole message
+ *   would then fail to parse there).
+ */
+export const PROTOCOL_VERSION = 116;
+
+/**
+ * The oldest client protocol the service still serves: a `hello` from `MIN_CLIENT_PROTOCOL` up to
+ * `PROTOCOL_VERSION` is welcomed, so an additive bump does not lock out an installed app until it is
+ * rebuilt. 114 (`run_remove`, `RunSummary.scheduleId`, `MainRunStart.unattended`), 115 (`health`,
+ * `health_dismiss`, `schedule_check`) and 116 (`Look.crisp`, `Look.places`) only add.
+ */
+export const MIN_CLIENT_PROTOCOL = 113;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -474,6 +493,11 @@ export const RunUndo = request("run_undo", { runId: z.string(), checkpointId: z.
  * approvals and questions are sent either way while the gateway's approvals switch is on.
  */
 export const RunForward = request("run_forward", { runId: z.string(), forward: z.boolean() });
+/**
+ * Removes runs for good, with their events and their links to tasks (owner only). Refused whole while any
+ * of them is on a turn (working or waiting on an answer); a loaded engine at rest is released first.
+ */
+export const RunRemove = request("run_remove", { runIds: z.array(z.string()).min(1) });
 
 export const RotationMode = z.enum(["failover", "spread"]);
 export type RotationMode = z.infer<typeof RotationMode>;
@@ -890,6 +914,11 @@ export const ScheduleSet = request("schedule_set", { schedule: Schedule });
 export const ScheduleRemove = request("schedule_remove", { scheduleId: z.string() });
 /** Fires a schedule now, on or off; the ack's `createdId` is the run or chat it started. */
 export const ScheduleRunNow = request("schedule_run_now", { scheduleId: z.string() });
+/**
+ * Checks a schedule without storing or firing it (the schedule dialog's Check): engine, model, account,
+ * folder and chat. The ack's `scheduleProblems` lists what would keep it from firing; empty when it is ready.
+ */
+export const ScheduleCheck = request("schedule_check", { schedule: Schedule });
 /** Adds a task, or replaces the one with the same id. A folder that does not exist is refused. */
 export const TaskSet = request("task_set", { task: Task });
 /** Moves a task to another column of the board (a drag), keeping everything else. */
@@ -1167,6 +1196,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   RunReplyQuestion,
   RunUndo,
   RunForward,
+  RunRemove,
   AccountAddKey,
   AccountAddLocal,
   AccountLogin,
@@ -1264,6 +1294,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ScheduleSet,
   ScheduleRemove,
   ScheduleRunNow,
+  ScheduleCheck,
+  HealthDismiss,
   TaskSet,
   TaskMove,
   TaskRemove,
@@ -1512,6 +1544,8 @@ export const AckMessage = z.object({
   deviceEvents: z.array(DeviceEventRecord).optional(),
   /** Set by `device_history`: each box's history strip and reading. */
   deviceHistory: z.array(DeviceHistory).optional(),
+  /** Set by `schedule_check`: what would keep the schedule from firing; empty when it is ready. */
+  scheduleProblems: z.array(z.string()).optional(),
   /** Set by `box_snapshots_list`: the box's backups, newest first. */
   boxSnapshots: z.array(BoxSnapshot).optional(),
   /** Set by `protocol_card_list`: the device's protocol cards, newest first. */
@@ -1601,6 +1635,11 @@ export const RunSummary = z.object({
   cacheReadTokens: z.number().int().nonnegative().optional(),
   /** Its answers and finish are sent to the paired gateways (`run_forward`); approvals go either way. */
   forward: z.boolean(),
+  /**
+   * The schedule whose fires drive this run: a run schedule keeps one conversation and sends each fire's
+   * prompt into it; an autopilot's task runs carry it too. It may name a schedule removed since.
+   */
+  scheduleId: z.string().optional(),
   /** Helper agents of the current turn and those that just finished. */
   helpers: z.array(HelperView),
   /** Set while the run's last turn failed: its class, message and automatic retries. */
@@ -1674,7 +1713,10 @@ export type ModelView = z.infer<typeof ModelView>;
 /** Everything the UI lists. Sent after `welcome` and again, whole, whenever any of it changes. */
 export const WorkspaceState = z.object({
   projects: z.array(Project),
-  /** Newest first; live runs plus the most recent finished ones. */
+  /**
+   * Newest first: the newest runs plus, apart from them, the newest few that failed without using a token
+   * (so a burst of dead starts cannot push real conversations out of the list).
+   */
   runs: z.array(RunSummary),
   engines: z.array(EngineInfo),
   /** Git repositories found under the project roots that are not projects yet. */
@@ -1697,6 +1739,8 @@ export const WorkspaceState = z.object({
   spendToday: z.object({ billedUsd: z.number().nonnegative(), estimatedUsd: z.number().nonnegative() }),
   /** Every schedule with its next fire time and last fires, ordered by name. */
   schedules: z.array(ScheduleView),
+  /** What is broken right now, errors first, newest first (the strip on Home); the owner's only (others get none). */
+  health: z.array(HealthItem),
   telegram: TelegramView,
   whatsapp: WhatsAppView,
   voice: VoiceView,

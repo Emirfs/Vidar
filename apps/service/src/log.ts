@@ -3,6 +3,7 @@
  * `service.log` in the data folder (`autostart.ts`). Every line starts with the local time, and every failed
  * chat turn, run turn, bot turn and model call writes one `failure` line, so a service that "stopped" can be
  * read back afterwards. The failure line never carries prompt text, and secrets in an error message are masked.
+ * Whoever listens (`onFailure`, the service's Health) hears each failure as it is written.
  */
 import type { FailureClass } from "@vidar/protocol";
 
@@ -110,7 +111,17 @@ export function failureLine(failure: FailureLog): string {
   return `failure ${head}${note} message=${JSON.stringify(redact(failure.message))}`;
 }
 
-/** Writes the failure's line to stderr (time in front once `installTimestamps` ran). */
+type FailureListener = (failure: FailureLog) => void;
+const failureListeners = new Set<FailureListener>();
+
+/** Hears every failure `logFailure` writes from now on; the returned function stops it. */
+export function onFailure(listener: FailureListener): () => void {
+  failureListeners.add(listener);
+  return () => failureListeners.delete(listener);
+}
+
+/** Writes the failure's line to stderr (time in front once `installTimestamps` ran) and tells the listeners. */
 export function logFailure(failure: FailureLog, write: (line: string) => void = console.error): void {
   write(failureLine(failure));
+  for (const listener of failureListeners) listener(failure);
 }

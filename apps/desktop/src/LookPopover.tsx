@@ -1,7 +1,8 @@
 /**
- * The look's controls (ADR 0046): palette, glass, blur, wallpaper, chat layout, thinking, sidebar, density and
- * corners. `LookControls` sits in the Appearance page; `LookPopover` floats the same controls over the app
- * from a button (the status bar's for now, the tab strip's once the new shell lands). Changes save to the
+ * The look's controls (ADR 0046): Crisp or a glass palette, and for glass its glass, blur and wallpaper; the
+ * chat layout, thinking, sidebar, density and corners. `LookControls` sits in the Appearance page;
+ * `LookPopover` floats the same controls over the app from a button (the status bar's for now, the tab
+ * strip's once the new shell lands). Changes save to the
  * service as preferences; a slider previews at once and saves when it rests.
  */
 import {
@@ -15,7 +16,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { msg, t } from "./i18n.tsx";
-import { applyLook, LOOK_COLOURS } from "./look.ts";
+import { applyLook, CRISP_COLOURS, LOOK_COLOURS } from "./look.ts";
 import { useStore } from "./store.tsx";
 
 const SLIDER_REST_MS = 250;
@@ -116,9 +117,10 @@ export function LookControls() {
     timer.current = window.setTimeout(() => save({ ...preferences, look: next }), SLIDER_REST_MS);
   };
 
+  const crisp = dark ? CRISP_COLOURS.dark : CRISP_COLOURS.light;
   return (
     <div className="look-controls">
-      {!dark && (
+      {!dark && !look.crisp && (
         <p className="look-note">
           {t("The glass look shows in the dark theme.")}{" "}
           <button
@@ -133,17 +135,30 @@ export function LookControls() {
       <fieldset className="look-row">
         <legend className="look-label">{t("Colour")}</legend>
         <div className="look-palettes">
+          <button
+            type="button"
+            className="look-crisp"
+            aria-pressed={look.crisp}
+            style={{
+              background: `linear-gradient(90deg, ${crisp.ground} 34%, ${crisp.page} 34%)`,
+              color: dark ? "#fff" : "#111113",
+            }}
+            onClick={() => setLook({ crisp: true })}
+          >
+            <i className="look-dot" style={{ color: crisp.accent }} />
+            {t(CRISP_COLOURS.name)}
+          </button>
           {LOOK_PALETTES.map((palette) => {
             const c = LOOK_COLOURS[palette];
             return (
               <button
                 key={palette}
                 type="button"
-                aria-pressed={look.palette === palette}
+                aria-pressed={!look.crisp && look.palette === palette}
                 style={{
                   background: `radial-gradient(60px 40px at 20% 20%, ${c.w1}, transparent), radial-gradient(60px 40px at 90% 90%, ${c.w2}, transparent), ${c.ground}`,
                 }}
-                onClick={() => setLook({ palette })}
+                onClick={() => setLook({ crisp: false, palette })}
               >
                 <i className="look-dot" style={{ color: c.accent }} />
                 {t(c.name)}
@@ -152,36 +167,41 @@ export function LookControls() {
           })}
         </div>
       </fieldset>
-      <label className="look-row">
-        <span className="look-label">{t("Glass (more solid to the right)")}</span>
-        <input
-          type="range"
-          min={GLASS_MIN}
-          max={1}
-          step={0.05}
-          value={look.glass}
-          onChange={(event) => slide({ glass: Number(event.target.value) })}
-        />
-      </label>
-      <label className="look-row">
-        <span className="look-label">
-          {look.blur === 0 ? t("Blur: off (lightest on the graphics card)") : t("Blur")}
-        </span>
-        <input
-          type="range"
-          min={0}
-          max={BLUR_MAX}
-          step={2}
-          value={look.blur}
-          onChange={(event) => slide({ blur: Number(event.target.value) })}
-        />
-      </label>
-      <Segments
-        label={t("Background")}
-        value={look.wallpaper}
-        choices={WALLPAPER}
-        onChange={(wallpaper) => setLook({ wallpaper })}
-      />
+      {/* Crisp is solid and still: glass, blur and wallpaper belong to the glass palettes. */}
+      {!look.crisp && dark && (
+        <>
+          <label className="look-row">
+            <span className="look-label">{t("Glass (more solid to the right)")}</span>
+            <input
+              type="range"
+              min={GLASS_MIN}
+              max={1}
+              step={0.05}
+              value={look.glass}
+              onChange={(event) => slide({ glass: Number(event.target.value) })}
+            />
+          </label>
+          <label className="look-row">
+            <span className="look-label">
+              {look.blur === 0 ? t("Blur: off (lightest on the graphics card)") : t("Blur")}
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={BLUR_MAX}
+              step={2}
+              value={look.blur}
+              onChange={(event) => slide({ blur: Number(event.target.value) })}
+            />
+          </label>
+          <Segments
+            label={t("Background")}
+            value={look.wallpaper}
+            choices={WALLPAPER}
+            onChange={(wallpaper) => setLook({ wallpaper })}
+          />
+        </>
+      )}
       <Segments
         label={t("Chat layout")}
         value={look.chatStyle}

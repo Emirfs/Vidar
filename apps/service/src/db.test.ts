@@ -10,6 +10,7 @@ import {
   LEGACY_ENGINE_MIGRATION,
   MIGRATIONS,
   openDatabase,
+  RUN_SCHEDULE_MIGRATION,
   USAGE_SESSION_MIGRATION,
 } from "./db.ts";
 
@@ -383,4 +384,148 @@ test("earlier calls get their chat or run from their id, and a bot's chat its bo
     { source: "memory", session: "c-bot", bot: "b1" },
   ]);
   after.close();
+});
+
+test("runs a schedule's kept fires name become its runs, and task runs run unattended", () => {
+  const path = tempDbPath();
+  openDatabase(path).close();
+  const raw = new Database(path);
+  raw.run(
+    `INSERT INTO runs (id, workspace_id, cwd, engine, title, status, created_at, updated_at)
+     VALUES ('fired', 'personal', 'C:/w', 'claude', 't', 'idle', '2026-12-01', '2026-12-01'),
+            ('task', 'personal', 'C:/w', 'claude', 't', 'idle', '2026-12-02', '2026-12-02'),
+            ('own', 'personal', 'C:/w', 'claude', 't', 'idle', '2026-12-03', '2026-12-03')`,
+  );
+  raw.run(
+    "INSERT INTO schedules (id, workspace_id, schedule, created_at) VALUES ('s1', 'personal', '{}', '2026-12-01')",
+  );
+  raw.run(
+    `INSERT INTO schedule_fires (id, schedule_id, at, fire)
+     VALUES ('f1', 's1', '2026-12-01', '{"id":"f1","runId":"fired"}'), ('f2', 's1', '2026-12-02', '{"id":"f2"}')`,
+  );
+  raw.run(
+    "INSERT INTO tasks (id, workspace_id, task, created_at, updated_at) VALUES ('t1', 'personal', '{}', 'x', 'x')",
+  );
+  raw.run("INSERT INTO task_runs (task_id, run_id, started_at) VALUES ('t1', 'task', 'x')");
+  raw.run(`PRAGMA user_version = ${MIGRATIONS.indexOf(RUN_SCHEDULE_MIGRATION)}`);
+  raw.close();
+
+  const db = openDatabase(path);
+  expect(db.getRun("fired")).toMatchObject({ scheduleId: "s1", unattended: true });
+  expect(db.getRun("task")).toMatchObject({ unattended: true });
+  expect(db.getRun("task")?.scheduleId).toBeUndefined();
+  expect(db.getRun("own")?.unattended).toBeUndefined();
+  expect(db.scheduleRun("s1")?.id).toBe("fired");
+  // Removing runs takes their events and task links along.
+  db.appendEvent("task", { seq: 1, at: "x", event: { kind: "status", status: "idle" } });
+  db.deleteRuns(["task", "fired"]);
+  expect(db.listRuns(10).map((r) => r.id)).toEqual(["own"]);
+  expect(db.listEvents("task")).toEqual([]);
+  expect(db.listTaskRuns()).toEqual([]);
+  expect(db.scheduleRun("s1")).toBeUndefined();
+  db.close();
+});
+
+test("a bot's or a box's chat drops the emoji in front of its title; other chats keep theirs", () => {
+  const path = tempDbPath();
+  openDatabase(path).close();
+  const raw = new Database(path);
+  const at = "2026-12-01T00:00:00.000Z";
+  const chats: [string, string][] = [
+    ["bot", "🤖 Support"],
+    ["box", "📟 Lab"],
+    ["mine", "🤖 robots I like"],
+  ];
+  for (const [id, title] of chats)
+    raw.run(
+      "INSERT INTO chats (id, workspace_id, title, model, created_at, updated_at) VALUES (?, 'personal', ?, 'm/x', ?, ?)",
+      [id, title, at, at],
+    );
+  raw.run("INSERT INTO bots (id, bot, chat_id, updated_at) VALUES ('b1', '{}', 'bot', ?)", [at]);
+  raw.run(
+    "INSERT INTO esp_devices (id, workspace_id, label, created_at, chat_id) VALUES ('d1', 'personal', 'Lab', ?, 'box')",
+    [at],
+  );
+  raw.run(`PRAGMA user_version = ${MIGRATIONS.length - 1}`);
+  raw.close();
+
+  const db = openDatabase(path);
+  expect(["bot", "box", "mine"].map((id) => db.getChat(id)?.title)).toEqual([
+    "Support",
+    "Lab",
+    "🤖 robots I like",
+  ]);
+  db.close();
+});
+
+test("runs that failed without using a token are listed apart, so they cannot push real ones out", () => {
+  const db = openDatabase(tempDbPath());
+  db.addUser({ id: "ana", name: "Ana", role: "member", createdAt: "2026-12-01T00:00:00.000Z" });
+  const add = (id: string, minute: number, failed: boolean, tokens: number, ownerUserId = "owner") =>
+    db.insertRun({
+      id,
+      cwd: "C:/w",
+      engine: "vidar",
+      ownerUserId,
+      title: id,
+      status: failed ? "failed" : "idle",
+      createdAt: new Date(Date.UTC(2026, 11, 1, 0, minute)).toISOString(),
+      updatedAt: new Date(Date.UTC(2026, 11, 1, 0, minute)).toISOString(),
+      inputTokens: tokens,
+      outputTokens: 0,
+      costUsd: 0,
+      costIsEstimate: false,
+      forward: false,
+    });
+  add("real-old", 0, false, 10);
+  // A failure that reached the model stays with the real runs.
+  add("failed-used", 1, true, 10);
+  add("ana", 2, false, 10, "ana");
+  for (let i = 0; i < 5; i++) add(`dead-${i}`, 10 + i, true, 0);
+  add("real-new", 20, false, 0);
+
+  expect(db.listRuns(3).map((r) => r.id)).toEqual(["real-new", "dead-4", "dead-3"]);
+  expect(db.listRuns(3, undefined, 2).map((r) => r.id)).toEqual([
+    "real-new",
+    "dead-4",
+    "dead-3",
+    "ana",
+    "failed-used",
+  ]);
+  expect(db.listRuns(10, "ana", 1).map((r) => r.id)).toEqual(["ana"]);
+  db.close();
+});
+
+test("runs are listed by their last activity, and unused failures are found by how long they rested", () => {
+  const db = openDatabase(tempDbPath());
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 0, minute)).toISOString();
+  const add = (id: string, created: number, updated: number, failed = false, tokens = 10) =>
+    db.insertRun({
+      id,
+      cwd: "C:/w",
+      engine: "vidar",
+      ownerUserId: "owner",
+      title: id,
+      status: failed ? "failed" : "idle",
+      createdAt: at(created),
+      updatedAt: at(updated),
+      inputTokens: tokens,
+      outputTokens: 0,
+      costUsd: 0,
+      costIsEstimate: false,
+      forward: false,
+    });
+  // A schedule's conversation: started first, followed up last.
+  add("schedule-run", 0, 50);
+  add("newer", 10, 10);
+  add("dead-old", 1, 2, true, 0);
+  add("dead-new", 40, 40, true, 0);
+  add("used-failure-old", 3, 3, true);
+
+  expect(db.listRuns(2).map((r) => r.id)).toEqual(["schedule-run", "dead-new"]);
+  expect(db.listRuns(1, undefined, 1).map((r) => r.id)).toEqual(["schedule-run", "dead-new"]);
+  // A failure that used tokens is a real conversation; it is never removed by age.
+  expect(db.unusedRunsBefore(at(5))).toEqual(["dead-old"]);
+  expect(db.unusedRunsBefore(at(60)).sort()).toEqual(["dead-new", "dead-old"]);
+  db.close();
 });

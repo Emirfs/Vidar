@@ -24,6 +24,22 @@ const LIMIT_PATTERN =
 const OVERLOAD_PATTERN =
   /overloaded|server_busy|servers are currently busy|high demand|at capacity|(?<![a-z0-9])(?:503|529)(?![a-z0-9])|service.?(?:is.?)?(?:temporarily.?)?unavailable/i;
 
+/**
+ * The providers' ways of saying the request does not fit the model's context window (the list pi settled,
+ * `packages/ai/src/utils/overflow.ts`): Anthropic, Bedrock, OpenAI, Google, xAI, Groq, OpenRouter,
+ * llama.cpp, LM Studio, MiniMax, Kimi and the generic codes.
+ */
+const OVERFLOW_PATTERN =
+  /prompt is too long|input is too long for requested model|exceeds the context window|input token count.*exceeds the maximum|maximum prompt length is \d+|reduce the length of the messages|maximum context length|exceeds the available context size|greater than the context length|context window exceeds limit|exceeded model token limit|context[_ ]length[_ ]exceeded|request_too_large|too many tokens|token limit exceeded/i;
+
+/** Rate limits count tokens too ("tokens per minute"): they are never an overflow. */
+const RATE_PATTERN = /(?<![a-z0-9])429(?![a-z0-9])|rate.?limit|too many requests|per minute/i;
+
+/** The request was refused for being too long for the model's context: shortening it, not retrying, helps. */
+export function isContextOverflow(errorText: string): boolean {
+  return OVERFLOW_PATTERN.test(errorText) && !RATE_PATTERN.test(errorText);
+}
+
 const UNIT_MS: Record<string, number> = { ms: 1, s: 1000, m: MINUTE, h: 60 * MINUTE };
 
 /** Parses Go-style durations ("1h2m", "6m0s", "20.5s", "500ms") into milliseconds. */

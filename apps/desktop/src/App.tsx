@@ -22,7 +22,6 @@ import {
   useState,
 } from "react";
 import { AccountDialog } from "./AccountDialog.tsx";
-import { AsciiIntro } from "./AsciiIntro.tsx";
 import { columnOf } from "./boxBoard.ts";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import { ConversationList } from "./Conversations.tsx";
@@ -34,6 +33,7 @@ import { EscalationAlert } from "./EscalationAlert.tsx";
 import { botHue, chatFace, Face, moodOf } from "./Face.tsx";
 import { FileDrop } from "./FileDrop.tsx";
 import { useGithubPrs, usePrsPolling } from "./githubPrs.ts";
+import { healthErrors } from "./HealthStrip.tsx";
 import { useWaitingCount } from "./Home.tsx";
 import { language, msg, plural, setLanguage, t } from "./i18n.tsx";
 import {
@@ -98,6 +98,7 @@ import { usePreferences } from "./preferences.ts";
 import { waitingPulls } from "./prSteps.ts";
 import { lookSocket } from "./pwa.ts";
 import { RightPanel, usePanelTabs, useRightPanel } from "./RightPanel.tsx";
+import { onRail } from "./railPlaces.ts";
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
 import { isSettingsPage, settingsPages, settingsView } from "./Settings.tsx";
 import { markSeen } from "./seen.ts";
@@ -208,7 +209,7 @@ function LiveWordmark({ height }: { height: number }) {
 }
 
 /**
- * Until the service first answers: Vidar's mark decoding out of the night (`AsciiIntro`), the wordmark and
+ * Until the service first answers: the wordmark, still, and
  * how the connection is going. It fades away once the workspace arrives, and does not come back on a later
  * reconnect (the status bar and the wordmark say that).
  */
@@ -224,7 +225,6 @@ function Splash() {
   if (gone) return null;
   return (
     <div className="splash" data-ready={ready || undefined} aria-hidden={ready || undefined}>
-      <AsciiIntro />
       <Wordmark height={22} />
       <p className="splash-state" role="status">
         {connection.state === "incompatible" ? t("Version mismatch") : t("Connecting…")}
@@ -260,7 +260,8 @@ function LanguageScope({ children }: { children: ReactNode }) {
 /**
  * Where a place sits on the sidebar's rail (ADR 0045, amended): `main` the places at its top (Home, Boxes,
  * Jira, GitHub, Usage), `boxes` an icon under Boxes (Field, once the field has records), `tools` the icons
- * under the divider (Mail, Notebook, Memory, Designs), `tabs` a page reached as a tab of its place (and from
+ * under the divider (Notes; Mail, Memory, Designs once turned on in Settings › Appearance › Places in the
+ * rail, `railPlaces.ts`), `tabs` a page reached as a tab of its place (and from
  * Ctrl+K), `settings` the gear at the foot.
  */
 type NavSpot = "main" | "boxes" | "tools" | "tabs" | "settings";
@@ -287,6 +288,9 @@ const NAV_ITEMS: {
   badgeLabel?: string;
   /** The badge in red: it counts trouble, not things waiting for you. */
   badgeAlarm?: true;
+  /** Trouble counted apart from `badge`, as a red badge in the lower corner; `alarmLabel` names it. */
+  alarm?: (workspace: WorkspaceState | undefined) => number;
+  alarmLabel?: string;
   /** Listed only while this says so, e.g. Field once the field has records. */
   shown?: (workspace: WorkspaceState | undefined) => boolean;
   /** Shown to the owner only, like the owner's settings sections. */
@@ -301,6 +305,9 @@ const NAV_ITEMS: {
     current: (view) => view.page === "home",
     badge: (_, counts) => counts.waiting,
     badgeLabel: msg("waiting for you"),
+    // Health's errors (a schedule that keeps failing, an account refused); its warnings only show on Home.
+    alarm: healthErrors,
+    alarmLabel: msg("problems"),
   },
   {
     id: "crew",
@@ -1472,13 +1479,21 @@ function Shell() {
     [focusedNav, openFromSidebar],
   );
 
-  const navItems = NAV_ITEMS.filter((nav) => (owner || !nav.ownerOnly) && (nav.shown?.(workspace) ?? true));
+  // The rail's places are the owner's choice (`look.places`); off the rail they still open from Ctrl+K.
+  const navItems = NAV_ITEMS.filter(
+    (nav) =>
+      (owner || !nav.ownerOnly) &&
+      (nav.spot === "tabs" || nav.spot === "settings"
+        ? (nav.shown?.(workspace) ?? true)
+        : onRail(nav.id, preferences.look.places, nav.shown?.(workspace) ?? true)),
+  );
   const inSpot = (spot: NavSpot) => navItems.filter((item) => item.spot === spot);
   /** A place on the rail: its icon, its name and hint in the tooltip, its count as a badge. */
   const railButton = (item: (typeof NAV_ITEMS)[number]) => {
     const place = PLACES[item.view(owner).page];
     const label = t(item.label);
     const count = item.badge?.(workspace, { waiting: waitingCount, pulls: pullsWaiting }) ?? 0;
+    const alarm = item.alarm?.(workspace) ?? 0;
     return (
       <IconButton
         key={item.id}
@@ -1493,6 +1508,12 @@ function Shell() {
           <span className="side-badge num" data-alarm={item.badgeAlarm}>
             {count}
             {item.badgeLabel && <span className="visually-hidden"> {t(item.badgeLabel)}</span>}
+          </span>
+        )}
+        {alarm > 0 && (
+          <span className="side-badge num" data-alarm="" data-corner="low">
+            {alarm}
+            {item.alarmLabel && <span className="visually-hidden"> {t(item.alarmLabel)}</span>}
           </span>
         )}
       </IconButton>
@@ -1539,7 +1560,7 @@ function Shell() {
                 railButton(item),
                 ...(item.id === "devices" ? inSpot("boxes").map(railButton) : []),
               ])}
-              <hr />
+              {inSpot("tools").length > 0 && <hr />}
               {inSpot("tools").map(railButton)}
               {botFaces.length > 0 && <div className="side-bots">{botFaces}</div>}
               <span className="side-gap" data-tauri-drag-region />

@@ -38,12 +38,16 @@ A task that starts by itself: a schedule whose target creates a task and starts 
 _Avoid_: cron job, automation, scheduled job
 
 **Schedule**:
-A timer that starts a run, writes to a chat, or creates a task and starts it (an autopilot) at set times (every N minutes or hours, daily, on weekdays, or a cron line), with its next fire time and the results of its last fires.
+A timer that sends a prompt to its run, writes to a chat, or creates a task and starts it (an autopilot) at set times (every N minutes or hours, daily, on weekdays, or a cron line), with its next fire time and the results of its last fires. A run schedule keeps one conversation: its first fire starts the run (`RunSummary.scheduleId`), every later fire is that run's next message.
 _Avoid_: cron job, scheduled job, timer (as the feature's name)
 
 **Fire**:
-One time a schedule went off: on time, late (missed while the service was off), or by "Run now", and what it did.
+One time a schedule went off: on time, late (missed while the service was off), or by "Run now", and what it did. A held fire started nothing: its run was still on the last fire's turn, or the quota reserve said wait.
 _Avoid_: execution, trigger (a trigger is what makes it fire)
+
+**Preflight**:
+What a schedule's fire needs, checked before it starts anything (`Scheduler.preflight`): its engine installed and available; for Vidar's model layer a `provider/model` its accounts offer, an account of that provider, and the pinned account if any; its folder; its chat. A fire that fails it starts nothing and is recorded as failed (three in a row turn the schedule off); an enabled schedule that fails it is not saved; the schedule dialog's Check shows it (`schedule_check`).
+_Avoid_: validation (that is the timing and fields `schedule_set` refuses), dry run
 
 **Inbox**:
 The service's stored list of news for the user (`inbox_items`): task results, schedule results, approvals and questions not answered yet, budget alerts. It feeds the gateways and the phone; no page lists it since ADR 0045 (Home shows what waits). An answered approval leaves by itself.
@@ -96,8 +100,12 @@ A pluggable agent implementation that executes runs: Claude Code, omp, or Vidar'
 _Avoid_: runtime, backend, agent (when the implementation is meant)
 
 **Run**:
-A conversation with one engine in one folder, started by a prompt. It never ends (ADR 0018): every status but the busy ones (starting, working, waiting) takes the next message, and the service resumes the run's engine when it was released. Its events and usage belong to it. In the app it reads as a conversation with an agent.
+A conversation with one engine in one folder, started by a prompt. It never ends (ADR 0018): every status but the busy ones (starting, working, waiting) takes the next message, and the service resumes the run's engine when it was released. Its events and usage belong to it. In the app it reads as a conversation with an agent. Only the owner removes runs for good, with their history (`run_remove`), and never while one is on a turn.
 _Avoid_: session, job, execution
+
+**Unattended (run)**:
+A run whose turns start with nobody watching: a schedule's run or a task's (the board, Jira, a peer's handover, an autopilot). Kept with the run (`runs.unattended`) and told to every engine it gets (`RunStart.unattended`), so the agent does not wait on steps meant for someone at the screen.
+_Avoid_: background run, headless run
 
 **Release (a run's engine)**:
 Ending a run's engine process while the run stays: after ten minutes at rest, when its turn fails, when the service stops, or after a scheduled run's turn. The next message resumes the run with a new engine.
@@ -934,12 +942,24 @@ _Avoid_: sub-page, group
 What waits for the owner and what the agents do (`Home.tsx`, ADR 0045): cards in three lanes, Waiting for you (every thing waiting for the owner, with its buttons in place), Working and Done. The right panel shows them compact (`HomeCards` `panel`); the Home page (`{page: "home"}`), which the rail's Home, the panel's ⤢, Ctrl+K, the status bar and a notification open, shows every card as a board of three columns (`board`) with the owner's day in one line folded over its flow. Its waiting count is the badge on the rail's Home and on the right panel's toggle, and the status bar's "need you".
 _Avoid_: dashboard, overview, inbox (the inbox is the service's stored list)
 
+**Health**:
+What is broken right now, in one list on Home (`WorkspaceState.health`, `apps/service/src/health.ts`): schedules whose last fire failed, turned them off or was held three times; accounts whose login expired, whose calls a provider refuses or whose plan is spent; the newest failed turns and model calls of the last day the owner must fix. An item goes when its cause clears or when the owner dismisses it (until the cause clears). Errors badge Home on the rail in red. Not the field's health rules, which watch boxes.
+_Avoid_: alerts, status, health check (that is the field's), notifications
+
+**Protocol window**:
+The client protocol versions the service still serves: from `MIN_CLIENT_PROTOCOL` to `PROTOCOL_VERSION` (ADR 0044). An additive bump keeps the window's start, so the installed app goes on working; a breaking one moves it to the new version.
+_Avoid_: compatibility mode, version range
+
 **Live turn**:
 What a chat's or run's agent does in its turn right now, on its summary (`turn`, `TurnTracker`): when it began, what it runs, its plan's progress and its last three tool calls with their outcome and time. Gone once the turn ends; the summary's `lastAnswer` keeps the start of its last answer. Home's cards are drawn from both.
 _Avoid_: activity, progress (a bot's `BotTurn` is the same idea with what woke it)
 
+**Crisp**:
+The default look since ADR 0046's amendment of 2026-12-17, in both themes (`Preferences.look.crisp`): solid neutral panes on a near-black or near-white ground, split by hairlines, one restrained accent, colour only for state, no wallpaper and no blur. Picking a glass palette or a light palette turns it off.
+_Avoid_: flat theme, minimal mode
+
 **Glass look**:
-How the dark theme looks since ADR 0046: panes of tinted glass over a coloured wallpaper. The user's look preference (`Preferences.look`) picks the palette (Gece, Aurora, Gün batımı, Orman, Lavanta, Grafit), how solid the glass is, the blur (0 turns it off), the wallpaper, the chat layout, the thinking display, the sidebar and the corners; the Look panel (Görünüm, `LookPopover.tsx`) and Settings → Appearance change it.
+How the dark theme looks with a glass palette chosen (ADR 0046; no longer the default, see **Crisp**): panes of tinted glass over a coloured wallpaper. The user's look preference (`Preferences.look`) picks the palette (Gece, Aurora, Gün batımı, Orman, Lavanta, Grafit), how solid the glass is, the blur (0 turns it off), the wallpaper, the chat layout, the thinking display, the sidebar and the corners; the Look panel (Görünüm, `LookPopover.tsx`) and Settings → Appearance change it.
 _Avoid_: theme (light or dark), skin, transparency
 
 **Chat layout**:
@@ -947,7 +967,7 @@ How a conversation's thread is drawn, a look choice: reader (the owner's bubbles
 _Avoid_: chat theme, view mode
 
 **Face**:
-How a bot or a chat looks (`Face.tsx`, `styles/faces.css`): a soft tile in its colour with two eyes; the eyes show the mood (glancing aside while working, up at the question while waiting, lines while asleep or offline, arcs for a few seconds after the work finished) and a corner dot the state's colour. Each face blinks on its own beat. A chat wears its bot's or its box's colour, else the plain grey one (`chatFace`).
+How a bot or a chat looks (`Face.tsx`, `styles/faces.css`): a small soft dome in its muted colour with two dark eyes; the eyes show the mood (down at the work while working, wide and up while waiting, closed while asleep, flat while offline, arcs for a few seconds after the work finished, crosses when its run failed) and a badge inside the bottom-right corner the state's colour. From medium size on a mouth backs up the mood. A bot's or a box's face wears a small antenna at every size (its tip a dot, a ring or a leaf, picked by its id, so same-coloured faces look apart); it replaced the 🤖 and 📟 in front of their chats' titles. The plain grey face has none. Each face blinks on its own beat. A chat wears its bot's or its box's colour, else the plain grey one (`chatFace`).
 _Avoid_: avatar, icon
 
 **Box face**:
@@ -979,7 +999,7 @@ A changed file under an agent turn's answer, from its checkpoint: the name and i
 _Avoid_: attachment, file badge
 
 **Rail**:
-The sidebar's column of icons, always shown unless the sidebar is hidden: Home (opens the Home board), Boxes (and Field once it has records), Jira, GitHub, Usage, then Mail accounts, Notebook (with Artifacts as its tab), Memory and Designs, the bots as faces when the list is hidden, and Settings at the foot. GitHub and Mail accounts are pages of their own, not Settings pages; Settings › Connections opens them. The list of conversations sits beside it; Ctrl+B goes round full, rail and hidden (`Preferences.look.sidebar`).
+The sidebar's column of icons, always shown unless the sidebar is hidden: by default Home (opens the Home board), Crew, Boxes, Jira, GitHub, Usage, then Notes (with Artifacts as its tab), the bots as faces when the list is hidden, and Settings at the foot. Field, Mail accounts, Memory and Designs join it when turned on in Settings › Appearance › Places in the rail (`Preferences.look.places`); off the rail they still open from Ctrl+K and links. GitHub and Mail accounts are pages of their own, not Settings pages; Settings › Connections opens them. The list of conversations sits beside it; Ctrl+B goes round full, rail and hidden (`Preferences.look.sidebar`).
 _Avoid_: dock, toolbar, Tools row
 
 **Day flow**:
@@ -999,7 +1019,7 @@ A quick look at something named in a conversation (today a file a tool read or e
 _Avoid_: preview (the UI preview pane), popup, modal
 
 **Chat topic**:
-What a chat is about, a heading in the sidebar inside its folder (`ChatSummary.topic`, `chat_topic`). The chat's agent names it once, early in the first turn, reusing a topic of that folder when one fits (`chat_topic` tool, `packages/harness/src/topic.ts`); the user moves a chat with "Move to topic…" or by dropping it on a heading. Folder and topic headings fold with a click, remembered on the device; a topic left open stays in sight when its folder folds. The list shows Pinned, then every other chat newest first under Chats (the default), or groups by project, by status (working, waiting for you, new, idle) or by date, chosen beside the filter; grouped, the bots' and devices' own chats sit in a Bots section at the end.
+What a chat is about, a heading in the sidebar inside its folder (`ChatSummary.topic`, `chat_topic`). The chat's agent names it once, early in the first turn, reusing a topic of that folder when one fits (`chat_topic` tool, `packages/harness/src/topic.ts`); the user moves a chat by dropping it on a heading. Folder and topic headings fold with a click, remembered on the device; a topic left open stays in sight when its folder folds. The list shows Pinned, then every other chat newest first under Chats (the default), or groups by project, chosen beside the filter; a schedule's runs fold under one row, what has not moved for 14 days under Older, and failed runs into one row at the bottom that Clear empties.
 _Avoid_: tag, label (a label belongs to a task), project (a project is a folder), device topic (Telegram)
 
 **Live text**:

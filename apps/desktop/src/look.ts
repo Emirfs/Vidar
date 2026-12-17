@@ -1,11 +1,19 @@
 /**
- * The glass look (ADR 0046): each palette's colours, and the look preference applied to <html> as data
- * attributes and CSS variables that `styles/look.css` maps to the app's tokens. Only the dark theme wears it.
+ * The look (ADR 0046, amended 2026-12-17): Crisp, the default in both themes, or a glass palette in the dark
+ * theme. Applied to <html> as data attributes and CSS variables that `styles/look.css` maps to the app's
+ * tokens: `data-finish="crisp"` for Crisp (never glass, wallpaper or blur), `data-look` for a glass palette.
  */
 import type { Look } from "@vidar/protocol";
 import { msg } from "./i18n.tsx";
 
 type LookPalette = Look["palette"];
+
+/** Crisp's swatch in the Look panel; its tokens live in `styles/look.css`. */
+export const CRISP_COLOURS = {
+  name: msg("Crisp"),
+  dark: { ground: "#08090a", page: "#0f1012", accent: "#7c8aff" },
+  light: { ground: "#f6f6f7", page: "#ffffff", accent: "#4c57d6" },
+} as const;
 
 /** w1–w3 light the wallpaper, ground is under them, ink is text on the accent. */
 export const LOOK_COLOURS: Record<
@@ -68,15 +76,20 @@ export const LOOK_COLOURS: Record<
   },
 };
 
-/** Sets the look on <html>; the CSS keys on `data-look`, which is only set in the dark theme. */
+/**
+ * Sets the look on <html>. Crisp sets `data-finish` and keeps glass, wallpaper and blur off whatever the
+ * sliders say; otherwise the CSS keys on `data-look`, which is only set in the dark theme.
+ */
 export function applyLook(look: Look, theme: "light" | "dark"): void {
   const root = document.documentElement;
   const colours = LOOK_COLOURS[look.palette];
-  if (theme === "dark") root.dataset.look = look.palette;
+  if (look.crisp) root.dataset.finish = "crisp";
+  else delete root.dataset.finish;
+  if (theme === "dark" && !look.crisp) root.dataset.look = look.palette;
   else delete root.dataset.look;
-  root.dataset.wallpaper = look.wallpaper ? "on" : "off";
-  root.dataset.glass = look.glass >= 0.98 ? "solid" : "glass";
-  root.dataset.blur = look.blur > 0 ? "on" : "off";
+  root.dataset.wallpaper = look.wallpaper && !look.crisp ? "on" : "off";
+  root.dataset.glass = look.crisp || look.glass >= 0.98 ? "solid" : "glass";
+  root.dataset.blur = look.blur > 0 && !look.crisp ? "on" : "off";
   root.dataset.chatStyle = look.chatStyle;
   root.dataset.thinking = look.thinking;
   const style = root.style;

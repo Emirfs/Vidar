@@ -1427,8 +1427,12 @@ button.notes-tag {
   border-radius: 10px;
   background: color-mix(in srgb, var(--float) 92%, transparent);
   box-shadow: 0 12px 30px rgb(0 0 0 / 0.45);
-  backdrop-filter: blur(20px);
   animation: notes-rise 0.12s ease-out;
+}
+
+/* Blurred only when the look's blur is on; Crisp never blurs. */
+:root[data-blur="on"] :is(.notes-fbar, .notes-toast) {
+  backdrop-filter: blur(20px);
 }
 
 @keyframes notes-rise {
@@ -1870,7 +1874,6 @@ button.notes-link:hover {
   border-radius: 12px;
   background: color-mix(in srgb, var(--float) 92%, transparent);
   box-shadow: 0 16px 40px rgb(0 0 0 / 0.5);
-  backdrop-filter: blur(20px);
   font-size: 12.75px;
   white-space: nowrap;
   translate: -50% 0;

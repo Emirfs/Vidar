@@ -1,26 +1,52 @@
 /* ==========================================================================================================
- * A teammate's face (ADR 0045, `Face.tsx`): a soft tile in its own colour with two eyes. The eyes are the
- * mood: aside and glancing over the work while busy, up at the question while waiting, lines while asleep
- * or offline, arcs with a small hop for a few seconds after the work finished. Each face blinks on its own
- * beat (`--bl` the period, `--bd` the offset, from `blinkBeat`). The corner dot is the state's colour.
- * Every size scales from `--s`.
+ * A teammate's face (ADR 0045, `Face.tsx`): a soft dome in its own muted colour with two dark eyes, one
+ * inline SVG that never leaves its square. The eyes are the mood: open ovals while awake, looking down at
+ * the work while busy, wide and up while waiting, closed while asleep, flat while offline, arcs after the
+ * work finished, crosses when it failed. From medium size on a mouth backs up the moods that need one and
+ * the seed's small mark sits on top; the small sizes drop both and close in on the dome. A badge inside
+ * the bottom-right corner is the state's colour. Each face blinks on its own beat (`--bl` the period,
+ * `--bd` the offset, from `blinkBeat`). Every size is `--s` square.
  * ======================================================================================================= */
 .face {
-  --face: oklch(0.8 0.09 var(--face-hue, 250));
+  --face: oklch(0.8 0.06 var(--face-hue, 250));
+  --face-mark: oklch(0.62 0.08 var(--face-hue, 250));
+  --face-ink: #16171b;
+  --face-rim: rgb(0 0 0 / 0.14);
+  --face-dim: 0.72;
   --s: 32px;
   position: relative;
-  display: inline-grid;
+  display: inline-block;
   flex: none;
-  place-items: center;
   width: var(--s);
   height: var(--s);
-  border-radius: calc(var(--s) * 0.3);
-  background: color-mix(in srgb, var(--face) 22%, var(--raised));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--face) 35%, transparent);
+  border-radius: 50%;
+}
+
+:root[data-theme="dark"] .face {
+  --face: oklch(0.78 0.05 var(--face-hue, 250));
+  --face-mark: oklch(0.68 0.08 var(--face-hue, 250));
+  --face-rim: rgb(255 255 255 / 0.32);
+  --face-dim: 0.6;
 }
 
 .face[data-plain] {
-  --face: var(--meta);
+  --face: oklch(0.84 0.004 260);
+  --face-mark: oklch(0.6 0.006 260);
+}
+
+:root[data-theme="dark"] .face[data-plain] {
+  --face: oklch(0.76 0.004 260);
+  --face-mark: oklch(0.62 0.006 260);
+}
+
+.face[data-mood="offline"] {
+  --face: oklch(0.86 0.002 260);
+  --face-mark: oklch(0.7 0.002 260);
+}
+
+:root[data-theme="dark"] .face[data-mood="offline"] {
+  --face: oklch(0.56 0.003 260);
+  --face-mark: oklch(0.46 0.003 260);
 }
 
 .face[data-size="large"] {
@@ -35,38 +61,92 @@
   --s: 18px;
 }
 
-.face-eyes {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--s) * 0.19);
-  transition: translate 0.5s ease;
+/* Two classes, so a host's own `svg` sizing (a button's icon) never reaches the face. */
+.face .face-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* A hop or a lift carries the antenna's tip past the top edge for a moment; it is not cut off. */
+  overflow: visible;
 }
 
-.face-eyes i {
-  display: block;
-  width: 4px;
-  height: 7px;
-  border-radius: 1.5px;
-  background: var(--face);
+.face-dome {
+  fill: var(--face);
+}
+
+.face-rim {
+  fill: none;
+  stroke: var(--face-rim);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+
+.face-mark {
+  fill: var(--face-mark);
+}
+
+.face-mark-line {
+  fill: none;
+  stroke: var(--face-mark);
+  stroke-linecap: round;
+  stroke-width: 1.6;
+}
+
+.face-ink {
+  fill: var(--face-ink);
+}
+
+.face-line {
+  fill: none;
+  stroke: var(--face-ink);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.face-glint {
+  fill: #fff;
+}
+
+/* Below medium: no mouth, no glint; the eyes carry the mood. The antenna stays, a little bolder. */
+.face:is([data-size="xs"], [data-size="small"]) :is(.face-mouth, .face-glint) {
+  display: none;
+}
+
+.face:is([data-size="xs"], [data-size="small"]) .face-mark-line {
+  stroke-width: 2.2;
+}
+
+.face-mark-ring {
+  fill: none;
+  stroke: var(--face-mark);
+  stroke-width: 1.3;
+}
+
+.face-body,
+.face-look,
+.face-eyes {
+  transform-box: fill-box;
+}
+
+.face-body {
+  transform-origin: 50% 100%;
+  transition: transform 0.4s ease;
+}
+
+.face-look {
+  transform-origin: center;
+  transition: transform 0.4s ease;
+}
+
+.face-eyes {
+  transform-origin: center;
   animation: face-blink var(--bl, 5s) var(--bd, 0s) infinite;
 }
 
-.face[data-size="large"] .face-eyes i {
-  width: 5px;
-  height: 9px;
-  border-radius: 2px;
-}
-
-.face[data-size="small"] .face-eyes i {
-  width: 3px;
-  height: 5px;
-  border-radius: 1px;
-}
-
-.face[data-size="xs"] .face-eyes i {
-  width: 2.5px;
-  height: 4.5px;
-  border-radius: 1px;
+/* Awake: a slower, calmer blink. */
+.face[data-mood="awake"] .face-eyes {
+  animation-duration: calc(var(--bl, 5s) * 1.3);
 }
 
 @keyframes face-blink {
@@ -81,91 +161,105 @@
   }
 }
 
-/* Busy: eyes aside, glancing slowly over the work. */
-.face[data-mood="busy"] .face-eyes {
-  translate: calc(var(--s) * 0.08) 0;
-  animation: face-glance 6s var(--bd, 0s) ease-in-out infinite;
+/* Busy: eyes narrowed, down at the work (away from the badge); the dome breathes a little. */
+.face[data-mood="busy"] .face-look {
+  transform: translate(-0.8px, 0.8px) scale(1, 0.78);
 }
 
-@keyframes face-glance {
-  0%,
-  38%,
-  100% {
-    translate: calc(var(--s) * 0.08) 0;
-  }
+.face[data-mood="busy"] .face-body {
+  animation: face-squish 2.6s ease-in-out infinite;
+}
 
-  50%,
-  88% {
-    translate: calc(var(--s) * -0.08) 0;
+@keyframes face-squish {
+  50% {
+    transform: scale(1.025, 0.97);
   }
 }
 
-/* Waiting: eyes up, toward the question. */
-.face[data-mood="waiting"] .face-eyes {
-  translate: 0 calc(var(--s) * -0.08);
+/* Waiting: eyes wide and up, toward the question; the dome lifts a little. */
+.face[data-mood="waiting"] .face-look {
+  transform: translate(0, -1.8px) scale(1.06);
 }
 
-/* Happy, just after the work finished: arcs for eyes and a small hop. */
-.face[data-mood="happy"] .face-eyes i {
-  width: calc(var(--s) * 0.2);
-  height: calc(var(--s) * 0.13);
-  border: calc(var(--s) * 0.055) solid var(--face);
-  border-bottom: 0;
-  border-radius: 99px 99px 0 0;
-  background: none;
-  animation: none;
+.face[data-mood="waiting"] .face-body {
+  transform: translateY(-0.8px);
 }
 
-.face[data-mood="happy"] .face-eyes {
-  animation: face-hop 0.5s ease-out 2;
+/* Happy, just after the work finished: one hop. */
+.face[data-mood="happy"] .face-body {
+  animation: face-hop 0.55s ease-out;
 }
 
 @keyframes face-hop {
-  50% {
-    translate: 0 calc(var(--s) * -0.07);
+  40% {
+    transform: translateY(-1.6px) scale(0.98, 1.03);
   }
 }
 
-/* Asleep or offline: closed eyes, a quieter tile. */
-.face[data-mood="asleep"],
-.face[data-mood="offline"] {
-  opacity: 0.7;
+/* Asleep: a slow breath, dimmed. Offline: still, grey and faded. */
+.face[data-mood="asleep"] .face-art {
+  opacity: var(--face-dim);
 }
 
-.face[data-mood="asleep"] .face-eyes i,
-.face[data-mood="offline"] .face-eyes i {
-  height: 2px;
-  border-radius: 1px;
-  animation: none;
+.face[data-mood="asleep"] .face-body {
+  animation: face-breathe 4.8s ease-in-out infinite;
 }
 
-.face[data-size="xs"][data-mood="asleep"] .face-eyes i,
-.face[data-size="xs"][data-mood="offline"] .face-eyes i {
-  height: 1.5px;
+@keyframes face-breathe {
+  50% {
+    transform: scale(1.015, 0.975);
+  }
 }
 
-.face-dot {
+.face[data-mood="offline"] .face-art {
+  opacity: calc(var(--face-dim) + 0.05);
+}
+
+/* Failed: still, a little slumped. */
+.face[data-mood="failed"] .face-body {
+  transform: scale(1.03, 0.95);
+}
+
+.face-badge {
   position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: clamp(6px, calc(var(--s) * 0.27), 8px);
+  right: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  width: clamp(7px, calc(var(--s) * 0.28), 11px);
   aspect-ratio: 1;
+  border: 1.5px solid var(--paper);
   border-radius: 50%;
   background: var(--meta);
-  box-shadow: 0 0 0 1.5px var(--paper);
 }
 
-.face[data-mood="busy"] .face-dot {
+.face[data-size="large"] .face-badge {
+  border-width: 2px;
+}
+
+.face[data-mood="busy"] .face-badge {
   background: var(--live);
 }
 
-.face[data-mood="waiting"] .face-dot {
+.face[data-mood="waiting"] .face-badge {
   background: var(--attention);
 }
 
+.face[data-mood="happy"] .face-badge {
+  background: var(--done);
+}
+
+.face[data-mood="failed"] .face-badge {
+  background: var(--error);
+}
+
+.face[data-mood="offline"] .face-badge {
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1.5px var(--meta);
+}
+
+/* Less motion: no blink, breath or hop; the eyes and the dome still sit where the mood puts them. */
 @media (prefers-reduced-motion: reduce) {
-  .face[data-mood] .face-eyes,
-  .face[data-mood] .face-eyes i {
+  .face[data-mood] :is(.face-body, .face-look, .face-eyes) {
     animation: none;
     transition: none;
   }
@@ -357,6 +451,19 @@
 
 .box-face[data-mood="work"] .box-face-eyes {
   animation: face-glance 6s var(--bd, 0s) ease-in-out infinite;
+}
+
+@keyframes face-glance {
+  0%,
+  38%,
+  100% {
+    translate: calc(var(--s) * 0.08) 0;
+  }
+
+  50%,
+  88% {
+    translate: calc(var(--s) * -0.08) 0;
+  }
 }
 
 .box-face[data-mood="work"] .box-face-led {

@@ -161,6 +161,19 @@ export const USAGE_SESSION_MIGRATION: MigrationStep = (db) => {
   db.run("CREATE INDEX IF NOT EXISTS usage_by_at ON usage(at)");
 };
 
+/**
+ * Schema 65: a run's schedule (a run schedule keeps one conversation) and whether it runs unattended (a
+ * schedule's or a task's run: nobody watches its turns start). Runs the kept fires name get their schedule,
+ * so an existing schedule goes on in its newest run instead of opening another; task runs are unattended.
+ */
+export const RUN_SCHEDULE_MIGRATION: MigrationStep = (db) => {
+  addColumns("runs", { schedule_id: "TEXT", unattended: "INTEGER NOT NULL DEFAULT 0" })(db);
+  db.run(`UPDATE runs SET schedule_id = f.schedule_id, unattended = 1
+    FROM schedule_fires f WHERE json_extract(f.fire, '$.runId') = runs.id`);
+  db.run("UPDATE runs SET unattended = 1 WHERE id IN (SELECT run_id FROM task_runs)");
+  db.run("CREATE INDEX IF NOT EXISTS runs_by_schedule ON runs(schedule_id, created_at)");
+};
+
 /** Runs one migration, SQL or a step. */
 export function applyMigration(db: Database, step: string | MigrationStep): void {
   if (typeof step === "function") step(db);
@@ -747,6 +760,13 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
   RETRO_MIGRATION,
   // 64: projects a worker's agents may start tasks in, apart from the ones they may consult.
   addColumns("workers", { task_projects: "TEXT NOT NULL DEFAULT '[]'" }),
+  // 65: the schedule whose fires drive a run, and whether anyone watches its turns start.
+  RUN_SCHEDULE_MIGRATION,
+  // 66: a bot's or a box's chat drops the 🤖 or 📟 in front of its title; its face's antenna says it now.
+  `UPDATE chats SET title = substr(title, 3)
+     WHERE (title LIKE '🤖 %' OR title LIKE '📟 %')
+       AND (id IN (SELECT chat_id FROM bots WHERE chat_id IS NOT NULL)
+         OR id IN (SELECT chat_id FROM esp_devices WHERE chat_id IS NOT NULL))`,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -933,6 +953,10 @@ export interface RunRow {
   cacheReadTokens?: number;
   /** Its answers and finish are sent to the paired gateways. */
   forward: boolean;
+  /** The schedule whose fires drive it (`RunSummary.scheduleId`). */
+  scheduleId?: string;
+  /** Nobody watches its turns start (a schedule's or a task's run): `RunStart.unattended` on every load. */
+  unattended?: true;
 }
 
 export interface ChatRow {
@@ -1004,6 +1028,8 @@ interface RunRecord {
   cost_is_estimate: number;
   forward: number;
   cache_read_tokens: number;
+  schedule_id: string | null;
+  unattended: number;
 }
 
 const toRunRow = (r: RunRecord): RunRow => ({
@@ -1026,6 +1052,8 @@ const toRunRow = (r: RunRecord): RunRow => ({
   costIsEstimate: r.cost_is_estimate === 1,
   cacheReadTokens: r.cache_read_tokens,
   forward: r.forward === 1,
+  ...(r.schedule_id === null ? {} : { scheduleId: r.schedule_id }),
+  ...(r.unattended === 1 ? { unattended: true as const } : {}),
 });
 
 export interface ServiceDatabase {
@@ -1088,11 +1116,19 @@ export interface ServiceDatabase {
   /** Writes status, model, session, update time, totals and forwarding. */
   updateRun(run: RunRow): void;
   /**
-   * Newest first. With `visibleTo`, only that user's runs and the runs of tasks (the board is shared);
-   * the owner passes nothing and sees every run.
+   * Newest activity first (`updated_at`). With `visibleTo`, only that user's runs and the runs of tasks (the
+   * board is shared); the owner passes nothing and sees every run. With `unused`, `limit` counts only the
+   * runs that are not unused failures (failed without a token in or out), and the newest `unused` of those
+   * are added.
    */
-  listRuns(limit: number, visibleTo?: string): RunRow[];
+  listRuns(limit: number, visibleTo?: string, unused?: number): RunRow[];
   getRun(id: string): RunRow | undefined;
+  /** The schedule's newest run of its own (not a task's): the conversation its fires go on in. */
+  scheduleRun(scheduleId: string): RunRow | undefined;
+  /** Deletes runs with their events, context and task links (`ON DELETE CASCADE`). */
+  deleteRuns(ids: readonly string[]): void;
+  /** Runs that failed without using a token (unused failures) and last changed before `before`. */
+  unusedRunsBefore(before: string): string[];
   /** The engine sessions runs went on in (a Claude Code run's is its Claude Code session id). */
   runSessions(): Set<string>;
   /** Distinct folders of runs on this computer, newest run first; with `userId`, of that user's runs only. */
@@ -1458,8 +1494,8 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const deleteProject = db.query("DELETE FROM projects WHERE id = $id");
   const insertRun = db.query(
-    `INSERT INTO runs (id, workspace_id, cwd, engine, owner_user_id, machine_id, title, status, model, requested_model, account_id, session, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate, forward, cache_read_tokens)
-     VALUES ($id, $workspace, $cwd, $engine, $ownerUserId, $machineId, $title, $status, $model, $requestedModel, $accountId, $session, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate, $forward, $cacheReadTokens)`,
+    `INSERT INTO runs (id, workspace_id, cwd, engine, owner_user_id, machine_id, title, status, model, requested_model, account_id, session, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate, forward, cache_read_tokens, schedule_id, unattended)
+     VALUES ($id, $workspace, $cwd, $engine, $ownerUserId, $machineId, $title, $status, $model, $requestedModel, $accountId, $session, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate, $forward, $cacheReadTokens, $scheduleId, $unattended)`,
   );
   const updateRun = db.query(
     `UPDATE runs SET cwd = $cwd, status = $status, model = $model, requested_model = $requestedModel,
@@ -1468,12 +1504,33 @@ export function openDatabase(path: string): ServiceDatabase {
        cost_is_estimate = $costIsEstimate, forward = $forward, cache_read_tokens = $cacheReadTokens
      WHERE id = $id`,
   );
-  const listRuns = db.query<RunRecord, [number]>("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?");
+  // By last activity, so a long-lived conversation (a schedule's, followed every 15 minutes) stays listed.
+  const listRuns = db.query<RunRecord, [number]>("SELECT * FROM runs ORDER BY updated_at DESC LIMIT ?");
   const listVisibleRuns = db.query<RunRecord, [string, number]>(
     `SELECT * FROM runs WHERE owner_user_id = ?1 OR id IN (SELECT run_id FROM task_runs)
-     ORDER BY created_at DESC LIMIT ?2`,
+     ORDER BY updated_at DESC LIMIT ?2`,
+  );
+  // An unused failure: a run that failed before it reached a provider (no model, an engine that would not
+  // start); a burst of them must not push real conversations out of the list.
+  const unusedRun = "status = 'failed' AND input_tokens + output_tokens + cache_read_tokens = 0";
+  const visibleRun = "($user IS NULL OR owner_user_id = $user OR id IN (SELECT run_id FROM task_runs))";
+  const listRunsApart = db.query<RunRecord, { user: string | null; limit: number; unused: number }>(
+    `SELECT * FROM (SELECT * FROM runs WHERE NOT (${unusedRun}) AND ${visibleRun}
+                    ORDER BY updated_at DESC LIMIT $limit)
+     UNION ALL
+     SELECT * FROM (SELECT * FROM runs WHERE ${unusedRun} AND ${visibleRun}
+                    ORDER BY updated_at DESC LIMIT $unused)
+     ORDER BY updated_at DESC`,
+  );
+  const unusedRunsBefore = db.query<{ id: string }, [string]>(
+    `SELECT id FROM runs WHERE ${unusedRun} AND updated_at < ?`,
   );
   const getRun = db.query<RunRecord, [string]>("SELECT * FROM runs WHERE id = ?");
+  const scheduleRun = db.query<RunRecord, [string]>(
+    `SELECT * FROM runs WHERE schedule_id = ? AND id NOT IN (SELECT run_id FROM task_runs)
+     ORDER BY created_at DESC LIMIT 1`,
+  );
+  const deleteRun = db.query("DELETE FROM runs WHERE id = ?");
   const runSessions = db.query<{ session: string }, []>("SELECT session FROM runs WHERE session IS NOT NULL");
   const recentFolders = db.query<{ cwd: string }, [number]>(
     "SELECT cwd FROM runs WHERE machine_id IS NULL GROUP BY cwd ORDER BY max(created_at) DESC LIMIT ?",
@@ -2219,6 +2276,8 @@ export function openDatabase(path: string): ServiceDatabase {
     costIsEstimate: run.costIsEstimate ? 1 : 0,
     forward: run.forward ? 1 : 0,
     cacheReadTokens: run.cacheReadTokens ?? 0,
+    scheduleId: run.scheduleId ?? null,
+    unattended: run.unattended ? 1 : 0,
   });
 
   interface TaskRecord {
@@ -2532,17 +2591,33 @@ export function openDatabase(path: string): ServiceDatabase {
         machineId: _m,
         title: _t,
         createdAt: _c,
+        scheduleId: _s,
+        unattended: _u,
         ...rest
       } = runParams(run);
       updateRun.run(rest);
     },
-    listRuns: (limit, visibleTo) =>
-      (visibleTo === undefined ? listRuns.all(limit) : listVisibleRuns.all(visibleTo, limit)).map(toRunRow),
+    listRuns: (limit, visibleTo, unused) =>
+      (unused !== undefined
+        ? listRunsApart.all({ user: visibleTo ?? null, limit, unused })
+        : visibleTo === undefined
+          ? listRuns.all(limit)
+          : listVisibleRuns.all(visibleTo, limit)
+      ).map(toRunRow),
     runSessions: () => new Set(runSessions.all().map((row) => row.session)),
     getRun: (id) => {
       const record = getRun.get(id);
       return record ? toRunRow(record) : undefined;
     },
+    scheduleRun: (scheduleId) => {
+      const record = scheduleRun.get(scheduleId);
+      return record ? toRunRow(record) : undefined;
+    },
+    unusedRunsBefore: (before) => unusedRunsBefore.all(before).map((row) => row.id),
+    deleteRuns: (ids) =>
+      db.transaction(() => {
+        for (const id of ids) deleteRun.run(id);
+      })(),
     recentFolders: (limit, userId) =>
       (userId === undefined ? recentFolders.all(limit) : recentFoldersOf.all(userId, limit)).map(
         (r) => r.cwd,
