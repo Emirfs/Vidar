@@ -116,11 +116,14 @@ move together. A second PC's worker still has to match its main service exactly 
 - On Restart now, the app sends `service_update { version }` (protocol 86) before it installs.
 - Only the owner may send it (`team.ts`). No agent may send it (`vidar-control.ts`).
 - While the service runs from a checkout (§6), `self-update.ts` does the move:
-  1. refuses unless the checkout is on `main` with nothing uncommitted under `apps/` or `packages/`;
+  1. refuses unless the checkout is on `main`;
   2. fetches the tag;
-  3. fast-forwards to it, or does nothing if the checkout already holds it;
-  4. runs `bun install --frozen-lockfile`;
-  5. acknowledges.
+  3. sets uncommitted changes under `apps/` or `packages/` aside in a stash named for the release
+     (amended 2026-12-17: a device bot fixed Vidar's code in place and its uncommitted change blocked every
+     update; nothing is lost, and Home's Health shows the stash until it is popped or dropped);
+  4. fast-forwards to it, or does nothing if the checkout already holds it;
+  5. runs `bun install --frozen-lockfile`;
+  6. acknowledges.
 - Then the service starts its successor. The successor waits for the old process to end, keeps the same
   settings, and writes to `service.log` as the sign-in launcher does. The old service then exits.
 - Local commits that are not in the release are never thrown away. A checkout that cannot move forward is

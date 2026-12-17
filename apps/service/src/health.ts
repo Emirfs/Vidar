@@ -6,7 +6,9 @@
  * - accounts whose login expired, whose calls a provider refuses (an outdated client version, a 403), or
  *   whose plan is spent for longer than a short wait;
  * - the newest failed turns and model calls of the last day that need the owner (sign-ins, engines that
- *   would not start, failures nobody recognised), kept in memory as `logFailure` writes them, one per message.
+ *   would not start, failures nobody recognised), kept in memory as `logFailure` writes them, one per message;
+ * - uncommitted changes in the service's checkout that an update set aside (`SET_ASIDE` stashes), read at
+ *   start, until the stash is popped or dropped.
  *
  * An item goes when its cause clears: the schedule's next fire works, the account's next call goes through,
  * the failure is a day old. The owner may dismiss one; the dismissal holds until that cause clears, so the
@@ -17,6 +19,7 @@ import { classifyFailure, type FailureClass, type HealthItem, type HealthRef } f
 import type { ServiceDatabase } from "./db.ts";
 import { type FailureLog, redact, timestamp } from "./log.ts";
 import { TURNED_OFF } from "./scheduler.ts";
+import type { SetAside } from "./self-update.ts";
 
 /** Failures the list keeps in memory, newest first. */
 const KEPT_FAILURES = 20;
@@ -78,6 +81,7 @@ export interface HealthDeps {
 export class Health {
   readonly #failures: RecentFailure[] = [];
   readonly #refusals = new Map<string, Refusal>();
+  #setAside: readonly SetAside[] = [];
   readonly #dismissed = new Set<string>();
   /** When an item without a time of its own (an expired login, a spent plan) was first seen. */
   readonly #since = new Map<string, string>();
@@ -118,6 +122,12 @@ export class Health {
     this.deps.changed();
   }
 
+  /** The stashes updates made in the service's checkout, as `setAsideStashes` read them. */
+  setAside(stashes: readonly SetAside[]): void {
+    this.#setAside = stashes;
+    this.deps.changed();
+  }
+
   /** Hides an item until its cause clears. */
   dismiss(itemId: string): void {
     this.#dismissed.add(itemId);
@@ -127,7 +137,12 @@ export class Health {
   /** What is broken now, errors first, newest first, without the dismissed ones. */
   items(): HealthItem[] {
     const now = this.#now();
-    const all = [...this.#scheduleItems(), ...this.#accountItems(now), ...this.#failureItems(now)];
+    const all = [
+      ...this.#scheduleItems(),
+      ...this.#accountItems(now),
+      ...this.#failureItems(now),
+      ...this.#setAsideItems(),
+    ];
     // A cause that cleared forgets its dismissal and its first sighting.
     const current = new Set(all.map((item) => item.id));
     for (const id of this.#dismissed) if (!current.has(id)) this.#dismissed.delete(id);
@@ -215,6 +230,18 @@ export class Health {
       }
     }
     return items;
+  }
+
+  /** Work kept out of an update's way: nothing is lost, but nothing runs it until it is brought back. */
+  #setAsideItems(): HealthItem[] {
+    return this.#setAside.map((stash) => ({
+      id: `set-aside:${Bun.hash(`${stash.message}|${stash.at}`).toString(36)}`,
+      kind: "failure",
+      severity: "warning",
+      title: "Vidar's code",
+      detail: `${stash.message}: uncommitted changes under apps/ or packages/ (a bot's or yours) are kept as ${stash.stash} in the service's checkout. git stash pop brings them back; git stash drop lets them go.`,
+      at: stash.at,
+    }));
   }
 
   #failureItems(now: number): HealthItem[] {

@@ -126,7 +126,7 @@ import { RETRO_WATCH_MINUTES, Retro, retroFixPrompt } from "./retro.ts";
 import { RolloutManager } from "./rollouts.ts";
 import { RequestError, RunManager, type RunManagerOptions, UNUSED_FAILURE_DAYS } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
-import { SERVICE_CHECKOUT } from "./self-update.ts";
+import { SERVICE_CHECKOUT, setAsideStashes } from "./self-update.ts";
 import { adoptDownloads, CAD_PATH, SolidCraft } from "./solidcraft.ts";
 import { draftSoul, type SoulSources, writeSoul } from "./soul.ts";
 import { StatusWidget } from "./status-widget.ts";
@@ -163,6 +163,8 @@ export interface ServiceOptions {
    * Vidar) the request is refused.
    */
   selfUpdate?: (version: string) => Promise<void>;
+  /** The service's own git checkout: Health reads the stashes its updates left there (`setAsideStashes`). */
+  checkout?: string;
   /**
    * Follows the retro's fixes and starts its weekly turn (ADR 0050): merges green pull requests on Vidar's
    * repository. Off in tests and in a test Vidar.
@@ -319,6 +321,7 @@ export function startService({
   jira: jiraOptions,
   loopbackOrigins = false,
   selfUpdate,
+  checkout,
   retroWatch = false,
   piSessions,
 }: ServiceOptions): RunningService {
@@ -2205,6 +2208,7 @@ export function startService({
     },
   );
   const health = new Health({ db, accounts: () => llm.accounts(), changed: publishState });
+  if (checkout) void setAsideStashes(checkout).then((stashes) => health.setAside(stashes));
   ledger.onCallEnd = (account, message) => health.callEnded(account, message);
   const stopHearingFailures = onFailure((failure) => health.failed(failure));
 

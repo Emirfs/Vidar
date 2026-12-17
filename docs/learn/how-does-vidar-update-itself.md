@@ -50,13 +50,17 @@ order.
 First, the app sends `service_update { version: "0.2.1" }`. The service runs from the owner's git checkout,
 and `apps/service/src/self-update.ts` moves it:
 
-1. it refuses when the checkout is not on `main`, or has uncommitted changes under `apps/` or `packages/`;
+1. it refuses when the checkout is not on `main`;
 2. it fetches the tag `v0.2.1`, and refuses when the checkout's `main` has commits the tag lacks;
-3. it puts the committed `bun.lock` back if the checkout's copy was changed;
-4. it refuses, naming the files, when other uncommitted files are ones the release changes;
-5. it fast-forwards to the tag; a checkout that already holds it stays where it is;
-6. it runs `bun install --frozen-lockfile`, then puts `bun.lock` back again if the install rewrote it;
-7. it answers the app.
+3. it sets uncommitted changes under `apps/` or `packages/` (untracked files too) aside in a stash called
+   "Set aside by the Vidar update to v0.2.1": a bot that fixed Vidar's code in place no longer blocks every
+   update, and nothing is lost. At start the service reads those stashes (`setAsideStashes`) and Home's
+   Health shows each as a warning until `git stash pop` brings it back or `git stash drop` lets it go;
+4. it puts the committed `bun.lock` back if the checkout's copy was changed;
+5. it refuses, naming the files, when other uncommitted files are ones the release changes;
+6. it fast-forwards to the tag; a checkout that already holds it stays where it is;
+7. it runs `bun install --frozen-lockfile`, then puts `bun.lock` back again if the install rewrote it;
+8. it answers the app.
 
 `bun.lock` gets this treatment because it is generated, and release-please bumps the versions in the
 `package.json` files but not the matching lines in the lock. A later `bun install` rewrites those lines, and

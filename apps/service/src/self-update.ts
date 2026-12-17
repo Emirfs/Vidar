@@ -3,14 +3,16 @@
  * git checkout of Vidar's repository; to follow the app to a release it fast-forwards that checkout to the
  * release's tag, installs the packages the release locks, and restarts on the new code.
  *
- * It only moves a checkout that is on `main` with nothing uncommitted under `apps/` or `packages/`, and only
- * forward: work of the owner's that is not in the release is never thrown away. The one exception is the root
- * `bun.lock`: it is generated, and the release's lock is what gets installed, so local rewrites of it (an
- * earlier `bun install` updating the workspace versions release-please bumped) are discarded.
+ * It only moves a checkout that is on `main`, and only forward: work that is not in the release is never
+ * thrown away. Uncommitted changes under `apps/` and `packages/` (a bot that fixed Vidar's code in place, or
+ * the owner's own) go to a stash named for the release (`SET_ASIDE`) instead of blocking the update; Health
+ * shows each such stash until it is popped or dropped (`setAsideStashes`). The root `bun.lock` is generated,
+ * and the release's lock is what gets installed, so local rewrites of it (an earlier `bun install` updating
+ * the workspace versions release-please bumped) are discarded.
  */
 
 import { spawn } from "node:child_process";
-import { openSync } from "node:fs";
+import { existsSync, openSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 /** The checkout the running service was started from (`apps/service/src` is three folders down). */
@@ -32,6 +34,16 @@ export interface CheckoutUpdateOptions {
 }
 
 export class SelfUpdateError extends Error {}
+
+/** What the stash an update makes of uncommitted work is called; Health finds them by it. */
+export const SET_ASIDE = "Set aside by the Vidar update";
+
+/** A stash an update made: its name for `git stash pop`, the release it made way for, and when. */
+export interface SetAside {
+  stash: string;
+  message: string;
+  at: string;
+}
 
 /** `a` compared with `b` as `x.y.z` versions: negative, zero or positive. */
 export function compareVersions(a: string, b: string): number {
@@ -71,6 +83,45 @@ async function must(checkout: string, what: string, ...args: string[]): Promise<
   const result = await git(checkout, ...args);
   if (!result.ok) throw new SelfUpdateError(`${what}: ${result.out || "git failed"}`);
   return result.out;
+}
+
+/** Puts uncommitted work under `apps/` and `packages/`, untracked files included, into a stash for `tag`. */
+async function setAside(checkout: string, tag: string): Promise<void> {
+  const dirty = await must(
+    checkout,
+    "Reading the changes",
+    "status",
+    "--porcelain",
+    "--",
+    "apps",
+    "packages",
+  );
+  if (!dirty) return;
+  // `stash push` refuses a pathspec that matches nothing, so only the folders the checkout has.
+  const folders = ["apps", "packages"].filter((folder) => existsSync(join(checkout, folder)));
+  await must(
+    checkout,
+    "Setting the uncommitted changes aside",
+    "stash",
+    "push",
+    "--include-untracked",
+    "--quiet",
+    "--message",
+    `${SET_ASIDE} to ${tag}`,
+    "--",
+    ...folders,
+  );
+}
+
+/** The stashes updates made in `checkout`, newest first; none when git cannot say. */
+export async function setAsideStashes(checkout: string): Promise<SetAside[]> {
+  const listed = await git(checkout, "stash", "list", "--format=%gd%x00%gs%x00%cI");
+  if (!listed.ok) return [];
+  return listed.out.split("\n").flatMap((line) => {
+    const [stash, subject, at] = line.split("\0");
+    if (!stash || !at || !subject?.includes(SET_ASIDE)) return [];
+    return [{ stash, message: subject.slice(subject.indexOf(SET_ASIDE)), at: new Date(at).toISOString() }];
+  });
 }
 
 /** The generated lockfile at the checkout's root; local changes to it never block an update. */
@@ -131,17 +182,6 @@ export async function updateCheckout(
   const branch = await must(checkout, "Reading the branch", "rev-parse", "--abbrev-ref", "HEAD");
   if (branch !== "main")
     throw new SelfUpdateError(`The service's checkout is on '${branch}', not main; switch it to main first.`);
-  const dirty = await must(
-    checkout,
-    "Reading the changes",
-    "status",
-    "--porcelain",
-    "--",
-    "apps",
-    "packages",
-  );
-  if (dirty)
-    throw new SelfUpdateError("The service's checkout has uncommitted changes under apps/ or packages/.");
 
   await must(checkout, `Fetching ${tag}`, "fetch", "--quiet", "origin", `+refs/tags/${tag}:refs/tags/${tag}`);
   // The checkout may already hold the release (the owner pulled main since); then only a restart is due.
@@ -152,6 +192,7 @@ export async function updateCheckout(
       `The service's main (${head}) has commits that ${tag} does not; it cannot move forward.`,
     );
   }
+  await setAside(checkout, tag);
   await restoreLockfile(checkout);
   if (!holds) {
     await refuseOverwrites(checkout, tag);
