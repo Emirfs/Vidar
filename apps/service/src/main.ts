@@ -14,6 +14,7 @@ import { seedIfEmpty } from "./seed.ts";
 import { spawnSuccessor, updateCheckout, waitForPredecessor } from "./self-update.ts";
 import { type RunningService, startService } from "./server.ts";
 import { fakeLlm, loadFakeScript } from "./testing.ts";
+import { refreshWebApp } from "./web-app.ts";
 
 // Every line in `service.log` starts with its local time.
 installTimestamps();
@@ -90,6 +91,18 @@ if (setting("SEED") === "1") await seedIfEmpty(service.port, dataDir);
 console.log(
   `Vidar service v${packageJson.version} listening on ws://127.0.0.1:${service.port} (data: ${dataDir})`,
 );
+// Phones get the web app built from this code, not the one built before an update (`web-app.ts`).
+// A test Vidar's web app is served by its own dev server.
+if (!fake) {
+  const startedAt = Date.now();
+  void refreshWebApp().then(
+    (result) => {
+      if (result === "built")
+        console.log(`Built the web app for phones in ${Math.round((Date.now() - startedAt) / 1000)} s`);
+    },
+    (error: unknown) => console.warn("Building the web app for phones failed:", error),
+  );
+}
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, async () => {

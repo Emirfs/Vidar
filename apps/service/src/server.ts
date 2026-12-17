@@ -139,6 +139,7 @@ import { UiRelay } from "./ui-relay.ts";
 import { SerialHub, type SerialSystem, systemSerial } from "./usb-serial.ts";
 import { vidarControl } from "./vidar-control.ts";
 import { VoiceService } from "./voice.ts";
+import { WEB_ROOT } from "./web-app.ts";
 import { WhatsAppChannel } from "./whatsapp.ts";
 import { MAIN_PEER, WorkerLink } from "./worker.ts";
 
@@ -1003,7 +1004,7 @@ export function startService({
   /** Pages of artifacts, kept in memory for the app's preview iframes (`/artifacts/<token>`). */
   const artifactPreviews = new ArtifactPreviews();
   /** The built web app, look-only, for the tester bot (ADR 0042 §3B). */
-  const lookPages = new LookPages(remoteOptions?.webRoot ?? join(import.meta.dir, "../../desktop/dist"));
+  const lookPages = new LookPages(remoteOptions?.webRoot ?? WEB_ROOT);
   /** The tester bot's test Vidar, settings and rounds (ADR 0042). */
   const tester = new Tester({
     db,
