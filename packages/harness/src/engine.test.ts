@@ -7,6 +7,7 @@ import type { Account, AssistantMessage, CallRequest, Llm, Message, ToolResultMe
 import { scriptedAnswer, textBlock, toolCallBlock } from "@vidar/llm/testing";
 import type { RunEvent } from "@vidar/protocol";
 import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
+import { type ShadowRecord, setDecisionLayer } from "./decisions.ts";
 import {
   CONTINUE_AFTER_CUT,
   CUT_CALL,
@@ -283,6 +284,42 @@ describe("Vidar engine", () => {
       events.findIndex((event) => event.kind === kind && event.callId === id);
     return { called: (id: string) => at("tool_call", id), done: (id: string) => at("tool_result", id) };
   };
+
+  test("shadow decisions are recorded beside the work and change nothing the model reads", async () => {
+    await setup();
+    const lines = Array.from({ length: 1_500 }, (_, i) => `line ${i} of a long file, nothing much in it`);
+    await writeFile(join(project, "big.txt"), `${lines.join("\n")}\n`);
+    const read = async () => {
+      const { rec, requests } = startRun(
+        [
+          scriptedAnswer(toolCallBlock("read", { path: "big.txt:1-1000" }, { id: "r1" })),
+          scriptedAnswer("Read it."),
+        ],
+        { controls: { approvals: "yolo" } },
+      );
+      await rec.next(isStatus("idle"));
+      return resultText(lastToolResult(requests[1]?.context.messages ?? [])).replace(
+        /ctx:[0-9a-f]+/g,
+        "ctx:ID",
+      );
+    };
+    const without = await read();
+    const records: ShadowRecord[] = [];
+    setDecisionLayer(() => ({
+      backends: () => [{ name: "decisions:test", decide: async () => ({ answer: "no", probability: 0.9 }) }],
+      record: (entry) => records.push(entry),
+    }));
+    try {
+      const withShadow = await read();
+      await Bun.sleep(20);
+      expect(withShadow).toBe(without);
+      expect(without).toContain("characters left out here");
+      expect(records.length).toBeGreaterThan(1);
+      expect(records.every((record) => record.kind === "decision" && record.point === "output")).toBe(true);
+    } finally {
+      setDecisionLayer(undefined);
+    }
+  });
 
   test("file changes on independent files run side by side in yolo; results keep the model's order", async () => {
     await setup();

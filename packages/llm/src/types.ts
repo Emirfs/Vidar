@@ -2,6 +2,7 @@
  * The model-call layer: accounts on any provider, and one call that picks an account, streams, and
  * switches to another account when one hits its limit. Conversation shapes live in `messages.ts`.
  */
+import type { DecisionsCall, DecisionsResult } from "./decide.ts";
 import type { AssistantMessage, AssistantMessageEvent, Context, ThinkingEffort } from "./messages.ts";
 import type { PlanQuota } from "./quota.ts";
 
@@ -182,6 +183,12 @@ export interface Llm {
    */
   refreshModels?(signal?: AbortSignal): Promise<ModelRefresh>;
   call(request: CallRequest): ModelCall;
+  /**
+   * Asks a decision model (OpenRouter's Decisions API, `decide.ts`) typed questions about a state, with the
+   * first usable OpenRouter account. Rejects when there is none or the request fails. Absent from scripted
+   * test models.
+   */
+  decisions?(request: DecisionsCall): Promise<DecisionsResult>;
   /** Catalog price of a call in dollars; undefined when the provider or model is unknown. */
   price(
     provider: string,

@@ -1,5 +1,20 @@
 export type { ModelSpec, Prices, WireApi } from "./catalog.ts";
 export type { ApiKeyCredential, Credential, OAuthCredential } from "./credentials.ts";
+export {
+  chatBackend,
+  type Decision,
+  type DecisionBackend,
+  type DecisionOutcome,
+  type DecisionQuestion,
+  type DecisionRequest,
+  type DecisionsAnswer,
+  type DecisionsCall,
+  type DecisionsResult,
+  decide,
+  decisionsBackend,
+  parseJsonAnswer,
+  rulesBackend,
+} from "./decide.ts";
 export { isContextOverflow } from "./failures.ts";
 export { createLlm, type LlmDeps, refusedCall } from "./llm.ts";
 export {

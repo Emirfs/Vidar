@@ -6,6 +6,7 @@ import { createLlm, memorySecretStore, osSecretStore } from "@vidar/llm";
 import { DEFAULT_SERVICE_PORT } from "@vidar/protocol";
 import packageJson from "../package.json" with { type: "json" };
 import { openDatabase } from "./db.ts";
+import { startDecisions } from "./decisions.ts";
 import { defaultLogRoots, Ledger } from "./ledger.ts";
 import { installTimestamps } from "./log.ts";
 import { cacheDir, prepareDataDir, setting } from "./paths.ts";
@@ -50,6 +51,8 @@ const accounts = fake
 const ledger = new Ledger(db, accounts, defaultLogRoots(homedir()));
 // Every model call goes through the ledger: counted when it finishes, held back by a full budget.
 const llm = ledger.meter(accounts);
+// The loop's shadow decisions, only when the owner switched them on (VIDAR_DECISIONS); never in a test Vidar.
+if (!fake) startDecisions(llm, dataDir);
 // The service decides what each Vidar run gets beyond its folder (the Jira tools). The engine exists
 // before the service, so it asks late; a run started while the service is still starting gets nothing extra.
 let started: RunningService | undefined;

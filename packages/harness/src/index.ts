@@ -22,6 +22,13 @@ export {
 export { answerConsultation, type ConsultStart } from "./consultation.ts";
 export { frontMatter } from "./context.ts";
 export { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation.ts";
+export {
+  type DecisionLayer,
+  type DecisionPoint,
+  type ShadowRecord,
+  setDecisionLayer,
+} from "./decisions.ts";
+export { decisionReport, parseRecords } from "./decisions-report.ts";
 export type {
   DeviceAccess,
   DeviceListing,

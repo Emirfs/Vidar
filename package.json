@@ -13,6 +13,7 @@
     "service:autostart": "bun apps/service/src/autostart.ts",
     "vidar": "bun apps/service/src/cli.ts",
     "eval": "bun apps/service/src/eval.ts",
+    "decisions": "bun apps/service/src/decisions-report.ts",
     "dev:web": "bun run --cwd apps/desktop dev",
     "dev:desktop": "bun run --cwd apps/desktop tauri dev",
     "build:desktop": "bun run --cwd apps/desktop tauri build",
