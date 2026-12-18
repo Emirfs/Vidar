@@ -61,6 +61,8 @@ Known escapes, accepted for now:
 - Writing directly into the service's SQLite database from a YOLO shell could change the stored rules.
 - `--force-with-lease` without a branch name pushes the current branch, which may be `main`.
 - Raw-text risk patterns also match inside harmless text (`rg "DROP TABLE"`): those ask.
+- `PATH` is trusted: a program earlier on `PATH` with a read-only name (`git.exe`) runs as read.
+- A risky operation spelled in a way no pattern knows (through a variable, a script's own name) is `unknown`: it asks only in modes that ask for `unknown`.
 
 ## Consequences
 
