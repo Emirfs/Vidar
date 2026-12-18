@@ -29,8 +29,8 @@ import { EVENT_LABEL } from "./NotifySettings.tsx";
 import { PaneFocusContext, useNav } from "./nav.tsx";
 import type { NoticeEvent } from "./notices.ts";
 import { loadNotifySettings, requestNotifyPermission, saveNotifySettings } from "./notify.ts";
+import { publishPanelViews, showPanelView } from "./panelViews.ts";
 import { type PaceForecast, planName, whenLabel } from "./quota.ts";
-import { publishPanelTabs, showPanelTab } from "./RightPanel.tsx";
 import { useStore } from "./store.tsx";
 import { resetLine, value } from "./UsageBars.tsx";
 import { formatTokens, timeAgo, useAction, useNow } from "./ui.tsx";
@@ -55,7 +55,7 @@ const SHARE_FROM = 9;
 const NAMED_FROM = 7;
 /** The right panel's costliest conversations. */
 const TOP_SESSIONS = 5;
-const PANEL_TAB = "usage-who";
+const PANEL_TAB = "usage/who";
 const PLAN_EVENTS: readonly NoticeEvent[] = ["planHigh", "planWindow", "planPace"];
 
 const SOURCE_NAME: Record<LedgerSource, string> = {
@@ -1043,7 +1043,7 @@ export function UsagePage() {
     hot,
     pick: (key) => {
       setPicked(key);
-      showPanelTab(PANEL_TAB);
+      showPanelView(PANEL_TAB);
     },
   };
 
@@ -1062,7 +1062,7 @@ export function UsagePage() {
         : [],
     [pickedWeek, report, now],
   );
-  useEffect(() => (focused ? publishPanelTabs("usage", tabs) : undefined), [focused, tabs]);
+  useEffect(() => (focused ? publishPanelViews("usage", tabs) : undefined), [focused, tabs]);
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: hovering only lights a bot up; its parts are buttons.

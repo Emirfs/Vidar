@@ -1,9 +1,10 @@
 /* ==========================================================================================================
- * The shell (ADR 0045, amended 2026-12-15), after the approved Birleşik design: an icon rail always on the
- * left with the list of conversations beside it (`look.sidebar`: full, rail or none; a drawer on a phone),
- * the tab strip of open chats on top, and the right panel with Home beside the panes. `App.tsx` sets
- * `data-side` on `.shell`; `RightPanel.tsx` draws `.right-panel`. Imported after styles.css and before
- * look.css, so the glass look still re-points the tokens used here.
+ * The shell (ADR 0045, amended 2026-12-18), after the approved Birleşik design: an icon rail always on the
+ * left with the list of conversations beside it (`look.sidebar`: full, rail or none; a drawer on a phone)
+ * and Home's summary at the list's foot (`SideHome.tsx`), the tab strip of open chats on top, and the right
+ * panel beside the panes while something is open in it. `App.tsx` sets `data-side` on `.shell`;
+ * `RightPanel.tsx` draws `.right-panel`. Imported after styles.css and before look.css, so the glass look
+ * still re-points the tokens used here.
  * ======================================================================================================== */
 
 .shell[data-side="none"] {
@@ -329,6 +330,186 @@
   margin-left: 10px;
 }
 
+/* ---------- Home at the list's foot: one quiet row, grown while something waits ---------- */
+.side-foot {
+  flex: none;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.side-home {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: none;
+  color: var(--text-2, var(--muted));
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.side-home:hover {
+  background: var(--hover);
+}
+
+.side-home[aria-current="page"] {
+  background: var(--active);
+}
+
+/* Grown: a wash of the waiting colour over the sidebar's own surface, so the glass still shows through. */
+.side-home[data-grown] {
+  --tone: var(--attention);
+  border-color: color-mix(in srgb, var(--tone) 28%, transparent);
+  background: color-mix(in srgb, var(--tone) 8%, transparent);
+}
+
+.side-home[data-grown][data-tone="error"] {
+  --tone: var(--error);
+}
+
+.side-home[data-grown]:hover {
+  background: color-mix(in srgb, var(--tone) 13%, transparent);
+}
+
+.side-home-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 8px;
+}
+
+.side-home-head svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.side-home-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.side-home-meta {
+  flex: none;
+  color: var(--meta);
+  font-size: calc(11.5px * var(--text-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.side-home-count {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--attention);
+  color: #17130a;
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 700;
+  line-height: 1;
+}
+
+.side-home-count[data-tone="error"] {
+  background: var(--error);
+  color: #fff;
+}
+
+.side-home-count[data-tone="warning"] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--attention);
+  color: var(--attention);
+}
+
+.side-home-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: side-home-grow 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@keyframes side-home-grow {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+.side-home-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 0 9px 0 13px;
+  overflow: hidden;
+}
+
+.side-home-rows > :last-child {
+  margin-bottom: 9px;
+}
+
+/* A notice: who on one line, what it wants under it, a dot in the state's colour before both. */
+.side-home-row {
+  display: grid;
+  grid-template-columns: 6px minmax(0, 1fr);
+  column-gap: 7px;
+  font-size: calc(12px * var(--text-scale));
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.side-home-dot {
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--attention);
+}
+
+.side-home-row[data-tone="error"] .side-home-dot {
+  background: var(--error);
+}
+
+.side-home-row[data-tone="warning"] .side-home-dot {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--attention);
+}
+
+.side-home-who,
+.side-home-what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.side-home-who {
+  color: var(--text);
+}
+
+.side-home-what {
+  grid-column: 2;
+  color: var(--meta);
+}
+
+.side-home-more {
+  padding-left: 13px;
+  color: var(--meta);
+  font-size: calc(11.5px * var(--text-scale));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-home-fold {
+    animation: none;
+  }
+}
+
 /* The folds at the list's foot (Older, failed): the failed one carries Clear beside its heading. */
 .chat-fold-head {
   display: flex;
@@ -539,9 +720,15 @@
   padding: 0 6px 6px 10px;
 }
 
+/* The right panel: there while something is open in it. Reading matter (a document, an artifact) gets
+   a wider column, 44 % of the row within 470 to 760 px. */
 .pane.right-panel {
-  flex: 0 0 360px;
+  flex: 0 0 470px;
   margin: 0 10px 2px 4px;
+}
+
+.pane.right-panel[data-wide] {
+  flex-basis: clamp(470px, 44%, 760px);
 }
 
 .right-panel-head {
@@ -554,76 +741,30 @@
   border-bottom: 1px solid var(--line);
 }
 
-.right-panel-tabs {
+.right-panel-title {
   display: flex;
   flex: 1;
-  gap: 2px;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  overflow: hidden;
-}
-
-.right-panel-tab-group {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 8px;
-}
-
-.right-panel-tab {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--meta);
-  font: inherit;
-  font-size: calc(12.75px * var(--text-scale));
-  cursor: pointer;
-}
-
-.right-panel-tab svg {
-  width: 14px;
-  height: 14px;
-}
-
-.right-panel-tab:hover {
-  color: var(--text-2, var(--text));
-}
-
-.right-panel-tab[aria-selected="true"] {
-  background: var(--active);
+  margin: 0;
+  padding-left: 6px;
   color: var(--text);
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 600;
 }
 
-/* A closable tab's ✕ sits inside its pill. */
-.right-panel-tab-group:has(> .right-panel-tab[aria-selected="true"]) {
-  background: var(--active);
-}
-
-.right-panel-tab-group > .right-panel-tab[aria-selected="true"] {
-  background: none;
-}
-
-.right-panel-tab-close {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  margin: 0 6px 0 -4px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: none;
+.right-panel-title svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
   color: var(--meta);
-  cursor: pointer;
 }
 
-.right-panel-tab-close svg {
-  width: 10px;
-  height: 10px;
+.right-panel-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .right-panel-head > .icon-button {
@@ -639,7 +780,7 @@
   min-height: 0;
 }
 
-.right-panel-body > .hc-panel {
+.right-panel-body > .doc-pane {
   flex: 1;
 }
 
@@ -683,7 +824,7 @@
   margin-left: 6px;
 }
 
-/* ---------- Phone: the chat alone; the sidebar a drawer, Home a sheet over the chat ---------- */
+/* ---------- Phone: the chat alone; the sidebar a drawer, the right panel a sheet over the chat ---------- */
 @media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
   .shell[data-side] {
     grid-template-columns: minmax(0, 1fr);

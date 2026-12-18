@@ -1072,6 +1072,7 @@ export function TabBar({
   panes,
   onPanes,
   onSidebar,
+  waiting,
   panel,
   onPaneOut,
   onPin,
@@ -1100,8 +1101,10 @@ export function TabBar({
   onPanes: (count: 1 | 2) => void;
   /** Cycles the sidebar (full, icons only, hidden); on a phone it opens the drawer. */
   onSidebar: () => void;
-  /** The right panel: whether it is open, the count waiting for you on its toggle, and the toggle. */
-  panel: { open: boolean; waiting: number; onToggle: () => void };
+  /** What waits for you, counted on the sidebar's button while the sidebar's own count is out of sight. */
+  waiting: number;
+  /** The right panel: whether it shows something, whether there is anything to show, and the toggle. */
+  panel: { open: boolean; some: boolean; onToggle: () => void };
   onPin: (tabId: string, pinned: boolean) => void;
   /** Tears a tab off into a window of its own, near a screen point; absent where there is no such window. */
   onNewWindow?: (tabId: string, at?: { x: number; y: number }) => void;
@@ -1181,6 +1184,12 @@ export function TabBar({
     >
       <IconButton label={t("Sidebar")} combo={sidebarKeys} className="tabbar-sidebar" onClick={onSidebar}>
         <SidebarIcon />
+        {waiting > 0 && (
+          <span className="tabbar-badge num">
+            {waiting}
+            <span className="visually-hidden"> {t("waiting for you")}</span>
+          </span>
+        )}
       </IconButton>
       <div className="tabs" role="tablist" aria-label={t("Tabs")} data-tauri-drag-region>
         {tabs.map((tab) => {
@@ -1319,14 +1328,16 @@ export function TabBar({
           </IconButton>
         </span>
         <IconButton
-          label={t("Right panel")}
+          label={
+            panel.some || panel.open ? t("Right panel") : t("Right panel: nothing is open beside this page")
+          }
           combo={panelKeys}
           pressed={panel.open}
+          disabled={!panel.some && !panel.open}
           className="tabbar-panel"
           onClick={panel.onToggle}
         >
           <RightPanelIcon />
-          {!panel.open && panel.waiting > 0 && <span className="tabbar-badge num">{panel.waiting}</span>}
         </IconButton>
       </div>
       {lookOpen && <LookPopover onClose={closeLook} />}

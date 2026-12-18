@@ -2,8 +2,9 @@
  * Daily budgets (ADR 0008) for billed spend, the money API-key calls cost: each with today's spend, a form
  * to add one, and what happens at 100%. The Usage page shows them under Details.
  */
-import type { Budget, BudgetView, WorkspaceState } from "@vidar/protocol";
+import type { Budget, BudgetView } from "@vidar/protocol";
 import { useState } from "react";
+import { budgetScopeLabel } from "./budgetScope.ts";
 import { locale, msg, t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
@@ -12,25 +13,6 @@ export function money(usd: number): string {
   if (usd === 0) return "$0";
   if (usd < 0.01) return "<$0.01";
   return `$${usd.toFixed(2)}`;
-}
-
-export function budgetScopeLabel(budget: Budget, workspace: WorkspaceState | undefined): string {
-  switch (budget.scope.kind) {
-    case "total":
-      return t("All spend");
-    case "provider": {
-      const { provider } = budget.scope;
-      return workspace?.providers.find((p) => p.id === provider)?.name ?? provider;
-    }
-    case "account": {
-      const { accountId } = budget.scope;
-      return workspace?.accounts.find((a) => a.id === accountId)?.label ?? t("Removed account");
-    }
-    case "user": {
-      const { userId } = budget.scope;
-      return workspace?.team.users.find((u) => u.id === userId)?.name ?? t("Removed person");
-    }
-  }
 }
 
 const ACTION_LABEL: Record<Budget["action"], string> = {

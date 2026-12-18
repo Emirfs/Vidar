@@ -1,5 +1,5 @@
 /**
- * What a conversation changed, for the right panel's Changes tab: every file its agent changed and was not
+ * What a conversation changed, for the right panel's changes view: every file its agent changed and was not
  * undone, with the lines added and removed and a diff built from the edit tools' own input (the text they
  * replaced and what they put in its place). Files a command changed come from the turn's checkpoint, with
  * their counts but no diff.

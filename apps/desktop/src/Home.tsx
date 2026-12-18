@@ -3,13 +3,12 @@
  * conversation's agent asks with its buttons in place (approvals, questions, Jira comments when you asked to approve them), goals in
  * review, held agent conversations, stopped bots, open incidents, box faults, budgets, a downloaded update.
  * Working: each conversation whose agent works now, with its live thinking, its last steps and its plan.
- * Done: those that answered lately. The side panel shows compact cards; the Home page the full board, with
- * the owner's day in one line folded over its flow.
+ * Done: those that answered lately. The Home page is the board, with the owner's day in one line folded
+ * over its flow; the sidebar's foot carries its summary (`SideHome.tsx`).
  */
 import {
   type BotView,
   type BudgetView,
-  type ChatSummary,
   type DeviceSummary,
   type Incident,
   isBusy,
@@ -17,20 +16,21 @@ import {
   type PaneView,
   type PendingApproval,
   type PendingQuestion,
-  type RunSummary,
   type TalkThread,
   type TurnStep,
   type WorkspaceState,
 } from "@vidar/protocol";
-import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { ApprovalButtons } from "./ApprovalButtons.tsx";
-import { budgetScopeLabel, money } from "./Budgets.tsx";
+import { money } from "./Budgets.tsx";
 import { clockTime, formatSpan } from "./botWork.ts";
+import { budgetScopeLabel } from "./budgetScope.ts";
 import { DayFlow, dayLine, dayOf } from "./DayFlow.tsx";
 import { faultTitle } from "./DeviceFaults.tsx";
 import { botHue, boxState, deviceHue, Face } from "./Face.tsx";
 import { formatDuration } from "./format.ts";
 import { HealthStrip } from "./HealthStrip.tsx";
+import { firstLine, type Source, whoOf } from "./homeWho.ts";
 import { msg, plural, t } from "./i18n.tsx";
 import { ArrowUpIcon } from "./icons.tsx";
 import { useNav } from "./nav.tsx";
@@ -40,8 +40,6 @@ import { useRestartToUpdate } from "./UpdatePrompt.tsx";
 import { UsageBars } from "./UsageBars.tsx";
 import { stopwatch, useAction, useNow } from "./ui.tsx";
 import { type UpdateState, useUpdate } from "./updater.ts";
-
-type Source = { source: "run"; item: RunSummary } | { source: "chat"; item: ChatSummary };
 
 /** One thing that waits for you; Home draws each kind with its own buttons. */
 export type Waiting =
@@ -126,12 +124,6 @@ export function useWaitingCount(): number {
   return waitingFor(workspace, update).length;
 }
 
-const firstLine = (text: string) =>
-  text
-    .split("\n")
-    .map((line) => line.trim())
-    .find(Boolean) ?? "";
-
 /** The rest of a text after its first line, as one line. */
 const afterFirstLine = (text: string) => {
   const lines = text
@@ -146,11 +138,6 @@ const JIRA_DRAFT = /^Comment on ([A-Z][A-Z0-9]*-\d+):\s*([\s\S]*)$/;
 
 /** How long a finished conversation stays in the Done lane. */
 const DONE_FOR_MS = 12 * 3_600_000;
-/** How many finished conversations each variant shows, the latest first: the board shows every one. */
-const DONE_SHOWN: Record<HomeVariant, number> = { panel: 3, board: Number.POSITIVE_INFINITY };
-
-/** The side panel's compact cards, or the full board on the Home page. */
-export type HomeVariant = "panel" | "board";
 
 type Conversation = Source;
 export type Ask = Extract<Waiting, { kind: "approval" | "question" }>;
@@ -176,12 +163,7 @@ const working = ({ source, item }: Conversation) =>
  * Home's three lanes: what waits for you (a conversation's asks gathered on one card, then the other kinds),
  * the conversations whose agent works now, and those that answered lately.
  */
-function lanesOf(
-  workspace: WorkspaceState,
-  waiting: readonly Waiting[],
-  variant: HomeVariant,
-  now: number,
-): Lanes {
+function lanesOf(workspace: WorkspaceState, waiting: readonly Waiting[], now: number): Lanes {
   const cards: WaitingCard[] = [];
   const asking = new Map<string, Ask[]>();
   for (const item of waiting) {
@@ -220,29 +202,8 @@ function lanesOf(
       .sort((a, b) => Date.parse(b.item.updatedAt) - Date.parse(a.item.updatedAt)),
     done: conversations
       .filter((conversation) => !working(conversation) && now - answeredAt(conversation) < DONE_FOR_MS)
-      .sort((a, b) => answeredAt(b) - answeredAt(a))
-      .slice(0, DONE_SHOWN[variant]),
+      .sort((a, b) => answeredAt(b) - answeredAt(a)),
   };
-}
-
-/** Who a conversation is on its card: its bot or box by name and colour, else the conversation itself. */
-interface Who {
-  name: string;
-  /** What the conversation is about, under the name. */
-  about: string;
-  hue?: number;
-}
-
-function whoOf({ source, item }: Conversation, workspace: WorkspaceState): Who {
-  const devices = workspace.devices.list;
-  if (source === "chat") {
-    const bot = workspace.bots.find((b) => b.chatId === item.id);
-    if (bot) return { name: bot.name, about: item.title, hue: botHue(bot, devices) };
-    const device = devices.find((d) => d.chatId === item.id);
-    if (device) return { name: device.label, about: item.title, hue: deviceHue(devices, device.id) };
-    return { name: item.title, about: item.model.split("/").slice(1).join("/") || item.model };
-  }
-  return { name: item.title, about: item.model ?? item.engine };
 }
 
 type Lane = "wait" | "work" | "done";
@@ -457,20 +418,15 @@ function callStart(turn: LiveTurn): number {
   return Date.parse(last.at) + (last.ms ?? 0);
 }
 
-/** The plan as a thin bar, with "Plan 3/5" on the board. */
-function PlanBar({ turn, label }: { turn: LiveTurn; label: boolean }) {
+/** The plan as a thin bar with "Plan 3/5". */
+function PlanBar({ turn }: { turn: LiveTurn }) {
   const plan = turn.plan;
   if (!plan || plan.total === 0) return null;
-  const width = `${Math.round((plan.done / plan.total) * 100)}%`;
-  const bar = (
-    <span className="hc-bar">
-      <i style={{ width }} />
-    </span>
-  );
-  if (!label) return bar;
   return (
     <div className="hc-plan" title={plan.current}>
-      {bar}
+      <span className="hc-bar">
+        <i style={{ width: `${Math.round((plan.done / plan.total) * 100)}%` }} />
+      </span>
       <span className="num">{t("Plan {done}/{total}", { done: plan.done, total: plan.total })}</span>
     </div>
   );
@@ -517,19 +473,17 @@ function MiniInput({ conversation, name }: { conversation: Conversation; name: s
   );
 }
 
-/** A conversation's card in any lane: compact in the side panel, full on the board. */
+/** A conversation's card in any lane of the board. */
 function ConversationCard({
   conversation,
   asks = [],
   lane,
-  variant,
   workspace,
   now,
 }: {
   conversation: Conversation;
   asks?: readonly Ask[];
   lane: Lane;
-  variant: HomeVariant;
   workspace: WorkspaceState;
   now: number;
 }) {
@@ -538,12 +492,11 @@ function ConversationCard({
   const who = whoOf(conversation, workspace);
   const open: PaneView =
     conversation.source === "run" ? { page: "run", runId: item.id } : { page: "chat", chatId: item.id };
-  const board = variant === "board";
   const face = (
     <Face
       hue={who.hue}
       mood={lane === "wait" ? "waiting" : lane === "work" ? "busy" : "awake"}
-      size={board ? "medium" : "small"}
+      size="medium"
     />
   );
   const turn = item.turn;
@@ -551,19 +504,6 @@ function ConversationCard({
   // What the agent said in this turn, before it asked.
   const saidNow =
     turn && answered && Date.parse(answered.at) >= Date.parse(turn.startedAt) ? answered.text : undefined;
-
-  if (lane === "done" && !board)
-    return (
-      <section className="hc-card" data-lane="done" data-one="">
-        <CardHead
-          face={face}
-          name={who.name}
-          about={answered?.text}
-          pill={answered && <span className="hc-time num">{clockTime(answered.at)}</span>}
-          open={open}
-        />
-      </section>
-    );
 
   const pill =
     lane === "wait" ? (
@@ -586,42 +526,11 @@ function ConversationCard({
     body = (
       <>
         {/* The call that waits is the question itself: only the finished ones lead to it. */}
-        {board && turn && <Steps steps={turn.steps.filter((step) => step.ok !== undefined)} now={now} />}
-        {board && saidNow && <div className="hc-say">{saidNow}</div>}
-        {asks.map((ask, index) => (
-          <AskBody
-            key={waitingKey(ask)}
-            ask={ask}
-            who={who.name}
-            {...(!board && index === 0 && saidNow ? { fallback: saidNow } : {})}
-          />
+        {turn && <Steps steps={turn.steps.filter((step) => step.ok !== undefined)} now={now} />}
+        {saidNow && <div className="hc-say">{saidNow}</div>}
+        {asks.map((ask) => (
+          <AskBody key={waitingKey(ask)} ask={ask} who={who.name} />
         ))}
-      </>
-    );
-  } else if (lane === "work" && !board) {
-    body = (
-      <>
-        {running ? (
-          <div className="hc-line" data-running="">
-            <i className="hc-pulse" />
-            <b>{running.name}</b>
-            <span className="hc-input">{running.input}</span>
-            <span className="hc-end num">{stopwatch(now - Date.parse(running.at))}</span>
-          </div>
-        ) : (
-          <div className="hc-line" data-thinking="">
-            <i className="hc-spin" />
-            <span className="hc-input">
-              {thinking
-                ? tail(thinking, 120)
-                : writing
-                  ? tail(writing, 120)
-                  : (turn?.doing ?? t("Thinking…"))}
-            </span>
-            <span className="hc-end num">{stopwatch(now - since)}</span>
-          </div>
-        )}
-        {turn && <PlanBar turn={turn} label={false} />}
       </>
     );
   } else if (lane === "work") {
@@ -644,7 +553,7 @@ function ConversationCard({
             <span className="hc-caret" />
           </div>
         )}
-        {turn && <PlanBar turn={turn} label />}
+        {turn && <PlanBar turn={turn} />}
       </>
     );
   } else {
@@ -655,25 +564,17 @@ function ConversationCard({
     <section className="hc-card" data-lane={lane}>
       <CardHead face={face} name={who.name} about={who.about} pill={pill} open={open} />
       <div className="hc-body">{body}</div>
-      {board && <MiniInput conversation={conversation} name={who.name} />}
+      <MiniInput conversation={conversation} name={who.name} />
     </section>
   );
 }
 
 /** One of the things that wait besides a conversation's asks, as a card with its buttons in place. */
-function OtherCard({
-  item,
-  workspace,
-  variant,
-}: {
-  item: Other;
-  workspace: WorkspaceState;
-  variant: HomeVariant;
-}) {
+function OtherCard({ item, workspace }: { item: Other; workspace: WorkspaceState }) {
   const restart = useRestartToUpdate();
   const devices = workspace.devices.list;
   const bots = workspace.bots;
-  const size = variant === "board" ? "medium" : "small";
+  const size = "medium";
   const botFace = (bot: BotView | undefined) => (
     <Face hue={bot ? botHue(bot, devices) : undefined} mood="waiting" size={size} />
   );
@@ -828,17 +729,16 @@ function LaneHead({ lane, count }: { lane: Lane; count: number }) {
 }
 
 /**
- * Home's cards in three lanes, Waiting for you, Working and Done: `panel` stacks compact cards with the
- * usage bars at the foot (the side panel); `board` lays out the lanes as columns of full cards, with the
- * last steps, the live thinking and a line to each agent (the Home page).
+ * Home's cards in three lanes, Waiting for you, Working and Done, laid out as columns of full cards with
+ * the last steps, the live thinking and a line to each agent (the Home page).
  */
-export function HomeCards({ variant, children }: { variant: HomeVariant; children?: ReactNode }) {
+export function HomeCards({ children }: { children?: ReactNode }) {
   const { workspace } = useStore();
   const update = useUpdate();
   const now = useNow(1000);
   if (!workspace) return <p className="muted empty-line">{t("Connecting…")}</p>;
   const waiting = waitingFor(workspace, update);
-  const lanes = lanesOf(workspace, waiting, variant, now);
+  const lanes = lanesOf(workspace, waiting, now);
   const cards: Record<Lane, ReactNode[]> = {
     wait: lanes.waiting.map((card) =>
       card.kind === "asks" ? (
@@ -847,12 +747,11 @@ export function HomeCards({ variant, children }: { variant: HomeVariant; childre
           conversation={card.conversation}
           asks={card.asks}
           lane="wait"
-          variant={variant}
           workspace={workspace}
           now={now}
         />
       ) : (
-        <OtherCard key={waitingKey(card.item)} item={card.item} workspace={workspace} variant={variant} />
+        <OtherCard key={waitingKey(card.item)} item={card.item} workspace={workspace} />
       ),
     ),
     work: lanes.working.map((conversation) => (
@@ -860,7 +759,6 @@ export function HomeCards({ variant, children }: { variant: HomeVariant; childre
         key={conversationKey(conversation)}
         conversation={conversation}
         lane="work"
-        variant={variant}
         workspace={workspace}
         now={now}
       />
@@ -870,7 +768,6 @@ export function HomeCards({ variant, children }: { variant: HomeVariant; childre
         key={conversationKey(conversation)}
         conversation={conversation}
         lane="done"
-        variant={variant}
         workspace={workspace}
         now={now}
       />
@@ -878,26 +775,6 @@ export function HomeCards({ variant, children }: { variant: HomeVariant; childre
   };
   const order: Lane[] = ["wait", "work", "done"];
 
-  if (variant === "panel") {
-    const empty = order.every((lane) => cards[lane].length === 0);
-    return (
-      <div className="hc-panel">
-        <div className="hc-stack">
-          {empty && <p className="hc-calm">{t("Nothing waits for you.")}</p>}
-          {order.map(
-            (lane) =>
-              cards[lane].length > 0 && (
-                <Fragment key={lane}>
-                  <LaneHead lane={lane} count={cards[lane].length} />
-                  {cards[lane]}
-                </Fragment>
-              ),
-          )}
-        </div>
-        <UsageBars variant="panel" />
-      </div>
-    );
-  }
   return (
     <div className="hc-board">
       <header className="hc-board-head">
@@ -922,7 +799,7 @@ export function HomeCards({ variant, children }: { variant: HomeVariant; childre
           </section>
         ))}
       </div>
-      <UsageBars variant="board" />
+      <UsageBars />
     </div>
   );
 }
@@ -940,7 +817,7 @@ export function HomePage() {
   const line = owner ? dayLine(view, day === current) : undefined;
   return (
     <div className="canvas-inner home">
-      <HomeCards variant="board">
+      <HomeCards>
         <HealthStrip />
         {owner && (
           <details className="home-day">

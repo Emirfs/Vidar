@@ -1,10 +1,8 @@
 /* ==========================================================================================================
- * Home's cards (`Home.tsx` `HomeCards`): three lanes, Waiting for you, Working and Done. `.hc-panel` stacks
- * compact cards for the side panel with the usage bars (`usage-bars.css`) at its foot; `.hc-board` lays the
- * lanes out as columns of full cards on the Home page. Lane colours: amber waits, the live blue works, green
- * is done.
+ * Home's cards (`Home.tsx` `HomeCards`): three lanes, Waiting for you, Working and Done, laid out by
+ * `.hc-board` as columns of full cards on the Home page, the usage bars (`usage-bars.css`) at its foot. Lane
+ * colours: amber waits, the live blue works, green is done.
  * ======================================================================================================= */
-.hc-panel,
 .hc-board {
   --hc-line: color-mix(in srgb, var(--text) 12%, transparent);
   --hc-wait: var(--attention);
@@ -230,11 +228,6 @@ button.hc-head {
   padding: 11px 12px 8px;
 }
 
-.hc-panel .hc-head {
-  gap: 9px;
-  padding: 8px 10px 6px;
-}
-
 /* While it works a light runs along the head's foot. */
 .hc-card[data-lane="work"] .hc-head {
   background-image: linear-gradient(
@@ -333,15 +326,6 @@ button.hc-head {
   padding: 2px 12px 12px;
 }
 
-.hc-panel .hc-body {
-  padding: 0 10px 9px;
-  gap: 5px;
-}
-
-.hc-panel .hc-card[data-lane="work"] .hc-body {
-  gap: 7px;
-}
-
 .hc-context {
   overflow: hidden;
   color: var(--muted);
@@ -426,16 +410,6 @@ button.hc-head {
   font-family: var(--font-mono);
   font-size: 0.9em;
   text-overflow: ellipsis;
-}
-
-.hc-line[data-thinking] {
-  color: var(--muted);
-  font-style: italic;
-}
-
-.hc-line[data-thinking] .hc-input {
-  font-family: inherit;
-  font-size: inherit;
 }
 
 .hc-end {
@@ -605,37 +579,6 @@ button.hc-head {
   height: 4px;
 }
 
-/* A finished conversation in the panel: one row. */
-.hc-card[data-one] .hc-head {
-  padding: 7px 10px;
-  gap: 9px;
-  font-size: 12.5px;
-}
-
-.hc-card[data-one] .hc-who {
-  flex-direction: row;
-  align-items: baseline;
-  gap: 9px;
-}
-
-.hc-card[data-one] .hc-who b {
-  flex: none;
-  max-width: 45%;
-  font-size: 12.5px;
-}
-
-.hc-card[data-one] .hc-who span {
-  flex: 1;
-  color: var(--muted);
-  font-size: 12.5px;
-}
-
-.hc-time {
-  flex: none;
-  color: var(--meta);
-  font-size: 11.5px;
-}
-
 /* A line to the agent, under a board card; it shows on hover or focus. */
 .hc-mini {
   display: flex;
@@ -703,28 +646,6 @@ button.hc-head {
 .hc-send svg {
   width: 13px;
   height: 13px;
-}
-
-/* ---------- The side panel: compact cards, the usage at the foot ---------- */
-.hc-panel {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  height: 100%;
-}
-
-.hc-stack {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 6px;
-  min-height: 0;
-  padding: 8px 10px;
-  overflow-y: auto;
-}
-
-.hc-stack .hc-lane-head {
-  padding: 4px 4px 0;
 }
 
 /* A narrow pane (the phone): the lanes stack. */

@@ -50,12 +50,12 @@ Names are the CSS custom properties to use.
 
 | What | Value |
 | --- | --- |
-| Rows, buttons, right panel tabs | radius 8 px, sidebar rows 30 px high |
+| Rows, buttons | radius 8 px, sidebar rows 30 px high |
 | Folded tool calls, list cards | radius 10 to 12 px |
 | The page sheet, the composer | radius 14 px; the selected tab's top corners 10 px and the sheet's top left 0 |
 | Chips, main buttons, badges | radius 999 px |
 | Tab shelf | 44 px high; pane headers 40 to 46 px |
-| Sidebar | 224 px; right panel 360 px with Home, 470 px with a conversation's tab |
+| Sidebar | 224 px; right panel 470 px, up to 760 px for reading matter (`clamp(470px, 44%, 760px)`) |
 | Spacing | the 4 px scale |
 
 ## Motion
@@ -88,11 +88,11 @@ animation, no canvas faster than 14 fps.
 
 - **Conversation:** a compact pane header (title, branch chip, model, ⋯); the owner's message in a
   `--hover` bubble at the right; a turn's tool calls folded into one `--raised` row ("3 steps · files and
-  the log read"); the answer as plain text; changed files as chips with +/− (a click opens the Changes
-  tab); the working wave; an ask card with an amber edge and its buttons.
-- **Right panel tabs:** Changes as 36 px file rows in mono with +/− and the open one's diff (removed lines
+  the log read"); the answer as plain text; changed files as chips with +/− (a click opens the changes
+  beside the chat); the working wave; an ask card with an amber edge and its buttons.
+- **Right panel views:** Changes as 36 px file rows in mono with +/− and the open one's diff (removed lines
   in `--error`, added in `--done`, each at 9 % behind), Undo and Commit at the foot; Document with its
-  versions as 24 px v1 v2 v3 chips, the chosen one in the accent; Plan as the Flow panel.
+  versions as 24 px v1 v2 v3 chips, the chosen one in the accent; Flow as the Flow panel.
 - **Peek:** 460 px wide, over the page from the right, `--shadow` only here, closes with Esc or outside.
 - **Device card:** name and last heard, the goal, the current step with the wave (or the question in amber),
   the last two wire lines in a dark well, signal, temperature and the last hours.

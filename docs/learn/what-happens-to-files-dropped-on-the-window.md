@@ -26,6 +26,7 @@ the Markdown reader opens a file" for why the message has to be a string.
 - On a conversation, the paths go into its message box, one quoted path a line, at the end of what is
   already typed. Nothing is sent: you add what the agent should do with them. The agent of your own chats
   and runs may read any path, so it opens them with its file tools.
-- Markdown elsewhere opens in a document tab, as a double-click does.
+- Markdown elsewhere opens in the reader, as a double-click does: one file in the right panel beside what
+  is on screen, several in a tab each.
 
 This works in the Windows desktop app only; a browser or the phone app never sees the paths.
