@@ -451,6 +451,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     session.mode === "consult" ? NO_GATES : (session.gates?.() ?? DEFAULT_GATES);
   /** What the session read while it is still in its context: a file change waits for a read near it. */
   const research = new ResearchTrail();
+  /** How long each tool call ran, by its event id, from the run to its `tool_result` event. */
+  const toolMs = new Map<string, number>();
   /**
    * The work of one owner message (ADR 0041): their words (the message and steers), the files changed, the
    * widths the page was pictured at, whether the plan changed and how often the completion review ran.
@@ -677,7 +679,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         }
       }
       if (abort.signal.aborted) return { ok: false, output: stoppedOutput() };
-      const outcome = await prepared.run();
+      const ranAt = Date.now();
+      let outcome: ToolOutcome;
+      try {
+        outcome = await prepared.run();
+      } finally {
+        toolMs.set(id, Date.now() - ranAt);
+      }
       research.record(name, args, cwd, outcome.ok);
       if (outcome.ok && Object.hasOwn(FILE_CHANGE_TOOLS, name))
         for (const target of changeTargets(name, args))
@@ -720,11 +728,14 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
               output: `There is no tool named "${call.name}". Available: ${agent.tools.map((t) => t.definition.name).join(", ")}.`,
             }
           : await runTool(agent, tool, call, id, blocker);
+    const ms = toolMs.get(id);
+    toolMs.delete(id);
     emit({
       kind: "tool_result",
       callId: id,
       ok: outcome.ok,
       output: truncate(outcome.output, EVENT_OUTPUT_CHARS),
+      ...(ms === undefined ? {} : { ms }),
     });
     // The same read returning the same text again points at the earlier result (ADR 0028).
     const repeated = outcome.ok
@@ -756,6 +767,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     agent: Agent,
     signal: AbortSignal,
     live: boolean,
+    onFirst: () => void,
   ): Promise<void> => {
     const prefix = agent.name === undefined ? "" : `[${agent.name}] `;
     let pending = "";
@@ -769,6 +781,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       for await (const event of call.events) {
         // After an abort the answer is what was shown so far; late pieces would make it differ.
         if (signal.aborted) break;
+        if (event.type !== "start") onFirst();
         if (event.type === "text_delta" || event.type === "thinking_delta") pending += event.delta;
         else if (event.type === "toolcall_end") pending += `\n[tool call: ${event.toolCall.name}]\n`;
         if (live && event.type === "text_delta") {
@@ -822,6 +835,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     let call: ModelCall;
     let message: AssistantMessage | undefined;
     const sentAt = Date.now();
+    let firstAt: number | undefined;
+    let answeredAt = sentAt;
     try {
       call = llm.call({
         model: active,
@@ -837,9 +852,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           switches.push(reason);
         },
       });
-      void forwardDeltas(call, agent, signal, live);
+      void forwardDeltas(call, agent, signal, live, () => {
+        firstAt ??= Date.now();
+      });
       // The abort wins even if the provider ignores the signal, so stop() never waits on the network.
       message = await Promise.race([call.result(), aborted]);
+      answeredAt = Date.now();
     } catch (error) {
       if (!signal.aborted && refusedToolChoice(context, errorMessage(error)))
         return callUnforced(agent, context, live, onOverflow);
@@ -895,6 +913,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         costUsd: usage.cost.total,
         costIsEstimate: answering?.kind === "oauth",
         breakdown: contextBreakdown(context),
+        ms: answeredAt - sentAt,
+        ...(firstAt === undefined ? {} : { firstMs: Math.min(firstAt, answeredAt) - sentAt }),
       });
     }
     if (message.stopReason === "error") {

@@ -158,8 +158,17 @@ export const RunEvent = z.discriminatedUnion("kind", [
     step: z.string().optional(),
     agent,
   }),
-  /** `output` is truncated by the adapter to a few KiB. */
-  z.object({ kind: z.literal("tool_result"), callId: z.string(), ok: z.boolean(), output: z.string() }),
+  /**
+   * `output` is truncated by the adapter to a few KiB. `ms`: how long the tool itself ran, without the wait
+   * for an approval (Vidar's own engine, protocol 117); absent for a call that never ran.
+   */
+  z.object({
+    kind: z.literal("tool_result"),
+    callId: z.string(),
+    ok: z.boolean(),
+    output: z.string(),
+    ms: z.number().int().nonnegative().optional(),
+  }),
   /**
    * The advisor model's finding about the agent's next step. A `blocker` on a pending call (`callId`) makes
    * that call wait for the user's approval whatever the approval mode.
@@ -202,6 +211,12 @@ export const RunEvent = z.discriminatedUnion("kind", [
     breakdown: ContextBreakdown.optional(),
     /** A keep-warm refresh: it read the cached conversation again and wrote no answer (ADR 0028). */
     cacheWarm: z.boolean().optional(),
+    /**
+     * Step timing (Vidar's own engine, protocol 117): `ms` from sending the call to its whole answer,
+     * `firstMs` to the first piece of it (thinking, text or a tool call) the provider streamed.
+     */
+    ms: z.number().int().nonnegative().optional(),
+    firstMs: z.number().int().nonnegative().optional(),
   }),
   /** The engine switched model, e.g. omp's own provider fallback. */
   z.object({

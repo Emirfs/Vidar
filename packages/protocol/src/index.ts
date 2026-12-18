@@ -302,13 +302,14 @@ export * from "./updates.ts";
  *   becomes required or changes shape, a new value in an enum an older client parses (its whole message
  *   would then fail to parse there).
  */
-export const PROTOCOL_VERSION = 116;
+export const PROTOCOL_VERSION = 117;
 
 /**
  * The oldest client protocol the service still serves: a `hello` from `MIN_CLIENT_PROTOCOL` up to
  * `PROTOCOL_VERSION` is welcomed, so an additive bump does not lock out an installed app until it is
  * rebuilt. 114 (`run_remove`, `RunSummary.scheduleId`, `MainRunStart.unattended`), 115 (`health`,
- * `health_dismiss`, `schedule_check`) and 116 (`Look.crisp`, `Look.places`) only add.
+ * `health_dismiss`, `schedule_check`), 116 (`Look.crisp`, `Look.places`) and 117 (step timing: `ms` and
+ * `firstMs` on `usage`, `ms` on `tool_result`) only add.
  */
 export const MIN_CLIENT_PROTOCOL = 113;
 

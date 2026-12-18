@@ -56,8 +56,8 @@ The loop turns its work into the same run events every engine uses:
 | Event | When |
 | --- | --- |
 | `message` | the model's text, once per answer |
-| `tool_call`, `tool_result` | each tool run (the event keeps 4 KiB of output; the model gets more) |
-| `usage` | after every model call, from the answer's token counts; an estimate for subscription accounts |
+| `tool_call`, `tool_result` | each tool run (the event keeps 4 KiB of output; the model gets more); the result says how long the tool ran (`ms`) |
+| `usage` | after every model call, from the answer's token counts; an estimate for subscription accounts; with how long the call took (`ms`) and how long its first piece took (`firstMs`) |
 | `model` | the first call, and whenever the model or the account changes, e.g. after a limit switch |
 | `error` | a failed model call, a cut-off answer, the 60-call cap |
 
