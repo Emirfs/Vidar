@@ -13,6 +13,7 @@ import {
   json,
   num,
   record,
+  runOnce,
   runStream,
   type StreamHandler,
   sameSource,
@@ -95,21 +96,55 @@ function convertMessages(messages: readonly Message[], request: WireRequest): It
   return items;
 }
 
+/**
+ * OpenAI's prompt-cache controls (https://developers.openai.com/api/docs/guides/prompt-caching), which only
+ * OpenAI's own API documents, for GPT-5.6 and later: `prompt_cache_options` (implicit mode: a breakpoint at the
+ * latest user message or tool results), explicit `prompt_cache_breakpoint`s, and a minimum lifetime of 30
+ * minutes that each read renews. Earlier models (and Copilot's GPT models) keep the request as it was.
+ */
+export function openAiCacheControls(provider: string, modelId: string): boolean {
+  if (provider !== "openai") return false;
+  const version = /^gpt-(\d+)(?:\.(\d+))?(?:[-.]|$)/.exec(modelId);
+  if (!version) return false;
+  const major = Number(version[1]);
+  const minor = Number(version[2] ?? 0);
+  return major > 5 || (major === 5 && minor >= 6);
+}
+
+/** The documented minimum lifetime of an entry under `prompt_cache_options.ttl: "30m"`, renewed by a read. */
+export const OPENAI_CACHE_TTL_MS = 30 * 60_000;
+
 /** The request body. Exported for tests. */
 export function responsesBody(request: WireRequest): Record<string, unknown> {
   const { context, model } = request;
   const thinking = thinkingFields(request.provider, model, context.thinking, model.maxTokens);
   const forced = forcedTool(context, thinking);
+  const controls = openAiCacheControls(request.provider, model.id);
+  const system = context.systemPrompt?.trim() ? context.systemPrompt : undefined;
+  const input = convertMessages(cleanHistory(context.messages), request);
   return {
     model: model.id,
-    input: convertMessages(cleanHistory(context.messages), request),
-    ...(context.systemPrompt?.trim() ? { instructions: context.systemPrompt } : {}),
+    // GPT-5.6 and later: the system prompt is the first developer message, with a breakpoint after it, so the
+    // system prompt and tools are a cached prefix of their own (kept through a compaction or a clear). From
+    // GPT-6.2 top-level `instructions` would be billed uncached on every call.
+    input:
+      controls && system !== undefined
+        ? [
+            {
+              role: "developer",
+              content: [{ type: "input_text", text: system, prompt_cache_breakpoint: { mode: "explicit" } }],
+            },
+            ...input,
+          ]
+        : input,
+    ...(!controls && system !== undefined ? { instructions: system } : {}),
     stream: true,
     store: false,
     ...(context.outputTokenLimit === undefined
       ? {}
       : { max_output_tokens: Math.min(model.maxTokens, context.outputTokenLimit) }),
     prompt_cache_key: request.sessionId.slice(0, 64),
+    ...(controls ? { prompt_cache_options: { mode: "implicit", ttl: "30m" } } : {}),
     ...(model.reasoning ? { include: ["reasoning.encrypted_content"] } : {}),
     ...thinking,
     ...(forced === undefined ? {} : { tool_choice: { type: "function", name: forced } }),
@@ -127,6 +162,46 @@ export function responsesBody(request: WireRequest): Record<string, unknown> {
   };
 }
 
+/** Token counts from a response's `usage`: read and written cache tokens apart from new input. */
+function usageOf(usage: Record<string, unknown>, request: WireRequest) {
+  const details = record(usage.input_tokens_details);
+  const cacheRead = num(details?.cached_tokens);
+  const cacheWrite = num(details?.cache_write_tokens);
+  const reasoning = num(record(usage.output_tokens_details)?.reasoning_tokens);
+  return {
+    input: Math.max(0, num(usage.input_tokens) - cacheRead - cacheWrite),
+    output: num(usage.output_tokens),
+    cacheRead,
+    cacheWrite,
+    ...(reasoning ? { reasoning } : {}),
+    ...(openAiCacheControls(request.provider, request.model.id) ? { cacheTtlMs: OPENAI_CACHE_TTL_MS } : {}),
+  };
+}
+
+/**
+ * Fewest output tokens the Responses API takes. A refresh asks for this many and no more; the answer is
+ * dropped. Provisional: from the API's refusal of smaller values, not checked against today's API.
+ */
+const WARM_OUTPUT_TOKENS = 16;
+
+/**
+ * A prompt-cache refresh (`context.cacheWarm`) for models with a documented lifetime: the same request,
+ * unstreamed, with the smallest answer. Its read renews the entry for another 30 minutes.
+ */
+function warmResponses(request: WireRequest, url: string): AsyncIterable<AssistantMessageEvent> {
+  const body = { ...responsesBody(request), stream: false, max_output_tokens: WARM_OUTPUT_TOKENS };
+  return runOnce(
+    { ...request, headers: { accept: "application/json", ...request.headers } },
+    url,
+    body,
+    (answer, out) => {
+      const usage = record(answer.usage);
+      if (usage) out.setUsage(usageOf(usage, request));
+      out.finish("length");
+    },
+  );
+}
+
 function failureText(data: Record<string, unknown>, raw: string): string {
   const error = record(record(data.response)?.error) ?? record(data.error) ?? data;
   const code = str(error.code) ?? str(error.type);
@@ -135,24 +210,16 @@ function failureText(data: Record<string, unknown>, raw: string): string {
 }
 
 export function streamResponses(request: WireRequest): AsyncIterable<AssistantMessageEvent> {
+  const url = `${request.baseUrl}/responses`;
+  if (request.context.cacheWarm) return warmResponses(request, url);
   return runStream(
     { ...request, headers: { accept: "text/event-stream", ...request.headers } },
-    `${request.baseUrl}/responses`,
+    url,
     responsesBody(request),
     (out): StreamHandler => {
       const finish = (response: Record<string, unknown> | undefined, incomplete: boolean) => {
         const usage = record(response?.usage);
-        if (usage) {
-          const cacheRead = num(record(usage.input_tokens_details)?.cached_tokens);
-          const reasoning = num(record(usage.output_tokens_details)?.reasoning_tokens);
-          out.setUsage({
-            input: Math.max(0, num(usage.input_tokens) - cacheRead),
-            output: num(usage.output_tokens),
-            cacheRead,
-            cacheWrite: 0,
-            ...(reasoning ? { reasoning } : {}),
-          });
-        }
+        if (usage) out.setUsage(usageOf(usage, request));
         const reason = str(record(response?.incomplete_details)?.reason);
         if (incomplete && reason === "content_filter") {
           out.fail("The provider's content filter stopped the answer (content_filter).", false);
