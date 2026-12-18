@@ -789,7 +789,8 @@ test("a profile sets the turn's tools, instructions and model for that turn only
   await store.idle(3);
 
   const [first, , second] = requests;
-  expect(first?.context.tools?.map((tool) => tool.name)).toEqual(["read", "ask"]);
+  // `ask` always stays, and `context_get`: what the loop archives must stay within reach.
+  expect(first?.context.tools?.map((tool) => tool.name)).toEqual(["read", "ask", "context_get"]);
   expect(first?.context.systemPrompt).toContain("## Agent profile: lean\n\nAnswer in one word.");
   expect(first?.context.systemPrompt).not.toContain("notes tool");
   expect(first?.model).toBe("faux/other");

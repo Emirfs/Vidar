@@ -958,6 +958,101 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Done." });
   });
 
+  /** Tokens a provider would count for a call that read `input` prompt tokens. */
+  const read = (input: number) => ({
+    input,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: input,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  });
+  const isMaintenance = (request: CallRequest) =>
+    request.context.systemPrompt === SUMMARY_SYSTEM_PROMPT ||
+    String(request.context.messages.at(-1)?.content).includes("Context maintenance");
+
+  test("near the threshold the summary is written in the background and put in place at the threshold", async () => {
+    await setup();
+    const work = [
+      // 80k of a 128k window: past 80 % of the 96k threshold, so the summary starts beside the work.
+      scriptedAnswer(toolCallBlock("read", { path: "." }, { id: "l1" }), { usage: read(80_000) }),
+      // 100k: past the threshold, where the prepared summary takes the older part's place.
+      scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: "l2" }), { usage: read(100_000) }),
+      scriptedAnswer("Done."),
+    ];
+    const summaries: CallRequest[] = [];
+    const route = (request: CallRequest): AssistantMessage => {
+      if (isMaintenance(request)) {
+        summaries.push(request);
+        const review = String(request.context.messages.at(-1)?.content).includes("Check the summary");
+        return scriptedAnswer(review ? "## Goal\nChecked in the background." : "## Goal\nDraft.");
+      }
+      const next = work.shift();
+      if (next === undefined) throw new Error("no work left");
+      return next;
+    };
+    const { rec, requests } = startRun(Array.from({ length: 8 }, () => route));
+    await rec.next(isStatus("idle"));
+
+    // Two summary calls (draft and check), on the conversation as it was when the summary started.
+    expect(summaries).toHaveLength(2);
+    expect(summaries[0]?.context.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "toolResult",
+      "user",
+    ]);
+    expect(summaries[0]?.context.systemPrompt).toBe(requests[0]?.context.systemPrompt as string);
+    // The last call reads the summary, then both reads word for word: the second came after it started.
+    const last = requests.at(-1)?.context.messages ?? [];
+    expect(last.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "toolResult",
+      "assistant",
+      "toolResult",
+    ]);
+    const summary = String(last[0]?.content);
+    expect(summary).toContain("## Goal\nChecked in the background.");
+    expect(summary).toContain("archived word for word as ctx:");
+    expect(summary).toContain("The user's messages in that part, word for word:\n> Change beta");
+    expect(rec.events.find(isKind("compacted"))).toMatchObject({ messages: 1 });
+    expect(rec.events.some(isKind("error"))).toBe(false);
+    expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Done." });
+  });
+
+  test("a background summary that fails says nothing and the threshold writes one as before", async () => {
+    await setup();
+    const work = [
+      scriptedAnswer(toolCallBlock("read", { path: "." }, { id: "l1" }), { usage: read(80_000) }),
+      scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: "l2" }), { usage: read(100_000) }),
+      scriptedAnswer("Done."),
+    ];
+    // The background's draft and its transcript fallback fail; the threshold's draft and check succeed.
+    let failures = 2;
+    let summaryCalls = 0;
+    const route = (request: CallRequest): AssistantMessage => {
+      if (isMaintenance(request)) {
+        summaryCalls++;
+        if (failures-- > 0)
+          return scriptedAnswer("", { stopReason: "error", errorMessage: "529 overloaded" });
+        const review = String(request.context.messages.at(-1)?.content).includes("Check the summary");
+        return scriptedAnswer(review ? "## Goal\nWritten at the threshold." : "## Goal\nDraft.");
+      }
+      const next = work.shift();
+      if (next === undefined) throw new Error("no work left");
+      return next;
+    };
+    const { rec, requests } = startRun(Array.from({ length: 10 }, () => route));
+    await rec.next(isStatus("idle"));
+    expect(summaryCalls).toBe(4);
+    expect(rec.events.some(isKind("error"))).toBe(false);
+    expect(String(requests.at(-1)?.context.messages[0]?.content)).toContain(
+      "## Goal\nWritten at the threshold.",
+    );
+    expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Done." });
+  });
+
   test("a summary that comes back without text is asked again from a transcript", async () => {
     await setup();
     const big = {
@@ -1103,6 +1198,19 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     expect(rec.events).toContainEqual(
       expect.objectContaining({ kind: "helper_state", name: "outline", state: "failed" }),
     );
+  });
+
+  test("a read-only helper can bring back what was archived: context_get is among its tools", async () => {
+    await setup();
+    const { rec, requests } = startRun([
+      scriptedAnswer(toolCallBlock("task", { tasks: [{ name: "look", prompt: "Find the note" }] })),
+      scriptedAnswer("note.txt"),
+      scriptedAnswer("Done."),
+    ]);
+    await rec.next(isStatus("idle"));
+    const names = requests[1]?.context.tools?.map((tool) => tool.name) ?? [];
+    expect(names).toContain("context_get");
+    expect(names).not.toContain("write");
   });
 
   test("delegation sends just the requested tools and refuses a read-only helper's shell request", async () => {
