@@ -268,6 +268,14 @@ test("in the loop: reads run unasked, a write waits for the user, and the timeli
     ["r1.2", "read"],
     ["r1.3", "write"],
   ]);
+  // Each of the program's calls gets its result event in the timeline too; the program's own comes last.
+  const results = events.flatMap((event) => (event.kind === "tool_result" ? [[event.callId, event.ok]] : []));
+  expect(results).toEqual([
+    ["r1.1", true],
+    ["r1.2", true],
+    ["r1.3", false],
+    ["r1", true],
+  ]);
   // The conversation holds the program and its printed output only, not the reads' results.
   const toolResults = requests[1]?.context.messages.filter((message) => message.role === "toolResult") ?? [];
   expect(toolResults).toHaveLength(1);
