@@ -134,6 +134,18 @@ test("a stop or a steer ends the program with what it printed so far", async () 
     ok: false,
     output: "half\n[Stopped because the user sent a message; the output so far is above]",
   });
+
+  // Stop ends a program that never awaits as well: its thread is terminated.
+  const stop = new AbortController();
+  const spinning = runScript(`print("spin"); while (true) {}`, {
+    host: waiting,
+    callId: "c2",
+    signal: stop.signal,
+    ownMs: 60_000,
+  });
+  await Bun.sleep(100);
+  stop.abort();
+  expect(await spinning).toEqual({ ok: false, output: "spin\n[Stopped by the user]" });
 });
 
 test("tools a program may not call are refused", async () => {
