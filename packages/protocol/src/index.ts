@@ -39,6 +39,8 @@ import {
   ThinkingEffort,
 } from "./chats.ts";
 import {
+  CommandRule,
+  CommandRulesSet,
   GatesSet,
   GatesView,
   HelperView,
@@ -308,8 +310,9 @@ export const PROTOCOL_VERSION = 118;
  * The oldest client protocol the service still serves: a `hello` from `MIN_CLIENT_PROTOCOL` up to
  * `PROTOCOL_VERSION` is welcomed, so an additive bump does not lock out an installed app until it is
  * rebuilt. 114 (`run_remove`, `RunSummary.scheduleId`, `MainRunStart.unattended`), 115 (`health`,
- * `health_dismiss`, `schedule_check`), 116 (`Look.crisp`, `Look.places`) and 117 (step timing: `ms` and
- * `firstMs` on `usage`, `ms` on `tool_result`) only add.
+ * `health_dismiss`, `schedule_check`), 116 (`Look.crisp`, `Look.places`), 117 (step timing: `ms` and
+ * `firstMs` on `usage`, `ms` on `tool_result`) and 118 (`command_rules_set`,
+ * `WorkspaceState.commandRules`, `tool_result.permission`) only add.
  */
 export const MIN_CLIENT_PROTOCOL = 113;
 
@@ -1389,6 +1392,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   StatusWidgetSet,
   PlanRemindersSet,
   GatesSet,
+  CommandRulesSet,
   TesterSettingsSet,
   TesterEnvRequest,
   TesterRound,
@@ -1781,6 +1785,8 @@ export const WorkspaceState = z.object({
   planReminders: PlanRemindersView.optional(),
   /** The owner's gate settings (ADR 0041); absent for everyone else. */
   gates: GatesView.optional(),
+  /** The owner's command rules (protocol 118); absent for everyone else. */
+  commandRules: z.array(CommandRule).optional(),
   /** The tester bot's test Vidar and settings (ADR 0042); absent for everyone else. */
   tester: TesterView.optional(),
   /** The tester's findings, newest seen first (ADR 0042 §5); absent for everyone else. */

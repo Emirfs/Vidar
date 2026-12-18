@@ -157,6 +157,15 @@ function stepState(step: Extract<TurnStep<unknown>, { kind: "call" }>, live: boo
   return live ? "running" : "stopped";
 }
 
+/** How the engine decided a shell command needed the owner (`tool_result.permission`), when a rule or a class did. */
+const PERMISSION: Readonly<Record<string, string>> = {
+  read: msg("Only reads: ran without asking"),
+  allow: msg("Your command rule let it run without asking"),
+  ask: msg("Your command rule made it ask first"),
+  risky: msg("Risky: asked first in every mode"),
+  deny: msg("Your command rule refused it"),
+};
+
 /** One tool call as a row of the fold: verb, input, time; it opens to the call's output. */
 function ToolStep({ step, live }: { step: Extract<TurnStep<unknown>, { kind: "call" }>; live: boolean }) {
   const { call, result } = step;
@@ -176,6 +185,11 @@ function ToolStep({ step, live }: { step: Extract<TurnStep<unknown>, { kind: "ca
           <code className="turn-step-input">{input}</code>
           <StepEnd state={state} ms={step.ms} />
         </summary>
+        {result?.permission && PERMISSION[result.permission.verdict] && (
+          <p className="turn-step-permission" title={result.permission.reason}>
+            {t(PERMISSION[result.permission.verdict] as string)}
+          </p>
+        )}
         <pre className="turn-step-output">{result?.output || t("No output yet.")}</pre>
       </details>
       {reason && (

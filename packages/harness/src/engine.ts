@@ -736,6 +736,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const prepared = await tool.prepare(args, context);
       const tier = prepared.tier ?? tool.tier;
       const name = tool.definition.name;
+      // The decision on a shell command goes with its result, whatever the result is (`command-rules.ts`).
+      const decided = (outcome: ToolOutcome): ToolOutcome =>
+        prepared.permission === undefined ? outcome : { ...outcome, permission: prepared.permission };
+      if (prepared.refusal !== undefined) return decided({ ok: false, output: prepared.refusal });
       if (planning() && tier !== "read") return { ok: false, output: PLAN_MODE_REFUSAL };
       // The owner's rules before the call (`hooks.ts`): a deny refuses it, an ask makes it wait for approval.
       const rules = beforeCall(hookRules, name, args);
@@ -780,13 +784,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         shadow.approval(id, decision.allow);
         if (!decision.allow) {
           const reason = decision.message?.trim();
-          return {
+          return decided({
             ok: false,
             output:
               reason === undefined || reason === ""
                 ? "The user denied this action."
                 : `The user denied this action and said: ${reason}`,
-          };
+          });
         }
       }
       if (abort.signal.aborted) return { ok: false, output: stoppedOutput() };
@@ -812,9 +816,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           `${ruleNote(rule)}\n(It applies to ${rule.paths.join(", ")} for the rest of this conversation.)`,
         );
       }
-      return notes.length === 0
-        ? outcome
-        : { ...outcome, output: `${outcome.output}\n\n${notes.join("\n\n")}` };
+      return decided(
+        notes.length === 0 ? outcome : { ...outcome, output: `${outcome.output}\n\n${notes.join("\n\n")}` },
+      );
     } catch (error) {
       // Unexpected failures (I/O, validation) go back to the model too: it can often recover.
       return {
@@ -860,6 +864,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       ok: outcome.ok,
       output: truncate(outcome.output, EVENT_OUTPUT_CHARS),
       ...(ms === undefined ? {} : { ms }),
+      ...(outcome.permission === undefined ? {} : { permission: outcome.permission }),
     });
     if (shadow.on) {
       const args = (call.arguments ?? {}) as Record<string, unknown>;
