@@ -1,4 +1,4 @@
-# 0054. A chat forks at a message
+# 0056. A chat forks at a message
 
 Status: accepted (2026-12-18)
 
@@ -16,7 +16,7 @@ from other agents. The owner wants to try another way from a point in a chat wit
 
 ## Decision
 
-1. `chat_fork { chatId, seq }` (protocol 118, additive) makes a new chat of the caller: at an answer it
+1. `chat_fork { chatId, seq }` (protocol 119, additive) makes a new chat of the caller: at an answer it
    holds the rows up to and including it, at the caller's own message the rows before it, with the
    message's text put in the new chat's box by the client.
 2. The rows are copied whole, the model's own payloads included, in one transaction; the fork's agent starts

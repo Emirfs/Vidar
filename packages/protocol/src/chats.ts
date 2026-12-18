@@ -113,7 +113,7 @@ export const ChatSummary = z.object({
   /** The chat whose agent handed its work over to this one. */
   continuedFrom: z.string().optional(),
   /**
-   * The chat this one was forked from (`chat_fork`, protocol 118) and the seq of the message it was forked at:
+   * The chat this one was forked from (`chat_fork`, protocol 119) and the seq of the message it was forked at:
    * this chat starts with that chat's messages up to there.
    */
   forkedFrom: z.object({ chatId: z.string(), seq: z.number().int().nonnegative() }).optional(),

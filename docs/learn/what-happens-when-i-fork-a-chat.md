@@ -5,7 +5,7 @@ the first chat stays as it is. It is an action on a message, not a page: under y
 **Edit in a new chat**, under an answer **Fork from here** (on hover; always shown on a phone).
 
 ## 1. Where the fork starts
-`ChatManager.fork` (`apps/service/src/chats.ts`), asked by `chat_fork { chatId, seq }` (protocol 118):
+`ChatManager.fork` (`apps/service/src/chats.ts`), asked by `chat_fork { chatId, seq }` (protocol 119):
 
 - at **an answer**: the new chat holds every stored row up to and including that answer, and goes on from
   it with your next message;

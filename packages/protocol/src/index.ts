@@ -302,14 +302,15 @@ export * from "./updates.ts";
  *   becomes required or changes shape, a new value in an enum an older client parses (its whole message
  *   would then fail to parse there).
  */
-export const PROTOCOL_VERSION = 118;
+export const PROTOCOL_VERSION = 119;
 
 /**
  * The oldest client protocol the service still serves: a `hello` from `MIN_CLIENT_PROTOCOL` up to
  * `PROTOCOL_VERSION` is welcomed, so an additive bump does not lock out an installed app until it is
  * rebuilt. 114 (`run_remove`, `RunSummary.scheduleId`, `MainRunStart.unattended`), 115 (`health`,
  * `health_dismiss`, `schedule_check`), 116 (`Look.crisp`, `Look.places`), 117 (step timing: `ms` and
- * `firstMs` on `usage`, `ms` on `tool_result`) and 118 (`chat_fork`, `ChatSummary.forkedFrom`) only add.
+ * `firstMs` on `usage`, `ms` on `tool_result`), 118 (model slots `helpers`, `summarizer` and
+ * `reviewer` on the agent profile) and 119 (`chat_fork`, `ChatSummary.forkedFrom`) only add.
  */
 export const MIN_CLIENT_PROTOCOL = 113;
 
@@ -632,7 +633,7 @@ export const ChatReplyQuestion = request("chat_reply_question", {
  */
 export const ChatUndo = request("chat_undo", { chatId: z.string(), checkpointId: z.string() });
 /**
- * Forks a chat at one of its messages (protocol 118): a new chat of the caller, in the same folder with the
+ * Forks a chat at one of its messages (protocol 119): a new chat of the caller, in the same folder with the
  * same model, starts with the messages before `seq` when it is the user's message (the client then puts that
  * message's text in the new chat's box, to change and send), or up to and including `seq` when it is an
  * answer. The ack's `createdId` is the new chat. The chat it came from stays as it is.
