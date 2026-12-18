@@ -33,7 +33,7 @@ way. Side by side:
    in Settings (`command_rules_set`, owner role, refused to `vidar_do`). Not in project files: an agent in
    Write mode can edit files, and a rule it could write would be no rule. Deny and ask match the pattern
    anywhere in the raw text; allow must match whole parsed parts.
-5. **The decision is recorded** as `tool_result.permission { verdict, reason, rule? }` (protocol 118,
+5. **The decision is recorded** as `tool_result.permission { verdict, reason, rule? }` (protocol 119,
    additive; `verdict` is a plain string so a later kind does not break older clients). It is also the hook
    for a later model layer: such a layer may only look at `unknown` and may make a call ask; it never makes
    anything `read`, `allow` or unasked by itself.

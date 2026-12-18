@@ -115,7 +115,7 @@ export const GatesSet = request("gates_set", GatesView.shape);
 export const COMMAND_RULES_MAX = 200;
 
 /**
- * One of the owner's command rules (protocol 118): a shell command of Vidar's agent that matches `pattern`
+ * One of the owner's command rules (protocol 119): a shell command of Vidar's agent that matches `pattern`
  * (words, `*` for any text, without case) is allowed unasked, asked about, or denied in every approval
  * mode. `folder`: only for commands run in that folder or below it; everywhere when absent.
  */

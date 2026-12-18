@@ -304,14 +304,15 @@ export * from "./updates.ts";
  *   becomes required or changes shape, a new value in an enum an older client parses (its whole message
  *   would then fail to parse there).
  */
-export const PROTOCOL_VERSION = 118;
+export const PROTOCOL_VERSION = 119;
 
 /**
  * The oldest client protocol the service still serves: a `hello` from `MIN_CLIENT_PROTOCOL` up to
  * `PROTOCOL_VERSION` is welcomed, so an additive bump does not lock out an installed app until it is
  * rebuilt. 114 (`run_remove`, `RunSummary.scheduleId`, `MainRunStart.unattended`), 115 (`health`,
  * `health_dismiss`, `schedule_check`), 116 (`Look.crisp`, `Look.places`), 117 (step timing: `ms` and
- * `firstMs` on `usage`, `ms` on `tool_result`) and 118 (`command_rules_set`,
+ * `firstMs` on `usage`, `ms` on `tool_result`), 118 (model slots `helpers`, `summarizer` and
+ * `reviewer` on the agent profile) and 119 (`command_rules_set`,
  * `WorkspaceState.commandRules`, `tool_result.permission`) only add.
  */
 export const MIN_CLIENT_PROTOCOL = 113;
@@ -1785,7 +1786,7 @@ export const WorkspaceState = z.object({
   planReminders: PlanRemindersView.optional(),
   /** The owner's gate settings (ADR 0041); absent for everyone else. */
   gates: GatesView.optional(),
-  /** The owner's command rules (protocol 118); absent for everyone else. */
+  /** The owner's command rules (protocol 119); absent for everyone else. */
   commandRules: z.array(CommandRule).optional(),
   /** The tester bot's test Vidar and settings (ADR 0042); absent for everyone else. */
   tester: TesterView.optional(),
