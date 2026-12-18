@@ -1178,6 +1178,59 @@ test("a chat's agent reads freely, writes after approval, undoes the turn, and r
   later.close();
 });
 
+test("a chat forks at an answer or before a message of yours, and the fork's agent goes on from there", async () => {
+  script.push(
+    scriptedAnswer("First answer."),
+    scriptedAnswer("Second answer."),
+    scriptedAnswer("Fork answer."),
+  );
+  const client = await connect();
+  client.send(hello);
+  const created = await client.request({ type: "chat_create", model: "fake/echo-1", text: "First question" });
+  const chatId = created.createdId as string;
+  await client.next("chat_message", (m) => m.message.text === "First answer.");
+  await client.request({ type: "chat_send", chatId, text: "Second question" });
+  await client.next("chat_message", (m) => m.message.text === "Second answer.");
+  client.send({ type: "chat_open", chatId, id: "h" });
+  const history = (await client.next("chat_history")).messages;
+  const firstAnswer = history.find((m) => m.text === "First answer.")?.seq as number;
+  const second = history.find((m) => m.text === "Second question")?.seq as number;
+
+  // At your own message: everything before it; the client puts the message itself in the new box.
+  const before = await client.request({ type: "chat_fork", chatId, seq: second });
+  expect(before).toMatchObject({ ok: true });
+  const beforeId = before.createdId as string;
+  client.send({ type: "chat_open", chatId: beforeId, id: "h2" });
+  const copied = (await client.next("chat_history", (h) => h.chatId === beforeId)).messages;
+  expect(copied.filter((m) => m.role !== "event").map((m) => m.text)).toEqual([
+    "First question",
+    "First answer.",
+  ]);
+
+  // At an answer: up to and including it; the fork's agent hears the conversation up to there.
+  const atAnswer = await client.request({ type: "chat_fork", chatId, seq: firstAnswer });
+  const forkId = atAnswer.createdId as string;
+  const state = await client.next("state", (s) => s.state.chats.some((c) => c.id === forkId));
+  expect(state.state.chats.find((c) => c.id === forkId)).toMatchObject({
+    forkedFrom: { chatId, seq: firstAnswer },
+    title: expect.stringContaining("(fork)"),
+  });
+  await client.request({ type: "chat_send", chatId: forkId, text: "Another way" });
+  await client.next("chat_message", (m) => m.chatId === forkId && m.message.text === "Fork answer.");
+  const seen =
+    calls.at(-1)?.context.messages.map((m) => (typeof m.content === "string" ? m.content : "")) ?? [];
+  expect(seen.join("\n")).toContain("First question");
+  expect(seen.join("\n")).not.toContain("Second question");
+
+  // The chat forked from is untouched, and only a message can be a fork's point.
+  client.send({ type: "chat_open", chatId, id: "h3" });
+  expect((await client.next("chat_history", (h) => h.chatId === chatId)).messages).toHaveLength(
+    history.length,
+  );
+  expect(await client.request({ type: "chat_fork", chatId, seq: 9_999 })).toMatchObject({ ok: false });
+  client.close();
+});
+
 test("the tab and pane layout is shared with every window, kept across restarts, and refused when malformed", async () => {
   const first = await connect();
   first.send(hello);
