@@ -41,6 +41,17 @@ hundreds of calls before it pays back once.
 - **The summary itself reads the cache.** It is asked as the conversation's next message, with the same
   system prompt and tools, instead of as a transcript on a new prompt that costs the full price.
 
+## 2b. Other providers (ADR 0053)
+Each provider caches in its own way, and Vidar uses only what its documentation promises:
+
+- **OpenAI GPT-5.6 and later** (`openai-responses.ts`): the system prompt goes in the first developer message
+  with a cache breakpoint after it (from GPT-6.2 top-level instructions are billed uncached on every call),
+  `prompt_cache_options` asks for the 30-minute entry, and written tokens are counted as cache writes. A read
+  renews the entry for 30 minutes, so keep-warm works here too: the refresh is the same request asking for
+  the smallest answer (16 tokens). `Usage.cacheTtlMs` tells `warm.ts` the lifetime.
+- **Earlier OpenAI models, Google, DeepSeek, Copilot**: their caches work by themselves and Vidar reads the
+  hits; none documents a lifetime a refresh could renew, so there is no keep-warm for them.
+
 ## 3. Extra calls are the other cost
 A call that does not reuse the conversation pays for everything it sends at the full price: the
 compaction summary, the advisor, memory distillation. The distiller (`apps/service/src/distill.ts`)
