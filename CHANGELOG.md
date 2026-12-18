@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.14.0](https://github.com/Emirfs/Vidar/compare/v0.13.3...v0.14.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* **harness:** model slots in the agent profile for helpers, summaries and the completion review (protocol 118) ([#144](https://github.com/Emirfs/Vidar/issues/144))
+* step timing on usage and tool_result events (protocol 117) ([#137](https://github.com/Emirfs/Vidar/issues/137))
+
+### Features
+
+* **harness:** a decide() layer, asked in shadow at three points of the loop ([#148](https://github.com/Emirfs/Vidar/issues/148)) ([436a058](https://github.com/Emirfs/Vidar/commit/436a0583c014b9893448dbd3e1800ec43ecdda84))
+* **harness:** an eval set and an A/B runner for the loop ([#138](https://github.com/Emirfs/Vidar/issues/138)) ([eec0190](https://github.com/Emirfs/Vidar/commit/eec01903e88ae2536c6778f66237a908aa496141))
+* **harness:** file changes on independent files run side by side ([#146](https://github.com/Emirfs/Vidar/issues/146)) ([c3031f7](https://github.com/Emirfs/Vidar/commit/c3031f7737d4a3ed06d277d562e8c8fdd1b2a2b9))
+* **harness:** model slots in the agent profile for helpers, summaries and the completion review (protocol 118) ([#144](https://github.com/Emirfs/Vidar/issues/144)) ([041e234](https://github.com/Emirfs/Vidar/commit/041e234af9456272f7650fe7fd2b4388e3c127bb))
+* **harness:** prepare the summary in the background, and context_get for helpers ([#140](https://github.com/Emirfs/Vidar/issues/140)) ([f772957](https://github.com/Emirfs/Vidar/commit/f772957ebce0819655bab8ae45a45fe989fb49a1))
+* **harness:** the owner's rules run in the loop: before and after a call, while the model writes, and for the files it touches ([#149](https://github.com/Emirfs/Vidar/issues/149)) ([3529750](https://github.com/Emirfs/Vidar/commit/3529750f2c5bb34919126a4b095640ec3fe658b8))
+* step timing on usage and tool_result events (protocol 117) ([#137](https://github.com/Emirfs/Vidar/issues/137)) ([6599453](https://github.com/Emirfs/Vidar/commit/65994530589bd88f21d3225c8e04b2539299ed41))
+
 ## [0.13.3](https://github.com/Emirfs/Vidar/compare/v0.13.2...v0.13.3) (2026-12-17)
 
 
