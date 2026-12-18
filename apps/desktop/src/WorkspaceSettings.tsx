@@ -10,6 +10,7 @@ import { GatesSettings } from "./GatesSettings.tsx";
 import { t } from "./i18n.tsx";
 import { KeepWarmSettings } from "./KeepWarmSettings.tsx";
 import { LayoutSettings } from "./LayoutSettings.tsx";
+import { McpSettings } from "./McpSettings.tsx";
 import { MemorySettings } from "./MemorySettings.tsx";
 import { NotifySettings } from "./NotifySettings.tsx";
 import { PlanRemindersSettings } from "./PlanRemindersSettings.tsx";
@@ -35,6 +36,8 @@ export function WorkspaceSettings() {
       {owner && <PlanRemindersSettings />}
       {/* The checks every turn of the agent has to pass (ADR 0041): the owner's to choose. */}
       {owner && <GatesSettings />}
+      {/* Servers whose tools the agent may load (ADR 0051): they run on this computer, so the owner's. */}
+      {owner && <McpSettings />}
       {/* Listing profiles is for those who start chats and runs; viewers do neither. */}
       {role !== "viewer" && <ProfileSettings />}
       {/* What new chats started here do with their prompt cache: for those who start chats. */}

@@ -105,6 +105,7 @@ import { onFailure } from "./log.ts";
 import { LookPages } from "./look.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
 import { MailManager } from "./mail.ts";
+import { McpServers } from "./mcp-servers.ts";
 import { Memories } from "./memory.ts";
 import { recallMessage } from "./memory-recall.ts";
 import { MemorySelector } from "./memory-selector.ts";
@@ -588,6 +589,7 @@ export function startService({
         ? {
             planReminders: planReminders.get(),
             gates: gates.get(),
+            mcpServers: mcpServers.views(),
             tester: tester.view(),
             findings: findings.views(),
             retro: retro.view(),
@@ -1201,6 +1203,8 @@ export function startService({
   const statusWidget = new StatusWidget({ db, cwd: homeDir, changed: publishState });
   const planReminders = new PlanReminders(db);
   const gates = new Gates(db);
+  // The owner's MCP servers and those projects propose (ADR 0051): each a tool group of the owner's agents.
+  const mcpServers = new McpServers({ db, secrets, onChange: publishState });
   const machines = new Machines(db, publishState, consultations, machinesOptions);
   const runControls = new RunControls(db, homeDir);
 
@@ -1492,6 +1496,8 @@ export function startService({
         vidar,
         // Always offered to the owner: with no device yet the agent can still add them (`device_add`).
         devices: deviceAccess(device?.id),
+        // The owner's MCP servers, mounted (ADR 0051); a bot's chat works with its own job's tools only.
+        mcp: mcpServers,
         field: field.access(device ? `${device.label}'s agent` : "your agent"),
         // A device's chat is that device's agent: it writes to others in the device's name.
         agents: agents.accessFor(device ? { kind: "device", id: device.id } : { kind: "chat", id: row.id }),
@@ -3265,6 +3271,20 @@ export function startService({
         gates.set(request);
         publishState();
         return undefined;
+      case "mcp_server_set": {
+        const { type: _type, id: _id, ...server } = request;
+        await mcpServers.set(server);
+        return undefined;
+      }
+      case "mcp_server_approve":
+        await mcpServers.approve(request.serverId, request.approve, request.trust);
+        return undefined;
+      case "mcp_server_delete":
+        await mcpServers.remove(request.serverId);
+        return undefined;
+      case "mcp_server_check":
+        await mcpServers.check(request.serverId);
+        return undefined;
       case "tester_settings_set": {
         const { type: _type, id: _id, ...settings } = request;
         tester.setSettings(settings);
@@ -4185,6 +4205,7 @@ export function startService({
   void mail.start();
   void github.start();
   statusWidget.start();
+  mcpServers.start();
 
   return {
     port: server.port ?? port,
@@ -4222,6 +4243,7 @@ export function startService({
         ...(owner === OWNER_USER_ID
           ? {
               devices: deviceAccess(),
+              mcp: mcpServers,
               agents: agents.accessFor({ kind: "run", id: run.runId }),
               ui: uiAccessFor(`run:${run.runId}`),
               field: field.access("your agent"),
@@ -4248,6 +4270,7 @@ export function startService({
       cadRelay.stop();
       boards.stop();
       uiPreviews.stop();
+      await mcpServers.stop();
       uiRelay.stop();
       await headlessUi.stop();
       await devServers.stopAll();

@@ -78,6 +78,7 @@ export type ChatExtras = Pick<
   | "field"
   | "cad"
   | "ui"
+  | "mcp"
   | "vidar"
   | "toolGroups"
 > & {
@@ -798,6 +799,7 @@ export class ChatManager {
         ...(extras.field ? { field: extras.field } : {}),
         ...(extras.cad ? { cad: extras.cad } : {}),
         ...(extras.ui ? { ui: extras.ui } : {}),
+        ...(extras.mcp ? { mcp: extras.mcp } : {}),
         ...(extras.toolGroups ? { toolGroups: extras.toolGroups } : {}),
         // Shortened parts of the conversation, word for word, in the database (ADR 0028).
         archive: databaseArchive(this.db),
