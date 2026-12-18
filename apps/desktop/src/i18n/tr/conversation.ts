@@ -405,6 +405,14 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "{count} agents": "{count} ajan",
   // Self handover and the context breakdown (ADR 0028).
   "Continues an earlier chat whose context was full.": "Bağlamı dolan önceki bir sohbetin devamı.",
+  "Forked from another chat: the messages below came from there, and that chat stays as it was.":
+    "Başka bir sohbetten dallanmış: aşağıdaki mesajlar oradan geldi, o sohbet olduğu gibi kalıyor.",
+  "Fork from here": "Buradan dallan",
+  "Edit in a new chat": "Yeni sohbette düzenle",
+  "A new chat that goes on from this answer; this one stays as it is":
+    "Bu yanıttan devam eden yeni bir sohbet; bu sohbet olduğu gibi kalır",
+  "A new chat with everything before this message, which waits in its box to change and send":
+    "Bu mesajdan öncesini taşıyan yeni bir sohbet; mesaj değiştirip göndermeniz için kutusunda bekler",
   "The work went on in a new chat.": "İş yeni bir sohbette sürdü.",
   "Open it": "Aç",
   Instructions: "Talimatlar",

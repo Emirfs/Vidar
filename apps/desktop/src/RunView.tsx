@@ -1110,15 +1110,20 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
   }
 }
 
-/** The user's words as typed, in a bubble on the right, under who sent them and when, with what they attached. */
+/**
+ * The user's words as typed, in a bubble on the right, under who sent them and when, with what they attached.
+ * `actions` (a chat's fork) sit under the bubble, quiet until the message is under the pointer.
+ */
 export function UserMessage({
   text,
   at,
   attachments,
+  actions,
 }: {
   text: string;
   at?: string | undefined;
   attachments?: readonly AttachmentRef[] | undefined;
+  actions?: ReactNode;
 }) {
   return (
     <li className="chat-msg chat-msg-user turn turn-user">
@@ -1142,6 +1147,7 @@ export function UserMessage({
           ))}
         </ul>
       )}
+      {actions && <div className="chat-msg-meta">{actions}</div>}
     </li>
   );
 }
@@ -1152,12 +1158,15 @@ export function AgentMessage({
   text,
   model,
   speaker,
+  actions,
 }: {
   /** Tells this answer apart for the speaker. */
   id: string;
   text: string;
   model?: string | undefined;
   speaker: Speaker;
+  /** More actions after the answer's own (a chat's fork). */
+  actions?: ReactNode;
 }) {
   const answer = useRef<HTMLLIElement>(null);
   return (
@@ -1197,6 +1206,7 @@ export function AgentMessage({
         >
           {t("Save as PDF")}
         </button>
+        {actions}
       </div>
     </li>
   );

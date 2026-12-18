@@ -446,7 +446,8 @@ test("a bot's or a box's chat drops the emoji in front of its title; other chats
     "INSERT INTO esp_devices (id, workspace_id, label, created_at, chat_id) VALUES ('d1', 'personal', 'Lab', ?, 'box')",
     [at],
   );
-  raw.run(`PRAGMA user_version = ${MIGRATIONS.length - 1}`);
+  // Just before migration 66, the one that drops the emoji.
+  raw.run("PRAGMA user_version = 65");
   raw.close();
 
   const db = openDatabase(path);
