@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -126,16 +127,18 @@ function fakeLlm(steps: AssistantMessage[]): Llm {
 
 const handles: RunHandle[] = [];
 let folder: string | undefined;
+const folders: string[] = [];
 afterEach(async () => {
   for (const handle of handles.splice(0)) await handle.stop();
   setCommandRules(() => []);
-  if (folder) await rm(folder, { recursive: true, force: true });
+  for (const made of folders.splice(0)) await rm(made, { recursive: true, force: true });
   folder = undefined;
 });
 
 /** One shell call in a run with `approvals`; resolves with the run's events once it is idle or waiting. */
 async function oneCommand(command: string, approvals: ApprovalMode): Promise<RunEvent[]> {
   folder = await realpath(await mkdtemp(join(tmpdir(), "vidar-rules-")));
+  folders.push(folder);
   const events: RunEvent[] = [];
   const { promise, resolve } = Promise.withResolvers<void>();
   const llm = fakeLlm([
@@ -163,6 +166,44 @@ describe("the engine applies the decision", () => {
     expect(events.some((event) => event.kind === "approval")).toBe(false);
     const result = events.find((event) => event.kind === "tool_result");
     expect(result).toMatchObject({ ok: true, permission: { verdict: "read" } });
+  }, 20_000);
+
+  test("a read-only command runs unasked in write mode; one that is not still asks there", async () => {
+    const read = await oneCommand("git status", "write");
+    expect(read.some((event) => event.kind === "approval")).toBe(false);
+    expect(read.find((event) => event.kind === "tool_result")).toMatchObject({
+      permission: { verdict: "read" },
+    });
+    const write = await oneCommand("node -e 1", "write");
+    expect(write.find((event) => event.kind === "approval")).toMatchObject({
+      approvalId: "s1",
+      tool: "shell",
+    });
+  }, 20_000);
+
+  for (const mode of ["always-ask", "write", "plan", "yolo"] as const)
+    test(`a deny rule refuses in ${mode} mode, before anything is asked or run`, async () => {
+      setCommandRules(() => [{ pattern: "node *", effect: "deny" }]);
+      const events = await oneCommand("node -e \"require('fs').writeFileSync('ran.txt', '1')\"", mode);
+      expect(events.some((event) => event.kind === "approval")).toBe(false);
+      expect(events.find((event) => event.kind === "tool_result")).toMatchObject({
+        ok: false,
+        permission: { verdict: "deny", rule: "node *" },
+      });
+      expect(existsSync(join(folder as string, "ran.txt"))).toBe(false);
+    }, 20_000);
+
+  test("when deciding fails, the command asks as it did before rules existed", async () => {
+    setCommandRules(() => {
+      throw new Error("the rules could not be read");
+    });
+    // Read-only, so it would run unasked in write mode; with the decision broken it waits for the owner.
+    const events = await oneCommand("git status", "write");
+    expect(events.find((event) => event.kind === "approval")).toMatchObject({
+      approvalId: "s1",
+      tool: "shell",
+    });
+    expect(events.some((event) => event.kind === "tool_result")).toBe(false);
   }, 20_000);
 
   test("a deny rule refuses in YOLO without running anything", async () => {
