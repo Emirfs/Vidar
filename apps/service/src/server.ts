@@ -4244,6 +4244,7 @@ export function startService({
       };
     },
     stop: async () => {
+      commandRules.close();
       repositoryScanner.stop();
       memorySelector.stop();
       // Frames held back for their turn are not sent: the database closes after this.

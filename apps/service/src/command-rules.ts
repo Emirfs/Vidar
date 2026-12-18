@@ -47,4 +47,9 @@ export class CommandRules {
     });
     this.#db.setUiValue(KEY, this.#current);
   }
+
+  /** The service stops: agents started after it (another service in the same process, a test) get no rules. */
+  close(): void {
+    setCommandRules(() => []);
+  }
 }
