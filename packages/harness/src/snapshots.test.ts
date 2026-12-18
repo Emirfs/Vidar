@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Checkpoints, keptCheckpoints, setSnapshotRoot } from "./checkpoints.ts";
-import { ShadowRepo } from "./shadow.ts";
+import { ShadowRepo, shadowSettled } from "./shadow.ts";
 
 let base: string;
 let folder: string;
@@ -26,6 +26,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   setSnapshotRoot(undefined);
+  // A background `git gc --auto` (`ShadowRepo.tidy`) holds the folders until it ends.
+  await shadowSettled();
   await rm(base, { recursive: true, force: true });
 });
 
@@ -49,6 +51,8 @@ async function pictured(): Promise<void> {
 
 describe.skipIf(!ShadowRepo.available())("persistent checkpoints", () => {
   test("a change the shell made shows in the checkpoint and is undone, after a restart too", async () => {
+    // A plain folder: no git repository of its own.
+    expect(existsSync(join(folder, ".git"))).toBe(false);
     const first = new Checkpoints(folder, "session-1");
     // The first turn in a folder takes its picture in the background and keeps only what tools write.
     expect(await turn(first, 1, async () => {})).toBeUndefined();
@@ -118,6 +122,32 @@ describe.skipIf(!ShadowRepo.available())("persistent checkpoints", () => {
     await new Checkpoints(folder, "session-3").undo(checkpoint?.id as string);
     expect(await readFile(join(folder, "secret.env"), "utf8")).toBe("KEY=1\n");
     expect(await readFile(join(folder, "node_modules", "x", "index.js"), "utf8")).toBe("2\n");
+  });
+
+  test("node_modules, build output and big files do not swell the store", async () => {
+    await writeFile(join(folder, ".gitignore"), "dist/\n");
+    const bulk = (megabytes: number) => new Uint8Array(megabytes * 1024 * 1024).fill(97);
+    const checkpoints = new Checkpoints(folder, "session-6");
+    await turn(checkpoints, 1, async () => {});
+    await pictured();
+    const checkpoint = await turn(checkpoints, 2, async () => {
+      // What `npm install` and a build leave, and one file over the 8 MB limit, all by the shell.
+      await mkdir(join(folder, "node_modules", "big"), { recursive: true });
+      await writeFile(join(folder, "node_modules", "big", "blob.bin"), bulk(4));
+      await mkdir(join(folder, "dist"), { recursive: true });
+      await writeFile(join(folder, "dist", "app.js"), bulk(4));
+      await writeFile(join(folder, "video.raw"), bulk(9));
+      await writeFile(join(folder, "a.txt"), "alpha\nsmall change\n");
+    });
+    expect(checkpoint?.files.map((file) => file.path)).toEqual(["a.txt"]);
+    // 17 MB went into the folder; the store holds only a few small objects.
+    const sizes = (dir: string): number =>
+      readdirSync(dir, { withFileTypes: true }).reduce(
+        (sum, entry) =>
+          sum + (entry.isDirectory() ? sizes(join(dir, entry.name)) : statSync(join(dir, entry.name)).size),
+        0,
+      );
+    expect(sizes(join(root, "repos"))).toBeLessThan(1024 * 1024);
   });
 
   test("undoing an earlier turn undoes the later ones first", async () => {

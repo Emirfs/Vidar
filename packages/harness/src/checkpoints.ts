@@ -17,7 +17,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { CheckpointFile } from "@vidar/protocol";
 import { displayPath } from "./paths.ts";
-import { ShadowRepo, unpicturable } from "./shadow.ts";
+import { inBackground, ShadowRepo, unpicturable } from "./shadow.ts";
 
 /** Snapshot bytes one run keeps in memory; past it the oldest checkpoints are dropped and can no longer be undone. */
 export const CHECKPOINT_BYTES = 64 * 1024 * 1024;
@@ -207,6 +207,7 @@ export class Checkpoints {
       if (pending === undefined && !repo.pictured()) {
         const first = repo.track().catch(() => undefined);
         firstPictures.set(repo.dir, first);
+        inBackground(first);
         void first.finally(() => firstPictures.delete(repo.dir));
         return;
       }

@@ -310,6 +310,20 @@ export class ShadowRepo {
 
   /** Lets git pack and prune what no picture names any more, in the background. */
   tidy(): void {
-    void this.#run(["gc", "--auto", "--quiet"]).catch(() => undefined);
+    inBackground(this.#run(["gc", "--auto", "--quiet"]).catch(() => undefined));
   }
+}
+
+/** Work of the shadow repositories still running in the background (`tidy`, a folder's first picture). */
+const background = new Set<Promise<unknown>>();
+
+/** Keeps `work` among what `shadowSettled` waits for. */
+export function inBackground(work: Promise<unknown>): void {
+  background.add(work);
+  void work.finally(() => background.delete(work));
+}
+
+/** Resolves once nothing runs in the background any more: before a store is removed (tests, shutdown). */
+export async function shadowSettled(): Promise<void> {
+  while (background.size > 0) await Promise.all([...background]);
 }
