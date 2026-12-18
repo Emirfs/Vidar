@@ -39,6 +39,8 @@ import {
   ThinkingEffort,
 } from "./chats.ts";
 import {
+  CommandRule,
+  CommandRulesSet,
   GatesSet,
   GatesView,
   HelperView,
@@ -1398,6 +1400,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   StatusWidgetSet,
   PlanRemindersSet,
   GatesSet,
+  CommandRulesSet,
   TesterSettingsSet,
   TesterEnvRequest,
   TesterRound,
@@ -1790,6 +1793,8 @@ export const WorkspaceState = z.object({
   planReminders: PlanRemindersView.optional(),
   /** The owner's gate settings (ADR 0041); absent for everyone else. */
   gates: GatesView.optional(),
+  /** The owner's command rules (protocol 118); absent for everyone else. */
+  commandRules: z.array(CommandRule).optional(),
   /** The tester bot's test Vidar and settings (ADR 0042); absent for everyone else. */
   tester: TesterView.optional(),
   /** The tester's findings, newest seen first (ADR 0042 §5); absent for everyone else. */

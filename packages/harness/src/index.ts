@@ -10,6 +10,8 @@ export type { BotAccess, BotCard } from "./bots.ts";
 export type { CadAccess, CadCallInput, CadDesignInfo } from "./cad.ts";
 export { type ChatStart, startChat } from "./chat.ts";
 export { keptCheckpoints, setSnapshotRoot } from "./checkpoints.ts";
+export { type CommandClass, classifyCommand, type ShellKind } from "./command-check.ts";
+export { type CommandRule, decideCommand, setCommandRules } from "./command-rules.ts";
 export {
   cappedApprovals,
   checkPeerTask,

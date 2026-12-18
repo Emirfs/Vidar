@@ -186,8 +186,20 @@ A run's or chat's request for the user to allow an action before its agent conti
 _Avoid_: permission prompt, confirmation
 
 **Approval mode**:
-omp's approval modes, chosen per chat or Vidar run message in the composer (a run keeps its last choice): Always ask (only reads run unasked), Write (file changes in the folder run too), YOLO (everything runs, the default; only a Jira comment still waits). Which calls ask follows the tool's tier.
+omp's approval modes, chosen per chat or Vidar run message in the composer (a run keeps its last choice): Always ask (only reads run unasked), Write (file changes in the folder run too), YOLO (everything runs, the default; only a Jira comment still waits). Which calls ask follows the tool's tier; for a shell command, the engine's decision comes first (read-only, risky, command rules; ADR 0052).
 _Avoid_: auto mode, trust mode
+
+**Read-only command**:
+A shell command of Vidar's agent whose every part is a known command that only reads, with arguments that keep it so (`git status`, `ls`, `Get-Content`), as `command-check.ts` proves it. It runs as a read: unasked in every approval mode, plan mode included.
+_Avoid_: safe command, harmless command
+
+**Risky command**:
+A shell command matching one of the engine's fixed patterns (recursive delete, force push, registry, disks, dropping data, deploying, stopping processes by name …). It waits for the owner in every approval mode, YOLO and bots included, unless one of the owner's allow rules names it.
+_Avoid_: dangerous command, blocked command
+
+**Command rule**:
+One of the owner's rules for the agent's shell commands (Settings › Agent › Behaviour): words with `*`, an effect (allow: runs unasked; ask: always asks; deny: never runs) and everywhere or one project's folder. Deny before ask before allow; only the owner changes them.
+_Avoid_: permission, allowlist, policy
 
 **Queue**:
 The messages a user sent to a chat or run while its turn was working, shown above the message box until the agent reads them. Each is a steer or a follow-up; Stop empties it and puts the texts back in the box.

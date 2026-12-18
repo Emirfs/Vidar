@@ -423,6 +423,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   plan_reminders_set: "owner",
   // The checks every conversation's agent has to pass (ADR 0041).
   gates_set: "owner",
+  command_rules_set: "owner",
   // The tester bot's test Vidar and settings (ADR 0042): processes on this computer.
   tester_settings_set: "owner",
   tester_env: "owner",
