@@ -503,6 +503,10 @@ Several questions the agent asks in one `ask` call. They show as one card with a
 The files one turn changed, with their content from before and the lines added and removed in each, so the turn can be undone.
 _Avoid_: snapshot, backup
 
+**Step timing**:
+How long each step of a turn took, kept on the step's own event: a model call's whole time and the time to the first piece of its answer, and how long each tool ran without the wait for an approval.
+_Avoid_: latency log, profiling
+
 **Helper agent**:
 A short-lived agent the run's agent starts with the `task` tool for one self-contained job; read-only unless allowed to write.
 _Avoid_: subagent (in UI text), worker

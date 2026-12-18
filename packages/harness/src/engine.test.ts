@@ -241,6 +241,9 @@ describe("Vidar engine", () => {
     ]);
     expect(rec.events.at(-3)).toEqual({ kind: "message", role: "assistant", text: "Changed beta to BETA." });
     expect(rec.events.some((event) => event.kind === "message" && event.role === "user")).toBe(false);
+    // Step timing: each tool call that ran says how long it took.
+    const results = rec.events.filter((event) => event.kind === "tool_result");
+    expect(results.map((event) => typeof event.ms)).toEqual(["number", "number"]);
     expect(
       requests.every((request) => request.sessionId === "run-1" && request.model === "faux/faux-1"),
     ).toBe(true);
@@ -1136,6 +1139,7 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
         helper: { batchId: batch.batchId, name: "lookup" },
         inputTokens: 43,
         outputTokens: 7,
+        ms: expect.any(Number),
       }),
     );
   });
