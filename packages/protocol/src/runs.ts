@@ -129,6 +129,19 @@ export const WakeTrigger = z.enum([
 ]);
 export type WakeTrigger = z.infer<typeof WakeTrigger>;
 
+/**
+ * How Vidar's engine decided whether one shell command needed the owner (protocol 119). `verdict` is a plain
+ * string so a later kind of decision does not break an older client; today it is one of `read` (every part
+ * only reads: ran as a read), `risky` (asked in every approval mode), `unknown` (the approval mode decided),
+ * `allow`, `ask` or `deny` (one of the owner's command rules, named in `rule`). `reason` is one line, in English.
+ */
+export const ShellPermission = z.object({
+  verdict: z.string().max(40),
+  reason: z.string().max(500),
+  rule: z.string().max(500).optional(),
+});
+export type ShellPermission = z.infer<typeof ShellPermission>;
+
 export const RunEvent = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("status"), status: RunStatus, detail: z.string().optional() }),
   z.object({
@@ -160,7 +173,8 @@ export const RunEvent = z.discriminatedUnion("kind", [
   }),
   /**
    * `output` is truncated by the adapter to a few KiB. `ms`: how long the tool itself ran, without the wait
-   * for an approval (Vidar's own engine, protocol 117); absent for a call that never ran.
+   * for an approval (Vidar's own engine, protocol 117); absent for a call that never ran. `permission`: how
+   * Vidar's engine decided whether a shell command needed the owner (protocol 119).
    */
   z.object({
     kind: z.literal("tool_result"),
@@ -168,6 +182,7 @@ export const RunEvent = z.discriminatedUnion("kind", [
     ok: z.boolean(),
     output: z.string(),
     ms: z.number().int().nonnegative().optional(),
+    permission: ShellPermission.optional(),
   }),
   /**
    * The advisor model's finding about the agent's next step. A `blocker` on a pending call (`callId`) makes

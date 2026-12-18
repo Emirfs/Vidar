@@ -636,6 +636,33 @@ test("the owner's gates are in the state, change from the app, and hold the next
   client.close();
 });
 
+test("the owner's command rules are in the state, change from the app, and deny the next chat's command", async () => {
+  const client = await connect();
+  client.send(hello);
+  expect((await client.next("state")).state.commandRules).toEqual([]);
+  const rules = [
+    { pattern: "echo *", effect: "deny" },
+    { pattern: "echo *", effect: "deny" },
+  ];
+  expect(await client.request({ type: "command_rules_set", rules })).toMatchObject({ ok: true });
+  const changed = await client.next("state", (s) => (s.state.commandRules?.length ?? 0) > 0);
+  // The same rule twice is kept once.
+  expect(changed.state.commandRules).toEqual([{ pattern: "echo *", effect: "deny" }]);
+  expect(db.getUiValue("command_rules")).toEqual([{ pattern: "echo *", effect: "deny" }]);
+  script.push(scriptedAnswer(toolCallBlock("shell", { command: "echo hi" })), scriptedAnswer("Refused."));
+  await client.request({
+    type: "chat_create",
+    model: "fake/echo-1",
+    text: "Say hi.",
+    controls: { approvals: "yolo" },
+  });
+  await client.next("chat_message", (m) => m.message.role === "assistant");
+  const refused = calls.at(-1)?.context.messages.at(-1);
+  expect(JSON.stringify(refused)).toContain("Your rule denies `echo *`");
+  expect(await client.request({ type: "command_rules_set", rules: [] })).toMatchObject({ ok: true });
+  client.close();
+});
+
 test("approving a chat's proposed plan sends the app's words in the mode picked", async () => {
   const client = await connect();
   client.send(hello);
