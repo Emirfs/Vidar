@@ -1,5 +1,5 @@
 /**
- * The thread a code-mode script runs in (`code-mode.ts`, ADR 0052). The script itself runs in a `node:vm`
+ * The thread a code-mode script runs in (`code-mode.ts`, ADR 0058). The script itself runs in a `node:vm`
  * context made from a null-prototype object: it has the language and nothing of Bun or Node (no `Bun`,
  * `process`, `require`, `import()`, `fetch`, timers). What it can do is call `tools.<name>(args)`, which goes
  * to the session's loop as a message, and `print`. No object of this thread enters the context: the bridge is

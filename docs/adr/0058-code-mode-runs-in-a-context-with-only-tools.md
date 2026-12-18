@@ -1,4 +1,4 @@
-# 0052. Code mode runs in a context that has only the tools
+# 0058. Code mode runs in a context that has only the tools
 
 Status: accepted (2026-12-18)
 

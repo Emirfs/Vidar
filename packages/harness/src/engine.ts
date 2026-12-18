@@ -913,7 +913,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   /**
-   * A call a code-mode program makes (ADR 0052): the main agent's tools, declared or mounted, with the same
+   * A call a code-mode program makes (ADR 0058): the main agent's tools, declared or mounted, with the same
    * advisor, checks, approvals and timeline events as a call the model makes itself. Its output goes back to
    * the program only, never into the conversation.
    */

@@ -3,7 +3,7 @@
 Sometimes a task takes many tool calls whose results the agent only needs to count, filter or compare: read
 twenty files and find which ones mention a setting. Each result would land in the conversation and cost
 tokens on every later call. With **code mode** the agent instead writes a small JavaScript program and runs it
-with the `run_code` tool (ADR 0052):
+with the `run_code` tool (ADR 0058):
 
 ```js
 let found = [];

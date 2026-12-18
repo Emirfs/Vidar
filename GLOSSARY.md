@@ -546,7 +546,7 @@ A set of tools for one area (devices, field, Jira, CAD, PCB, UI preview, the app
 _Avoid_: loading a group into the tool list (the first design, which broke the cache)
 
 **Code mode**:
-The agent's `run_code` tool (ADR 0052): a short JavaScript program that calls the agent's own tools through `tools.<name>(args)` and prints what it keeps. Only the printed output enters the conversation; every call the program makes is a normal call of the loop, with its checks, approvals and timeline entry.
+The agent's `run_code` tool (ADR 0058): a short JavaScript program that calls the agent's own tools through `tools.<name>(args)` and prints what it keeps. Only the printed output enters the conversation; every call the program makes is a normal call of the loop, with its checks, approvals and timeline entry.
 _Avoid_: eval, sandbox (it is not one beyond having nothing but the tools)
 
 **Prompt cache**:

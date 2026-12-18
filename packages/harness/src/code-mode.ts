@@ -1,5 +1,5 @@
 /**
- * Code mode (ADR 0052): one tool, `run_code`, with which the agent writes a short JavaScript program that calls
+ * Code mode (ADR 0058): one tool, `run_code`, with which the agent writes a short JavaScript program that calls
  * its own tools and prints what it wants to keep. The intermediate results stay in the program; only what it
  * prints (and what it returns) comes back as the tool's result. A loop over twenty files costs one result
  * instead of twenty.
