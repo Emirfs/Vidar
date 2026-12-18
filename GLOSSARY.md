@@ -265,6 +265,10 @@ _Avoid_: reviewer (a review is a board column), watchdog
 Handing a turn from the planning model to a cheaper model at its first file change.
 _Avoid_: fallback (a fallback follows a budget), downgrade
 
+**Model slot**:
+A profile setting that names the model for work the loop does beside the agent's own calls: its helpers (`helpers`), its summaries (`summarizer`) or its completion review (`reviewer`). An empty slot leaves that work on the turn's model; the agent itself never changes model for a slot.
+_Avoid_: model routing (the main agent is never routed), sub-model
+
 **Helper agent**:
 An agent the `task` tool starts for a piece of independent work; listed under its conversation while it works and for a short while after.
 _Avoid_: subagent (in the UI), worker (a worker is a second PC)

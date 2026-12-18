@@ -69,6 +69,9 @@ const KEYS: Record<string, "list" | "scalar"> = {
   tools: "list",
   advisor: "scalar",
   prewalk: "scalar",
+  helpers: "scalar",
+  summarizer: "scalar",
+  reviewer: "scalar",
 };
 
 /** The folder a profile source lives in. */

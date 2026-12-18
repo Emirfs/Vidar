@@ -302,7 +302,7 @@ export * from "./updates.ts";
  *   becomes required or changes shape, a new value in an enum an older client parses (its whole message
  *   would then fail to parse there).
  */
-export const PROTOCOL_VERSION = 117;
+export const PROTOCOL_VERSION = 118;
 
 /**
  * The oldest client protocol the service still serves: a `hello` from `MIN_CLIENT_PROTOCOL` up to

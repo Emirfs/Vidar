@@ -353,6 +353,12 @@ interface Agent {
   /** A helper's name, which tags its events; undefined for the session's own agent. */
   name?: string;
   batchId?: string;
+  /**
+   * The model this conversation's calls go to instead of the turn's: a profile's model slot (`helpers` for a
+   * helper, `summarizer` for a summary written on a copy of the conversation). Such calls leave the `model`
+   * event to the agent's own calls, which stay on the turn's model.
+   */
+  model?: string;
   system: string;
   messages: Message[];
   /** The tools the model calls are declared with; this list stays the same for a whole session. */
@@ -865,7 +871,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) onAbort();
     if (live) liveText = "";
-    const active = turnModel ?? model;
+    const active = agent.model ?? turnModel ?? model;
     // The session's account belongs to the session model's provider; another provider rotates its own.
     const account = active.split("/")[0] === model.split("/")[0] ? accountId : undefined;
     const why = quiet ? undefined : modelReason;
@@ -911,7 +917,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
 
     const answering = call.account();
     const current = `${message.provider}/${message.model}|${answering?.id ?? ""}`;
-    if (current !== lastModel) {
+    if (agent.model === undefined && current !== lastModel) {
       lastModel = current;
       const reason =
         [why, switches.length > 0 ? switches.join(" ") : undefined].filter(Boolean).join(" ") ||
@@ -1016,6 +1022,15 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   /**
+   * The conversation as its summary is written from: on the profile's `summarizer` model when it names one.
+   * That model does not share the agent's prompt cache, so it reads the conversation at its own full price.
+   */
+  const summarizing = (agent: Agent): Agent => {
+    const slot = controls?.profile?.summarizer;
+    return slot === undefined ? agent : { ...agent, model: slot };
+  };
+
+  /**
    * The summary of `agent.messages` before `cut`. First as the conversation's own next message, so the
    * provider reads the conversation from its prompt cache (same system prompt, tools, model and thinking as
    * the agent's calls), then checked once more against the conversation it can still read: the model
@@ -1092,7 +1107,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const kept = cut === undefined ? undefined : agent.messages[cut];
     if (cut === undefined || cut < 1 || kept === undefined || halted()) return;
     // The summary reads the conversation as it is now; later messages are kept word for word after it.
-    const snapshot: Agent = { ...agent, messages: [...agent.messages] };
+    const snapshot: Agent = { ...summarizing(agent), messages: [...agent.messages] };
     agent.prepared = {
       older: agent.messages.slice(0, cut),
       kept,
@@ -1169,7 +1184,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     if (halted()) return "failed";
     const at = ready?.cut ?? cut;
     const older = agent.messages.slice(0, at);
-    const summary = ready?.summary ?? (await summarize(agent, cut, window, mode === "overflow"));
+    const summary = ready?.summary ?? (await summarize(summarizing(agent), cut, window, mode === "overflow"));
     if (summary === undefined) return "failed";
     if (summary === "") {
       report(agent, "The summary for compaction came back empty; the conversation goes on uncompacted.");
@@ -1549,6 +1564,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       messages: [{ role: "user", content: task.prompt, timestamp: Date.now() }],
       // A helper may not do what the turn's profile keeps from the main agent.
       tools: allowed(tools),
+      // The profile's helper model, when it names one: a helper starts empty, so it loses no prompt cache.
+      ...(controls?.profile?.helpers === undefined ? {} : { model: controls.profile.helpers }),
     };
     const answer = await runTurn(helper);
     if (halted()) throw new Error(stoppedOutput());
@@ -1599,7 +1616,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const items = todo.items();
     if (items.length === 0 || items.some(isOpenStep) || awaitingAnswer(answer)) return undefined;
     cycle.reviews++;
-    const reviewer = controls?.profile?.advisor ?? turnModel ?? model;
+    const reviewer = controls?.profile?.reviewer ?? controls?.profile?.advisor ?? turnModel ?? model;
     const { gaps, error } = await reviewCompletion({
       llm,
       model: reviewer,

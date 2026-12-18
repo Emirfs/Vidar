@@ -52,6 +52,9 @@ function settingsLine(profile: AgentProfileView): string {
     profile.tools && plural(profile.tools.length, "{count} tool", "{count} tools"),
     profile.advisor && t("advisor {value}", { value: profile.advisor }),
     profile.prewalk && t("prewalk {value}", { value: profile.prewalk }),
+    profile.helpers && t("helpers {value}", { value: profile.helpers }),
+    profile.summarizer && t("summaries {value}", { value: profile.summarizer }),
+    profile.reviewer && t("review {value}", { value: profile.reviewer }),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -130,6 +133,9 @@ function ProfileEditor({
   const [allowed, setAllowed] = useState<readonly string[]>(initial?.tools ?? []);
   const [advisor, setAdvisor] = useState(initial?.advisor ?? "");
   const [prewalk, setPrewalk] = useState(initial?.prewalk ?? "");
+  const [helpers, setHelpers] = useState(initial?.helpers ?? "");
+  const [summarizer, setSummarizer] = useState(initial?.summarizer ?? "");
+  const [reviewer, setReviewer] = useState(initial?.reviewer ?? "");
   const [instructions, setInstructions] = useState(initial?.instructions ?? "");
 
   const profile: AgentProfileSettings = {
@@ -141,6 +147,9 @@ function ProfileEditor({
     ...(limited ? { tools: tools.filter((tool) => allowed.includes(tool)) } : {}),
     ...(advisor ? { advisor } : {}),
     ...(prewalk ? { prewalk } : {}),
+    ...(helpers ? { helpers } : {}),
+    ...(summarizer ? { summarizer } : {}),
+    ...(reviewer ? { reviewer } : {}),
     instructions,
   };
   const save = useAction(
@@ -193,6 +202,24 @@ function ProfileEditor({
         />
         <ModelRefPicker label={t("Advisor")} none={t("No advisor")} value={advisor} onChange={setAdvisor} />
         <ModelRefPicker label={t("Prewalk")} none={t("No prewalk")} value={prewalk} onChange={setPrewalk} />
+        <ModelRefPicker
+          label={t("Helpers")}
+          none={t("The turn's model")}
+          value={helpers}
+          onChange={setHelpers}
+        />
+        <ModelRefPicker
+          label={t("Summaries")}
+          none={t("The turn's model")}
+          value={summarizer}
+          onChange={setSummarizer}
+        />
+        <ModelRefPicker
+          label={t("Completion review")}
+          none={t("The advisor, else the turn's model")}
+          value={reviewer}
+          onChange={setReviewer}
+        />
       </div>
       <div className="field-row">
         <label className="field">
