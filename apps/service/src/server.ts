@@ -193,7 +193,7 @@ export interface ServiceOptions {
   secrets: SecretStore;
   /** Vidar's data folder: WhatsApp's session and voice's programs and models live inside. */
   dataDir: string;
-  /** Checkpoints of Vidar's agent go to `<dataDir>/snapshots` and survive a restart (ADR 0053); on unless false. */
+  /** Checkpoints of Vidar's agent go to `<dataDir>/snapshots` and survive a restart (ADR 0055); on unless false. */
   snapshots?: boolean;
   /** Downloads shared by every service on the computer (SolidCraft); inside `dataDir` when not given (tests). */
   cacheDir?: string;

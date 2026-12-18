@@ -1,4 +1,4 @@
-# 0053. Checkpoints live in shadow repositories
+# 0055. Checkpoints live in shadow repositories
 
 Status: accepted (2026-12-18)
 

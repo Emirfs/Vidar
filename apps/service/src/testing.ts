@@ -65,7 +65,7 @@ export function startTestService(
     planReminders?: boolean;
     /** Keeps the owner's gates (ADR 0041) as stored; without it they start off, so scripted turns stay as written. */
     gates?: boolean;
-    /** Writes checkpoints to disk under the data folder (ADR 0053); without it they stay in memory, as timing tests expect. */
+    /** Writes checkpoints to disk under the data folder (ADR 0055); without it they stay in memory, as timing tests expect. */
     snapshots?: boolean;
   } = {},
 ): { service: RunningService; ledger: Ledger } {

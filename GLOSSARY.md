@@ -512,7 +512,7 @@ Something the agent asks the user mid-run, with options to click; the run waits 
 Several questions the agent asks in one `ask` call. They show as one card with a separate answer for each, sent together; the agent goes on once every one is answered. Gateways and calls ask them one by one, numbered ("question 2 of 3").
 
 **Checkpoint**:
-The files one turn changed, with their content from before and the lines added and removed in each, so the turn can be undone. Kept on disk per conversation, so it can be undone after a restart too; in the working folder it holds what the shell changed as well (ADR 0053).
+The files one turn changed, with their content from before and the lines added and removed in each, so the turn can be undone. Kept on disk per conversation, so it can be undone after a restart too; in the working folder it holds what the shell changed as well (ADR 0055).
 _Avoid_: snapshot, backup
 
 **Step timing**:
