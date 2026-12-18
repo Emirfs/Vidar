@@ -14,6 +14,7 @@ import {
   MAX_OUTPUT_CONTINUES,
   PLAN_MODE_REFUSAL,
   SKIPPED_BY_STEER,
+  startAgent,
 } from "./engine.ts";
 import { lineHash, textTag } from "./files/text.ts";
 import { DEFAULT_GATES, type GateSettings, NO_GATES } from "./gates.ts";
@@ -274,6 +275,122 @@ describe("Vidar engine", () => {
     await rec.next(isStatus("idle"));
     expect(rec.events.filter(isKind("approval"))).toHaveLength(1);
     expect(await readFile(join(project, "new.txt"), "utf8")).toBe("x\n");
+  });
+
+  /** Where each call's `tool_call` and `tool_result` sit in the timeline, by call id. */
+  const order = (events: RunEvent[]) => {
+    const at = (kind: "tool_call" | "tool_result", id: string) =>
+      events.findIndex((event) => event.kind === kind && event.callId === id);
+    return { called: (id: string) => at("tool_call", id), done: (id: string) => at("tool_result", id) };
+  };
+
+  test("file changes on independent files run side by side in yolo; results keep the model's order", async () => {
+    await setup();
+    const { handle, rec, requests } = startRun(
+      [
+        scriptedAnswer([
+          toolCallBlock("write", { path: "locales/de.txt", content: "Hallo\n" }, { id: "w1" }),
+          toolCallBlock("write", { path: "locales/fr.txt", content: "Bonjour\n" }, { id: "w2" }),
+          toolCallBlock(
+            "edit",
+            {
+              path: "note.txt",
+              tag: textTag("alpha\nbeta\ngamma\n"),
+              ops: [{ op: "replace", start: `2#${lineHash("beta")}`, lines: ["BETA"] }],
+            },
+            { id: "e1" },
+          ),
+        ]),
+        scriptedAnswer("Done."),
+      ],
+      { controls: { approvals: "yolo" } },
+    );
+    await rec.next(isStatus("idle"));
+    const { called, done } = order(rec.events);
+    // All three started before the first one finished.
+    const firstDone = Math.min(done("w1"), done("w2"), done("e1"));
+    expect(Math.max(called("w1"), called("w2"), called("e1"))).toBeLessThan(firstDone);
+    expect(
+      requests[1]?.context.messages.filter((m) => m.role === "toolResult").map((m) => m.toolCallId),
+    ).toEqual(["w1", "w2", "e1"]);
+    expect(await readFile(join(project, "locales", "fr.txt"), "utf8")).toBe("Bonjour\n");
+    expect(await readFile(join(project, "note.txt"), "utf8")).toBe("alpha\nBETA\ngamma\n");
+    // One checkpoint holds all three, and undoing it puts every file back.
+    const checkpoint = rec.events.find(isKind("checkpoint"));
+    expect(checkpoint?.kind === "checkpoint" ? checkpoint.files.map((file) => file.path).sort() : []).toEqual(
+      ["locales/de.txt", "locales/fr.txt", "note.txt"],
+    );
+    if (checkpoint?.kind === "checkpoint") await handle.undo?.(checkpoint.checkpointId);
+    expect(await readFile(join(project, "note.txt"), "utf8")).toBe("alpha\nbeta\ngamma\n");
+  });
+
+  test("two changes to one file run one after another", async () => {
+    await setup();
+    const same = startRun(
+      [
+        scriptedAnswer([
+          toolCallBlock("write", { path: "a.txt", content: "1\n" }, { id: "s1" }),
+          toolCallBlock("write", { path: "./a.txt", content: "2\n" }, { id: "s2" }),
+          toolCallBlock("write", { path: "b.txt", content: "b\n" }, { id: "s3" }),
+        ]),
+        scriptedAnswer("Done."),
+      ],
+      { controls: { approvals: "yolo" } },
+    );
+    await same.rec.next(isStatus("idle"));
+    const first = order(same.rec.events);
+    // a.txt and ./a.txt are one file: the second waits for the first, and its content wins.
+    expect(first.called("s2")).toBeGreaterThan(first.done("s1"));
+    expect(await readFile(join(project, "a.txt"), "utf8")).toBe("2\n");
+  });
+
+  test("in always-ask each file change waits for its own approval, one card at a time", async () => {
+    await setup();
+    const asked = startRun([
+      scriptedAnswer([
+        toolCallBlock("write", { path: "c.txt", content: "c\n" }, { id: "a1" }),
+        toolCallBlock("write", { path: "d.txt", content: "d\n" }, { id: "a2" }),
+      ]),
+      scriptedAnswer("Done."),
+    ]);
+    await asked.rec.next((event) => event.kind === "approval" && event.approvalId === "a1");
+    expect(asked.rec.events.filter(isKind("approval"))).toHaveLength(1);
+    asked.handle.answer("a1", { allow: true });
+    await asked.rec.next((event) => event.kind === "approval" && event.approvalId === "a2");
+    asked.handle.answer("a2", { allow: true });
+    await asked.rec.next(isStatus("idle"));
+    const second = order(asked.rec.events);
+    expect(second.called("a2")).toBeGreaterThan(second.done("a1"));
+  });
+
+  test("with parallelChanges off, independent file changes still run one after another", async () => {
+    await setup();
+    const { llm } = fakeLlm([
+      scriptedAnswer([
+        toolCallBlock("write", { path: "x.txt", content: "x\n" }, { id: "p1" }),
+        toolCallBlock("write", { path: "y.txt", content: "y\n" }, { id: "p2" }),
+      ]),
+      scriptedAnswer("Done."),
+    ]);
+    const rec = recorder();
+    const handle = startAgent(
+      llm,
+      {
+        sessionId: "s-1",
+        cwd: project,
+        model: "faux/faux-1",
+        mode: "run",
+        prompt: "Write both",
+        gates: () => NO_GATES,
+        controls: { approvals: "yolo" },
+        parallelChanges: false,
+      },
+      rec.sink,
+    );
+    handles.push(handle);
+    await rec.next(isStatus("idle"));
+    const { called, done } = order(rec.events);
+    expect(called("p2")).toBeGreaterThan(done("p1"));
   });
 
   test("a profile's reviewer model runs the completion review instead of the advisor or the turn's model", async () => {

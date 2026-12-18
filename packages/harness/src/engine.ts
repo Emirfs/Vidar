@@ -76,7 +76,7 @@ import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
 import { MAIL_RULES, type MailAccess, mailTools } from "./mail.ts";
 import { memoryTool, pinnedBlock } from "./memory.ts";
 import { type Notebook, notesSection, notesTool } from "./notes.ts";
-import { ToolError } from "./paths.ts";
+import { absolutePath, ToolError } from "./paths.ts";
 import { PCB_RULES, pcbTools } from "./pcb.ts";
 import {
   awaitingAnswer,
@@ -131,6 +131,12 @@ import {
 
 /** The tools that change files: the first of them in a turn is where a prewalk profile hands off. */
 const FILE_CHANGE_TOOLS: Record<string, true> = { edit: true, write: true, delete: true, move: true };
+/**
+ * File changes that may run side by side when their files are independent: each touches exactly the one
+ * file its `path` names. A move touches two places and a delete may take a folder; a shell command can touch
+ * anything, so those always run alone.
+ */
+const PARALLEL_CHANGES: Record<string, true> = { edit: true, write: true };
 /**
  * Read-tier tools that still run one at a time: they ask the user (ask), change the session's state
  * (todo, notes, rewind, cd), start helpers (task) or may turn into a write when prepared (memory).
@@ -284,6 +290,11 @@ export interface AgentStart {
    * makes short work compact (the eval set uses it to put compaction under test).
    */
   contextWindow?: number;
+  /**
+   * Consecutive `write` and `edit` calls on independent files run side by side when the turn's mode lets
+   * them through unasked (default on). Off: every file change runs alone, in order.
+   */
+  parallelChanges?: boolean;
 }
 
 /** A change to the main agent's conversation, reported so a chat can store it and replay it later. */
@@ -389,6 +400,13 @@ interface PreparedSummary {
   kept: Message;
   /** The summary's text; undefined when it failed or came back empty. */
   summary: Promise<string | undefined>;
+}
+
+/** Whether two file keys (absolute, case-folded where the file system ignores case) are one file or nested. */
+function related(a: string, b: string): boolean {
+  const inside = (child: string, parent: string): boolean =>
+    child.length > parent.length && child.startsWith(parent) && /[\\/]/.test(child[parent.length] ?? "");
+  return a === b || inside(a, b) || inside(b, a);
 }
 
 /** Whether `prepared` still summarises the start of `messages` (no compaction, rewind or clear since). */
@@ -554,6 +572,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   /** The turn's profile has handed over to its prewalk model already (or had no reason to). */
   let prewalked = false;
   let lastModel: string | undefined;
+  /** The approval being asked: calls running side by side ask one after another, never two cards at once. */
+  let asking: Promise<unknown> = Promise.resolve();
   /**
    * The main agent's context notes (`notes` tool). They stay out of the system prompt, which would lose its
    * prompt cache on every write (ADR 0028): a write's own call carries them, and they are put back where
@@ -706,7 +726,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       ) {
         const summary =
           blocker === undefined ? prepared.summary : `${prepared.summary}\n\nAdvisor's blocker: ${blocker}`;
-        const decision = await askApproval(id, call, summary, agent);
+        const ask = (): Promise<ApprovalDecision> => askApproval(id, call, summary, agent);
+        const turn = asking.then(ask, ask);
+        asking = turn.catch(() => undefined);
+        const decision = await turn;
         if (!decision.allow) {
           const reason = decision.message?.trim();
           return {
@@ -1263,6 +1286,26 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     toolOf(agent, call.name)?.tier === "read";
 
   /**
+   * The file a `write` or `edit` changes when it may run beside other file changes, else undefined: the
+   * turn's mode lets file changes through unasked, the advisor did not object, and it is the tool itself,
+   * not a mounted or wrapped one. Two of them are independent when neither file is the other or inside it.
+   */
+  const parallelChange = (
+    agent: Agent,
+    call: ToolCall,
+    blockers: ReadonlyMap<string, string>,
+  ): string | undefined => {
+    if (session.parallelChanges === false || planning() || blockers.has(call.id)) return undefined;
+    if (!Object.hasOwn(PARALLEL_CHANGES, call.name) || toolOf(agent, call.name)?.tier !== "write")
+      return undefined;
+    if (needsApproval("write", controls?.approvals ?? "always-ask")) return undefined;
+    const path = call.arguments.path;
+    if (typeof path !== "string" || path.trim() === "") return undefined;
+    const absolute = absolutePath(cwd, path).replace(/[\\/]+$/, "");
+    return process.platform === "win32" || process.platform === "darwin" ? absolute.toLowerCase() : absolute;
+  };
+
+  /**
    * The turn profile's advisor reads the conversation and the calls about to change something (by the
    * tool's tier) before they run. Every finding goes to the timeline; returns the blockers by call id
    * (a blocker that names no call stands against all of them). Without an advisor, or when it fails, none;
@@ -1431,10 +1474,21 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           }
           break;
         }
-        // A run of consecutive reads goes at once; anything else alone, in the model's order.
+        // A run of consecutive reads goes at once, and so does a run of file changes on independent files;
+        // anything else alone, in the model's order. Reads and changes never share a run.
         let end = index + 1;
-        if (concurrent(agent, toolCalls[index] as ToolCall, blockers)) {
+        const first = toolCalls[index] as ToolCall;
+        if (concurrent(agent, first, blockers)) {
           while (end < toolCalls.length && concurrent(agent, toolCalls[end] as ToolCall, blockers)) end++;
+        } else {
+          const target = parallelChange(agent, first, blockers);
+          const targets = target === undefined ? [] : [target];
+          while (target !== undefined && end < toolCalls.length) {
+            const next = parallelChange(agent, toolCalls[end] as ToolCall, blockers);
+            if (next === undefined || targets.some((taken) => related(taken, next))) break;
+            targets.push(next);
+            end++;
+          }
         }
         const batch = toolCalls.slice(index, end);
         index = end;
