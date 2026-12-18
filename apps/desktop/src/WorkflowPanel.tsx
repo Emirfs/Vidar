@@ -51,7 +51,8 @@ interface Flow {
   lastAt: string | undefined;
 }
 
-function buildFlow(entries: readonly FlowEntry[]): Flow {
+/** The panel's model of a conversation's timeline. Exported for tests. */
+export function buildFlow(entries: readonly FlowEntry[]): Flow {
   let turnStart = 0;
   entries.forEach(({ event }, i) => {
     if (event.kind === "message" && event.role === "user") turnStart = i;

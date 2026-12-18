@@ -9,6 +9,7 @@ import type { Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { type AgentProfileSettings, AgentProfileView } from "@vidar/protocol";
+import { codeTool } from "./code-mode.ts";
 import { skillTool } from "./context.ts";
 import { type DeviceAccess, deviceTools } from "./devices.ts";
 import { type JiraAccess, jiraTools } from "./jira.ts";
@@ -51,6 +52,7 @@ export const TOOL_NAMES: readonly string[] = [
   createTodo(() => {}).tool,
   askTool(unused),
   taskTool(unused),
+  codeTool({ call: unused }),
   skillTool(() => []),
   notesTool({} as Notebook),
   rewindTool(() => {}),
