@@ -48,6 +48,7 @@ import {
   estimateConversationTokens,
   IDLE_COMPACT_TOKENS,
   keepTokens,
+  PREPARE_AT,
   prefixSummaryRequest,
   promptTokens,
   SUMMARY_REVIEW_REQUEST,
@@ -273,6 +274,16 @@ export interface AgentStart {
    * first plan and no completion review, which would only cost calls nobody reads (`RunStart.unattended`).
    */
   unattended?: boolean;
+  /**
+   * Prepare the main agent's summary in the background once the conversation passes `PREPARE_AT` of the
+   * compaction threshold (default on). Off: the summary is written at the threshold while the turn waits.
+   */
+  prepareSummary?: boolean;
+  /**
+   * The context window to plan compaction for, instead of the model list's: smaller than the model's, it
+   * makes short work compact (the eval set uses it to put compaction under test).
+   */
+  contextWindow?: number;
 }
 
 /** A change to the main agent's conversation, reported so a chat can store it and replay it later. */
@@ -355,8 +366,31 @@ interface Agent {
   measured?: { tokens: number; after: Message };
   /** Compacting before a call freed nothing this turn: it is not tried before every later call. */
   compactStuck?: boolean;
+  /** The summary being prepared in the background before the threshold (`prepareSummary`). */
+  prepared?: PreparedSummary;
   /** What its reads returned while still in its context (`RereadGuard`). */
   reads: RereadGuard;
+}
+
+/**
+ * A summary of a conversation's older part, started in the background before the compaction threshold. It
+ * still fits while the conversation begins with the same messages up to the first one kept word for word.
+ */
+interface PreparedSummary {
+  /** The messages it summarises: the same objects the conversation held when it started. */
+  older: readonly Message[];
+  /** The first message kept word for word. */
+  kept: Message;
+  /** The summary's text; undefined when it failed or came back empty. */
+  summary: Promise<string | undefined>;
+}
+
+/** Whether `prepared` still summarises the start of `messages` (no compaction, rewind or clear since). */
+function stillFits(prepared: PreparedSummary, messages: readonly Message[]): boolean {
+  const cut = prepared.older.length;
+  return (
+    messages[cut] === prepared.kept && prepared.older.every((message, index) => messages[index] === message)
+  );
 }
 
 /** A user message waiting for the loop; `id` goes to `sink.delivered` when it reaches the model. */
@@ -804,21 +838,25 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     context: Context,
     live: boolean,
     onOverflow: ((error: string) => void) | undefined,
+    quiet = false,
   ): Promise<AssistantMessage | undefined> => {
     toolChoiceRefused = true;
     const { toolChoice: _refused, ...unforced } = context;
-    return callModel(agent, unforced, live, onOverflow);
+    return callModel(agent, unforced, live, onOverflow, quiet);
   };
   /**
    * One model call with `context`; undefined when it failed (reported) or the session stops. `live`
    * marks the main agent's answer, whose text streams to the sink. With `onOverflow`, a refusal for being
    * too long for the context window goes there instead of being reported: the caller shortens and retries.
+   * `quiet`: a call in the background whose failure is not reported (its caller falls back on its own) and
+   * which leaves the reason for the next model change to the agent's own next call.
    */
   const callModel = async (
     agent: Agent,
     context: Context,
     live = false,
     onOverflow?: (error: string) => void,
+    quiet = false,
   ): Promise<AssistantMessage | undefined> => {
     const switches: string[] = [];
     const { signal } = abort;
@@ -830,8 +868,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const active = turnModel ?? model;
     // The session's account belongs to the session model's provider; another provider rotates its own.
     const account = active.split("/")[0] === model.split("/")[0] ? accountId : undefined;
-    const why = modelReason;
-    modelReason = undefined;
+    const why = quiet ? undefined : modelReason;
+    if (!quiet) modelReason = undefined;
     let call: ModelCall;
     let message: AssistantMessage | undefined;
     const sentAt = Date.now();
@@ -860,10 +898,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       answeredAt = Date.now();
     } catch (error) {
       if (!signal.aborted && refusedToolChoice(context, errorMessage(error)))
-        return callUnforced(agent, context, live, onOverflow);
+        return callUnforced(agent, context, live, onOverflow, quiet);
       if (!signal.aborted && onOverflow !== undefined && isContextOverflow(errorMessage(error)))
         onOverflow(errorMessage(error));
-      else if (!signal.aborted) report(agent, `The model call failed: ${errorMessage(error)}`);
+      else if (!signal.aborted && !quiet) report(agent, `The model call failed: ${errorMessage(error)}`);
       return undefined;
     } finally {
       signal.removeEventListener("abort", onAbort);
@@ -919,9 +957,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     }
     if (message.stopReason === "error") {
       const failure = message.errorMessage ?? "";
-      if (refusedToolChoice(context, failure)) return callUnforced(agent, context, live, onOverflow);
+      if (refusedToolChoice(context, failure)) return callUnforced(agent, context, live, onOverflow, quiet);
       if (onOverflow !== undefined && isContextOverflow(failure)) onOverflow(failure);
-      else report(agent, failure || "The model call failed.");
+      else if (!quiet) report(agent, failure || "The model call failed.");
       return undefined;
     }
     // The main agent's answer calls are what the cache holds and the next turn reads back.
@@ -944,6 +982,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
 
   /** The current model's context window, from the model list once per model. */
   const contextWindow = (): Promise<number> => {
+    if (session.contextWindow !== undefined) return Promise.resolve(session.contextWindow);
     const ref = turnModel ?? model;
     let size = windows.get(ref);
     if (size === undefined) {
@@ -988,18 +1027,25 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     cut: number,
     window: number,
     overflowed: boolean,
+    quiet = false,
   ): Promise<string | undefined> => {
     const asked: Message[] = [
       ...agent.messages,
       { role: "user", content: prefixSummaryRequest(agent.messages[cut]), timestamp: Date.now() },
     ];
     const onPrefix = (messages: Message[]) =>
-      callModel(agent, {
-        systemPrompt: agent.system,
-        messages,
-        tools: agent.tools.map((tool) => tool.definition),
-        ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
-      });
+      callModel(
+        agent,
+        {
+          systemPrompt: agent.system,
+          messages,
+          tools: agent.tools.map((tool) => tool.definition),
+          ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
+        },
+        false,
+        undefined,
+        quiet,
+      );
     const draft = overflowed ? undefined : await onPrefix(asked);
     if (halted()) return undefined;
     const text = draft === undefined ? "" : textOf(draft);
@@ -1015,18 +1061,57 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const checked = review === undefined ? "" : textOf(review);
       return checked !== "" ? checked : text;
     }
-    const fresh = await callModel(agent, {
-      systemPrompt: SUMMARY_SYSTEM_PROMPT,
-      // About four characters per token: the transcript may fill half the window.
-      messages: [
-        {
-          role: "user",
-          content: summaryRequest(transcript(agent.messages.slice(0, cut), window * 2)),
-          timestamp: Date.now(),
-        },
-      ],
-    });
+    const fresh = await callModel(
+      agent,
+      {
+        systemPrompt: SUMMARY_SYSTEM_PROMPT,
+        // About four characters per token: the transcript may fill half the window.
+        messages: [
+          {
+            role: "user",
+            content: summaryRequest(transcript(agent.messages.slice(0, cut), window * 2)),
+            timestamp: Date.now(),
+          },
+        ],
+      },
+      false,
+      undefined,
+      quiet,
+    );
     return fresh === undefined ? undefined : textOf(fresh);
+  };
+
+  /**
+   * Starts writing the summary of the agent's older part in the background, the same way a compaction at the
+   * threshold would (`summarize` on the conversation's cached prefix), without reporting a failure: the
+   * compaction at the threshold then falls back to writing it itself. One at a time per conversation.
+   */
+  const prepareSummary = (agent: Agent, window: number): void => {
+    if (agent.prepared !== undefined && stillFits(agent.prepared, agent.messages)) return;
+    const cut = compactionCut(agent.messages, keepTokens(window));
+    const kept = cut === undefined ? undefined : agent.messages[cut];
+    if (cut === undefined || cut < 1 || kept === undefined || halted()) return;
+    // The summary reads the conversation as it is now; later messages are kept word for word after it.
+    const snapshot: Agent = { ...agent, messages: [...agent.messages] };
+    agent.prepared = {
+      older: agent.messages.slice(0, cut),
+      kept,
+      summary: summarize(snapshot, cut, window, false, true).then(
+        (text) => (text === "" ? undefined : text),
+        () => undefined,
+      ),
+    };
+  };
+
+  /** The background summary of the agent's conversation, once ready, while it still fits; else undefined. */
+  const preparedSummary = async (agent: Agent): Promise<{ cut: number; summary: string } | undefined> => {
+    const { prepared } = agent;
+    agent.prepared = undefined;
+    if (prepared === undefined || !stillFits(prepared, agent.messages)) return undefined;
+    const summary = await prepared.summary;
+    // The conversation may have been rewritten while the summary was still being written.
+    if (summary === undefined || !stillFits(prepared, agent.messages)) return undefined;
+    return { cut: prepared.older.length, summary };
   };
 
   /**
@@ -1078,8 +1163,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         return "compacted";
       }
     }
-    const older = agent.messages.slice(0, cut);
-    const summary = await summarize(agent, cut, window, mode === "overflow");
+    // A summary prepared in the background for this same conversation is put in place without waiting for a
+    // new one; when there is none, or it failed, the summary is written now as before.
+    const ready = mode === "auto" || mode === "overflow" ? await preparedSummary(agent) : undefined;
+    if (halted()) return "failed";
+    const at = ready?.cut ?? cut;
+    const older = agent.messages.slice(0, at);
+    const summary = ready?.summary ?? (await summarize(agent, cut, window, mode === "overflow"));
     if (summary === undefined) return "failed";
     if (summary === "") {
       report(agent, "The summary for compaction came back empty; the conversation goes on uncompacted.");
@@ -1096,7 +1186,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         ? pinnedBlock(await session.memory.pinned().catch(() => []))
         : undefined;
     agent.measured = undefined;
-    agent.messages = compactedMessages(summary, older, agent.messages.slice(cut), plan, notes, {
+    agent.messages = compactedMessages(summary, older, agent.messages.slice(at), plan, notes, {
       ...(pinned === undefined ? {} : { pinned }),
       archiveId,
       terms: missingTerms(older, summary),
@@ -1227,10 +1317,15 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       // first, instead of finding out from the provider's refusal.
       if (!agent.compactStuck) {
         const tokens = pendingTokens(agent);
-        if (tokens > compactThreshold(await contextWindow())) {
+        const window = await contextWindow();
+        const threshold = compactThreshold(window);
+        if (tokens > threshold) {
           const outcome = await compact(agent, tokens);
           if (halted()) return undefined;
           if (outcome !== "compacted" || pendingTokens(agent) >= tokens) agent.compactStuck = true;
+        } else if (live && session.prepareSummary !== false && tokens > threshold * PREPARE_AT) {
+          // Near the threshold the main agent's summary is written beside its work, not in its way.
+          prepareSummary(agent, window);
         }
       }
       let overflow: string | undefined;
@@ -1411,15 +1506,21 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
 
   const loadSkill = skillTool(() => skills);
   const explicitSkill = skillTool(() => manualSkills);
+  // A helper's long results are cut and archived like the main agent's, so it gets them back the same way.
+  const helperArchive = contextGetTool(archive);
   const helperTools = {
-    read: [...TOOLS.filter((tool) => tool.tier === "read"), loadSkill],
-    write: [...TOOLS, loadSkill],
+    read: [...TOOLS.filter((tool) => tool.tier === "read"), loadSkill, helperArchive],
+    write: [...TOOLS, loadSkill, helperArchive],
   };
-  /** The tools the turn's profile allows (all without a list); `ask` always stays. */
+  /**
+   * The tools the turn's profile allows (all without a list); `ask` always stays, and so does `context_get`:
+   * whatever the loop cuts short and archives must stay within reach (ADR 0028).
+   */
   const allowed = (tools: readonly HarnessTool[]): readonly HarnessTool[] => {
     const names = controls?.profile?.tools;
     if (names === undefined) return tools;
-    const always = (name: string): boolean => name === "ask" || name === LOAD_TOOLS || name === CALL_TOOL;
+    const always = (name: string): boolean =>
+      name === "ask" || name === LOAD_TOOLS || name === CALL_TOOL || name === "context_get";
     return tools.filter((tool) => always(tool.definition.name) || names.includes(tool.definition.name));
   };
 

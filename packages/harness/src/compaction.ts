@@ -22,6 +22,14 @@ export const COMPACT_CEILING_TOKENS = 690_000;
  * instead of writing the whole conversation into the cache again.
  */
 export const IDLE_COMPACT_TOKENS = 200_000;
+/**
+ * Share of the compaction threshold past which the main agent's summary is prepared in the background, so
+ * the turn does not wait for it at the threshold. The lead (20 % of the threshold) has to cover the tokens a
+ * turn adds while the summary's two calls run. TEMPORARY: a guess, not measured. To measure it, take from real
+ * timelines (`timingOf`, `usage` events) how long a summary's calls take and how many prompt tokens the main
+ * agent's calls add per second meanwhile; the lead is their product with some margin.
+ */
+export const PREPARE_AT = 0.8;
 
 /** Prompt tokens past which the next call compacts first. */
 export function compactThreshold(window: number): number {

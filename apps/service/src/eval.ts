@@ -30,6 +30,9 @@ const USAGE = `Usage: bun run eval -- --a <provider/model> [--b <provider/model>
   --a, --b <model>        the variants' models (--b defaults to --a, to compare two profiles)
   --a-profile, --b-profile <name>
                           an agent profile for the variant (from .vidar/agents)
+  --a-session, --b-session <json>
+                          loop settings for the variant, e.g. '{"prepareSummary":false}' or
+                          '{"contextWindow":40000}' to make short tasks compact
   --tasks <id,id>         only these tasks (default: all ${EVAL_TASKS.length})
   --repeat <n>            attempts per task and variant (default 1)
   --timeout <minutes>     a turn still working after this is stopped (default 15)
@@ -45,6 +48,8 @@ const { values } = parseArgs({
     b: { type: "string" },
     "a-profile": { type: "string" },
     "b-profile": { type: "string" },
+    "a-session": { type: "string" },
+    "b-session": { type: "string" },
     tasks: { type: "string" },
     repeat: { type: "string" },
     timeout: { type: "string" },
@@ -110,16 +115,29 @@ function readOnlyAccounts(logins: boolean): AccountMetaStore {
   };
 }
 
-async function variant(name: string, model: string, profileName: string | undefined): Promise<EvalVariant> {
-  if (profileName === undefined) return { name, model };
-  const profile = await findProfile(process.cwd(), homedir(), profileName);
-  if (profile === undefined) throw new Error(`No agent profile called "${profileName}".`);
-  return { name: `${name} (${profileName})`, model, profile };
+async function variant(
+  name: string,
+  model: string,
+  profileName: string | undefined,
+  sessionJson: string | undefined,
+): Promise<EvalVariant> {
+  const session = sessionJson === undefined ? undefined : (JSON.parse(sessionJson) as EvalVariant["session"]);
+  const label = [profileName, sessionJson].filter(Boolean).join(" ");
+  const profile =
+    profileName === undefined ? undefined : await findProfile(process.cwd(), homedir(), profileName);
+  if (profileName !== undefined && profile === undefined)
+    throw new Error(`No agent profile called "${profileName}".`);
+  return {
+    name: label === "" ? name : `${name} (${label})`,
+    model,
+    ...(profile === undefined ? {} : { profile }),
+    ...(session === undefined ? {} : { session }),
+  };
 }
 
-const variants = [await variant("A", modelA, values["a-profile"])];
-if (values.b || values["b-profile"])
-  variants.push(await variant("B", values.b ?? modelA, values["b-profile"]));
+const variants = [await variant("A", modelA, values["a-profile"], values["a-session"])];
+if (values.b || values["b-profile"] || values["b-session"])
+  variants.push(await variant("B", values.b ?? modelA, values["b-profile"], values["b-session"]));
 
 const wanted = values.tasks?.split(",").map((id) => id.trim());
 const unknown = wanted?.filter((id) => !EVAL_TASKS.some((task) => task.id === id)) ?? [];

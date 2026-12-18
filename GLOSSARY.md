@@ -518,6 +518,10 @@ _Avoid_: subagent (in UI text), worker
 **Compaction**:
 Replacing older messages of a long run with a summary so it fits the model's context window. Automatic past 75% of the window; the Compact button of a chat or Vidar run (`/compact`) does it on request.
 
+**Prepared summary**:
+The summary of a long conversation's older part, written in the background once the conversation passes 80 % of the compaction threshold, and put in place at the threshold if the conversation still begins the same way; otherwise the summary is written at the threshold as before.
+_Avoid_: pre-compaction, async compaction
+
 **Clear context**:
 Dropping everything a chat's agent remembers (conversation, plan, notes) while the messages stay visible; the next message starts fresh in the same folder with the same model. The Clear button of a chat or Vidar run, or `/clear`.
 _Avoid_: delete chat (deleting removes the chat and its messages)
