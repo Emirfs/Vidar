@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunHandle } from "@vidar/engines";
 import type { Account, AssistantMessage, CallRequest, Llm, Message, ToolResultMessage } from "@vidar/llm";
-import { scriptedAnswer, textBlock, toolCallBlock } from "@vidar/llm/testing";
+import { eventsFor, scriptedAnswer, textBlock, toolCallBlock } from "@vidar/llm/testing";
 import type { RunEvent } from "@vidar/protocol";
 import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
 import { type ShadowRecord, setDecisionLayer } from "./decisions.ts";
@@ -284,6 +284,133 @@ describe("Vidar engine", () => {
       events.findIndex((event) => event.kind === kind && event.callId === id);
     return { called: (id: string) => at("tool_call", id), done: (id: string) => at("tool_result", id) };
   };
+
+  /** Writes an owner's rule into the project's `.vidar/rules`. */
+  const ownerRule = async (name: string, front: string, text: string) => {
+    await mkdir(join(project, ".vidar", "rules"), { recursive: true });
+    await writeFile(join(project, ".vidar", "rules", `${name}.md`), `---\n${front}\n---\n${text}\n`);
+  };
+
+  test("the owner's rules refuse a call, make one wait for approval in yolo, and add notes to results", async () => {
+    await setup();
+    await ownerRule(
+      "no-rm",
+      'when: before\ntools: [shell]\nmatch: "rm -rf"\naction: deny',
+      "Never delete folders.",
+    );
+    await ownerRule(
+      "secrets",
+      'when: before\ntools: [write]\nmatch: "secret"\naction: ask',
+      "Secrets need a look.",
+    );
+    await ownerRule("gamma", 'when: after\nmatch: "gamma"', "Remember the gamma rule.");
+    const { handle, rec, requests } = startRun(
+      [
+        scriptedAnswer(toolCallBlock("shell", { command: "rm -rf build" }, { id: "c1" })),
+        scriptedAnswer(toolCallBlock("write", { path: "secret.txt", content: "x\n" }, { id: "c2" })),
+        scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: "c3" })),
+        scriptedAnswer("Done."),
+      ],
+      { controls: { approvals: "yolo" } },
+    );
+    const approval = await rec.next(isKind("approval"));
+    expect(approval).toMatchObject({ approvalId: "c2" });
+    expect(approval.kind === "approval" ? approval.summary : "").toContain(
+      'The owner\'s rule "secrets" asks about this',
+    );
+    handle.answer("c2", { allow: true });
+    await rec.next(isStatus("idle"));
+    expect(resultText(lastToolResult(requests[1]?.context.messages ?? []))).toBe(
+      'Refused by the owner\'s rule "no-rm": Never delete folders.',
+    );
+    expect(resultText(lastToolResult(requests[3]?.context.messages ?? []))).toEndWith(
+      '[The owner\'s rule "gamma"]\nRemember the gamma rule.',
+    );
+  });
+
+  test("a path rule joins the first result that touches its files, and stays after a summary", async () => {
+    await setup();
+    await ownerRule("txt", 'when: path\npaths: ["*.txt"]', "Text files stay lowercase.");
+    const big = {
+      input: 100_000,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 100_000,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    };
+    const { rec, requests } = startRun([
+      scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: "r1" })),
+      scriptedAnswer(toolCallBlock("read", { path: "note.txt:1-2" }, { id: "r2" }), { usage: big }),
+      scriptedAnswer("## Goal\nChange beta."),
+      scriptedAnswer("## Goal\nChange beta."),
+      scriptedAnswer("Done."),
+    ]);
+    await rec.next(isStatus("idle"));
+    const first = resultText(lastToolResult(requests[1]?.context.messages ?? []));
+    expect(first).toContain('[The owner\'s rule "txt"]\nText files stay lowercase.');
+    // The second read of the same file does not repeat it.
+    expect(resultText(lastToolResult(requests[2]?.context.messages ?? []))).not.toContain("Text files stay");
+    // After the summary the rule is still there, in the summary message.
+    const summary = String(requests.at(-1)?.context.messages[0]?.content);
+    expect(summary).toContain("## Goal\nChange beta.");
+    expect(summary).toContain("The owner's rules for files you touched, still in force:");
+    expect(summary).toContain("Text files stay lowercase.");
+  });
+
+  test("a stream rule stops an answer while it is written, and the model writes it again with the rule", async () => {
+    await setup();
+    await ownerRule(
+      "no-console",
+      'when: stream\nmatch: "console\\.log"',
+      "Do not leave console.log in code.",
+    );
+    const { llm, requests } = fakeLlm([
+      scriptedAnswer("I will add console.log(x) to debug it."),
+      scriptedAnswer("I will use the debugger instead."),
+    ]);
+    // Stream each answer piece by piece, as a provider does, and end the call when it is stopped.
+    const scripted = llm.call.bind(llm);
+    llm.call = (request) => {
+      const inner = scripted(request);
+      const { promise, resolve } = Promise.withResolvers<AssistantMessage>();
+      const events = (async function* () {
+        const message = await inner.result();
+        for (const event of eventsFor(message)) {
+          if (request.signal.aborted) return resolve({ ...message, stopReason: "aborted" });
+          if (event.type === "text_delta") {
+            for (const word of event.delta.split(/(?<= )/)) {
+              yield { ...event, delta: word };
+              await Bun.sleep(1);
+            }
+          } else yield event;
+        }
+        resolve(message);
+      })();
+      return { events, result: () => promise, account: () => apiAccount };
+    };
+    const rec = recorder();
+    const handle = startAgent(
+      llm,
+      {
+        sessionId: "s-1",
+        cwd: project,
+        model: "faux/faux-1",
+        mode: "run",
+        prompt: "Debug it",
+        gates: () => NO_GATES,
+      },
+      rec.sink,
+    );
+    handles.push(handle);
+    await rec.next(isStatus("idle"));
+    expect(requests).toHaveLength(2);
+    expect(String(requests[1]?.context.messages.at(-1)?.content)).toContain(
+      'The owner\'s rule "no-console" stopped your answer while you were writing it.',
+    );
+    const said = rec.events.flatMap((event) => (event.kind === "message" ? [event.text] : []));
+    expect(said).toEqual(["I will use the debugger instead."]);
+  });
 
   test("shadow decisions are recorded beside the work and change nothing the model reads", async () => {
     await setup();

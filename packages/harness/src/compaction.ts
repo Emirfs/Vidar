@@ -190,6 +190,8 @@ export function compactedMessages(
     userWords?: readonly string[];
     /** The fixed memory block (`pinnedBlock`), which the replaced first message carried. */
     pinned?: string;
+    /** The owner's rules for files this conversation touched (`hooks.ts`), each as the model read it. */
+    rules?: readonly string[];
   } = {},
 ): Message[] {
   const lines = [
@@ -223,6 +225,8 @@ export function compactedMessages(
       ...words.map((text) => `> ${text.replaceAll("\n", "\n> ")}`),
     );
   if (lossless.pinned !== undefined) lines.push("", lossless.pinned);
+  if (lossless.rules && lossless.rules.length > 0)
+    lines.push("", "The owner's rules for files you touched, still in force:", ...lossless.rules);
   if (plan !== undefined) lines.push("", "Your plan (todo) as it is now:", plan);
   if (notes !== undefined) lines.push("", "Your notes as they are now:", "<notes>", notes, "</notes>");
   if (!kept.some((message) => message.role === "user")) {
