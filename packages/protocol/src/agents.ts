@@ -25,6 +25,15 @@ export const AgentProfileView = z.object({
   advisor: ModelRef.optional(),
   /** A cheaper model the turn hands over to at its first file change. */
   prewalk: ModelRef.optional(),
+  /**
+   * Model slots (protocol 118): the model for the work the loop does beside the agent's own calls. Absent:
+   * that work runs on the turn's model, as before. `helpers`: the agents the `task` tool starts (they begin
+   * with an empty context, so no prompt cache is lost); `summarizer`: the summary that replaces older
+   * messages; `reviewer`: the completion review (before it fell back on `advisor`, then the turn's model).
+   */
+  helpers: ModelRef.optional(),
+  summarizer: ModelRef.optional(),
+  reviewer: ModelRef.optional(),
 });
 export type AgentProfileView = z.infer<typeof AgentProfileView>;
 

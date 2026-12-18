@@ -20,6 +20,7 @@ import { DEFAULT_GATES, type GateSettings, NO_GATES } from "./gates.ts";
 import type { JiraAccess } from "./jira.ts";
 import { STEER_TO_PLAN } from "./plan-reminders.ts";
 import { REVIEW_SYSTEM_PROMPT } from "./review.ts";
+import type { AgentProfile, TurnControls } from "./turn.ts";
 
 type Step = AssistantMessage | ((request: CallRequest) => AssistantMessage | Promise<AssistantMessage>);
 
@@ -135,13 +136,18 @@ function startRun(
     model?: string | null;
     gates?: GateSettings;
     unattended?: boolean;
+    controls?: TurnControls;
   } = {},
 ) {
   const { llm, requests } = fakeLlm(steps, options.account);
   const rec = recorder();
   const model = options.model === null ? undefined : (options.model ?? "faux/faux-1");
   const gates = options.gates ?? NO_GATES;
-  const handle = createVidarEngine(llm, () => ({ gates: () => gates })).start(
+  const { controls } = options;
+  const handle = createVidarEngine(llm, () => ({
+    gates: () => gates,
+    ...(controls ? { controls } : {}),
+  })).start(
     {
       runId: "run-1",
       cwd: project,
@@ -268,6 +274,35 @@ describe("Vidar engine", () => {
     await rec.next(isStatus("idle"));
     expect(rec.events.filter(isKind("approval"))).toHaveLength(1);
     expect(await readFile(join(project, "new.txt"), "utf8")).toBe("x\n");
+  });
+
+  test("a profile's reviewer model runs the completion review instead of the advisor or the turn's model", async () => {
+    await setup();
+    const profile: AgentProfile = {
+      name: "slots",
+      source: "user",
+      path: "slots.md",
+      instructions: "",
+      advisor: "faux/advisor-1",
+      reviewer: "faux/review-1",
+    };
+    const { rec, requests } = startRun(
+      [
+        scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Look at beta", check: "read it" }] })),
+        scriptedAnswer(
+          toolCallBlock("todo", { mark: [{ item: 1, status: "done", proof: "read shows beta" }] }),
+        ),
+        scriptedAnswer("Done."),
+        scriptedAnswer('{"gaps": []}'),
+      ],
+      { gates: DEFAULT_GATES, controls: { approvals: "yolo", profile } },
+    );
+    await rec.next(isStatus("idle"));
+    const review = requests.find((request) => request.context.systemPrompt === REVIEW_SYSTEM_PROMPT);
+    expect(review?.model).toBe("faux/review-1");
+    expect(
+      requests.filter((request) => request.context.systemPrompt !== REVIEW_SYSTEM_PROMPT).map((r) => r.model),
+    ).toEqual(["faux/faux-1", "faux/faux-1", "faux/faux-1"]);
   });
 
   test("the completion review turns a gap into an open step, the turn goes on, and the plan is reported", async () => {

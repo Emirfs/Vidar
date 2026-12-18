@@ -1,8 +1,9 @@
 # How do agent profiles work?
 
 An **agent profile** is a saved way of working for Vidar's own agent: extra instructions plus a few
-settings (model, approval mode, thinking, which tools, an advisor and a prewalk
-model). You make one in Settings › Agent › Behaviour › Agent profiles (or write its file by hand) and
+settings (model, approval mode, thinking, which tools, an advisor, a prewalk model and the models of the
+work beside the agent: helpers, summaries and the completion review).
+You make one in Settings › Agent › Behaviour › Agent profiles (or write its file by hand) and
 pick it in the composer's **Profile** chip; the next messages of that chat, or every turn of a Vidar run
 started with it, use it.
 
@@ -62,8 +63,9 @@ with "Manage profiles…", which opens Settings › Agent › Behaviour.
 
 ## 4. Making and changing them in the app
 Settings › Agent › Behaviour › Agent profiles (`apps/desktop/src/ProfileSettings.tsx`) shows either **yours** or
-**a folder's own** profiles, and for the owner an editor: name, description, model, advisor and prewalk
-(any model of your accounts, or a typed `provider/model`), approvals, thinking, tool checkboxes (none
+**a folder's own** profiles, and for the owner an editor: name, description, model, advisor, prewalk, and
+the helpers, summaries and completion review models (any model of your accounts, or a typed
+`provider/model`), approvals, thinking, tool checkboxes (none
 checked means every tool), max calls, and the instructions.
 
 Saving sends `agent_profile_save { scope, cwd?, originalName?, profile }`; deleting sends
@@ -104,5 +106,22 @@ profile it started with even if the file changes later. Runs from before keep th
 
 ## 6. What the loop does with it
 `engine.ts` applies the turn's profile when the turn starts: its instructions join the system prompt, its
-`model` replaces the session's model for that turn, `tools` narrows the tool list (`ask` always stays), and `advisor`/`prewalk` switch those features on (see "What does the advisor
-do?").
+`model` replaces the session's model for that turn, `tools` narrows the tool list (`ask` and `context_get`
+always stay), and `advisor`/`prewalk` switch those features on (see "What does the advisor do?").
+
+## 7. Model slots: the work beside the agent
+Three settings name the model for work the loop does beside the agent's own calls. Left empty, that work
+runs on the turn's model, as before:
+
+| Setting | Its calls | Why another model can pay off |
+| --- | --- | --- |
+| `helpers` | every helper the `task` tool starts | a helper starts with an empty conversation, so a cheaper or faster model loses no prompt cache |
+| `summarizer` | the summary that replaces older messages (`compact`, also the one prepared in the background) | the summary is one call on a long conversation; it does not share the agent's cache, so it pays off only when its model's input price is below the agent model's cache-read price, or for speed |
+| `reviewer` | the completion review (ADR 0041 §5) | the review is one fresh call with its own short prompt; before, it went to the advisor, then the turn's model, which is still the order when `reviewer` is empty |
+
+In code a slot is `Agent.model` in `engine.ts`: a helper's agent carries the `helpers` model, and a
+summary is written on a copy of the conversation carrying the `summarizer` model (`summarizing`). Such
+calls show their model on their `usage` events but send no `model` event, which stays the conversation's
+own. The agent itself never changes model in the middle of a session for a slot, so its prompt cache stays
+warm. The eval set (`bun run eval -- --a … --a-profile … --b-profile …`) compares a profile with and
+without a slot on the same tasks.

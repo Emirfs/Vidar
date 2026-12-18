@@ -390,6 +390,32 @@ test("a note survives a compaction and a restart, outside the cached system prom
   expect(userText(second.requests[0]?.context.messages.at(-1))).toContain("Goal: ship F10.");
 });
 
+test("a profile's summarizer model writes the summary; the conversation goes on on its own model", async () => {
+  const { handle, store, requests } = openChat([
+    scriptedAnswer("First answer."),
+    scriptedAnswer("Second answer."),
+    scriptedAnswer("## Goal\nTwo questions."),
+    scriptedAnswer("## Goal\nTwo questions."),
+    scriptedAnswer("Third answer."),
+  ]);
+  const controls = { approvals: "yolo" as const, profile: profile({ summarizer: "faux/summary-1" }) };
+  handle.send("First question?", controls);
+  await store.idle(2);
+  handle.send("Second question?", controls);
+  await store.idle(3);
+  expect(await handle.compact()).toBe("compacted");
+  handle.send("Third question?", controls);
+  await store.idle(5);
+  expect(requests.map((request) => request.model)).toEqual([
+    "faux/faux-1",
+    "faux/faux-1",
+    "faux/summary-1",
+    "faux/summary-1",
+    "faux/faux-1",
+  ]);
+  expect(userText(requests[4]?.context.messages[0])).toContain("## Goal\nTwo questions.");
+});
+
 test("compact on request summarises everything before the latest message, and replay starts from it", async () => {
   const { handle, store, requests } = openChat([
     scriptedAnswer("First answer."),
@@ -628,6 +654,19 @@ test("a helper's file change does not hand the main agent's turn to the prewalk 
   await store.idle(2);
   expect(requests).toHaveLength(4);
   expect(requests.every((request) => request.model === "faux/faux-1")).toBe(true);
+});
+
+test("a profile's helper model answers its helpers while the main agent stays on the turn's model", async () => {
+  const { handle, store, requests } = openChat([
+    scriptedAnswer(
+      toolCallBlock("task", { tasks: [{ name: "look", prompt: "Find the note" }] }, { id: "t1" }),
+    ),
+    scriptedAnswer("note.txt"),
+    scriptedAnswer("Found it."),
+  ]);
+  handle.send("Find the note", { approvals: "yolo", profile: profile({ helpers: "faux/cheap-1" }) });
+  await store.idle(2);
+  expect(requests.map((request) => request.model)).toEqual(["faux/faux-1", "faux/cheap-1", "faux/faux-1"]);
 });
 
 test("a Jira comment goes through unasked unless the user asks before Jira writes, and a board's firmware updates in yolo", async () => {
