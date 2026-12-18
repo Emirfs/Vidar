@@ -17,6 +17,7 @@ import type {
   TesterAccess,
   UiAccess,
 } from "@vidar/harness";
+import { setSnapshotRoot } from "@vidar/harness";
 import type { Llm, SecretStore } from "@vidar/llm";
 import {
   type Ack,
@@ -192,6 +193,8 @@ export interface ServiceOptions {
   secrets: SecretStore;
   /** Vidar's data folder: WhatsApp's session and voice's programs and models live inside. */
   dataDir: string;
+  /** Checkpoints of Vidar's agent go to `<dataDir>/snapshots` and survive a restart (ADR 0055); on unless false. */
+  snapshots?: boolean;
   /** Downloads shared by every service on the computer (SolidCraft); inside `dataDir` when not given (tests). */
   cacheDir?: string;
   /** Where each ESP device's home folder goes (ADR 0035); inside `dataDir` when not given (tests). */
@@ -324,9 +327,12 @@ export function startService({
   checkout,
   retroWatch = false,
   piSessions,
+  snapshots = true,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   const memorySelector = new MemorySelector(db, ledger);
+  // Checkpoints of Vidar's agent are written here, so a turn can be undone after a restart.
+  setSnapshotRoot(snapshots ? join(dataDir, "snapshots") : undefined);
   const roomRevisions = new Map<string, number>();
   const invalidateRooms = (users: Iterable<string>) => {
     for (const user of new Set(users)) roomRevisions.set(user, (roomRevisions.get(user) ?? 0) + 1);
@@ -4237,6 +4243,8 @@ export function startService({
       };
     },
     stop: async () => {
+      // The snapshot folder is this service's: agents started after it stops keep checkpoints in memory.
+      setSnapshotRoot(undefined);
       repositoryScanner.stop();
       memorySelector.stop();
       // Frames held back for their turn are not sent: the database closes after this.
