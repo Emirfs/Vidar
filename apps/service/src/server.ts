@@ -4255,6 +4255,7 @@ export function startService({
     stop: async () => {
       // The snapshot folder is this service's: agents started after it stops keep checkpoints in memory.
       setSnapshotRoot(undefined);
+      commandRules.close();
       repositoryScanner.stop();
       memorySelector.stop();
       // Frames held back for their turn are not sent: the database closes after this.
