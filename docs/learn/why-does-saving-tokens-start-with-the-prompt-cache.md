@@ -41,7 +41,7 @@ hundreds of calls before it pays back once.
 - **The summary itself reads the cache.** It is asked as the conversation's next message, with the same
   system prompt and tools, instead of as a transcript on a new prompt that costs the full price.
 
-## 2b. Other providers (ADR 0053)
+## 2b. Other providers (ADR 0057)
 Each provider caches in its own way, and Vidar uses only what its documentation promises:
 
 - **OpenAI GPT-5.6 and later** (`openai-responses.ts`): the system prompt goes in the first developer message

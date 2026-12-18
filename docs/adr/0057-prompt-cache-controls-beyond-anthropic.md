@@ -1,4 +1,4 @@
-# 0053. Prompt-cache controls beyond Anthropic
+# 0057. Prompt-cache controls beyond Anthropic
 
 Status: accepted (2026-12-18)
 

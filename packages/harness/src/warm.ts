@@ -1,7 +1,7 @@
 /**
  * Keeping a conversation's prompt cache warm (ADR 0028), as omp's cache warming does. The provider keeps the
  * cached beginning of the latest request for a while (Anthropic: 5 minutes, or an hour for a Claude
- * subscription; OpenAI GPT-5.6 and later: at least 30 minutes, ADR 0053). Sent again shortly before that runs
+ * subscription; OpenAI GPT-5.6 and later: at least 30 minutes, ADR 0057). Sent again shortly before that runs
  * out, with no answer asked for, the same request reads the cache, which restarts its lifetime at the price
  * of a cache read. Without it, a message after the entry expired has the whole conversation written into the
  * cache again.
