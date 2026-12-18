@@ -65,6 +65,8 @@ export function startTestService(
     planReminders?: boolean;
     /** Keeps the owner's gates (ADR 0041) as stored; without it they start off, so scripted turns stay as written. */
     gates?: boolean;
+    /** Writes checkpoints to disk under the data folder (ADR 0053); without it they stay in memory, as timing tests expect. */
+    snapshots?: boolean;
   } = {},
 ): { service: RunningService; ledger: Ledger } {
   if (!options.planReminders && db.getUiValue("plan_reminders") === undefined)
@@ -94,6 +96,7 @@ export function startTestService(
     ledger,
     secrets: options.secrets ?? memorySecretStore(),
     dataDir: join(dir, "data"),
+    snapshots: options.snapshots === true,
     ...(options.telegram ? { telegram: options.telegram } : {}),
     ...(options.whatsapp ? { whatsapp: options.whatsapp } : {}),
     // No real serial port is listed or opened in a test.
