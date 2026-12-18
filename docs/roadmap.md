@@ -1344,6 +1344,16 @@ before it is built and checked in the installed app. No new pages are added duri
 4. The harness: Vidar's own engine stays and takes omp's useful ideas in its own way (MCP client, eval,
    forking a session). The omp engine gets Vidar's approval mode, live text, its questions and Vidar's tools
    through host tools.
+   The loop's own steps, each its own pull request, each shown on the eval set before it is called lossless:
+   - step timing on the events (`timingOf`) and the eval set with an A/B runner (`bun run eval`);
+   - the summary prepared in the background before the threshold, and `context_get` for helpers;
+   - model slots in the profile for helpers, the summary and the completion review;
+   - independent tool calls run side by side;
+   - a `decide()` layer (rules, Jev, a cheap model) in shadow mode at the command gate, the cut part of a
+     long output and prewalk's way back;
+   - hooks before and after a tool call, rules checked while the model writes, and instructions tied to
+     paths;
+   - live shell output.
 5. Ideas from Tern:
    - the phone stays quiet while the owner is at the computer, and approvals can be answered from the
      lock screen;
