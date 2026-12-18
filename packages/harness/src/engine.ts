@@ -73,6 +73,7 @@ import { FIELD_RULES, type FieldAccess, fieldTools } from "./field.ts";
 import { changeTargets, DEFAULT_GATES, type GateSettings, NO_GATES, ResearchTrail } from "./gates.ts";
 import { GITHUB_RULES, type GithubAccess, githubTools } from "./github.ts";
 import { HANDOVER_NUDGE, type Handover, handoverThreshold, handoverTool } from "./handover.ts";
+import { afterCall, beforeCall, type HookRule, loadHooks, pathRules, pathsOf, ruleNote } from "./hooks.ts";
 import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
 import { MAIL_RULES, type MailAccess, mailTools } from "./mail.ts";
 import { memoryTool, pinnedBlock } from "./memory.ts";
@@ -393,6 +394,10 @@ interface Agent {
   prepared?: PreparedSummary;
   /** What its reads returned while still in its context (`RereadGuard`). */
   reads: RereadGuard;
+  /** The owner's `path` rules this conversation has met, by name (`hooks.ts`): they stay through a summary. */
+  pathRules?: Map<string, HookRule>;
+  /** The `stream` rule that stopped this agent's latest answer while it was written. */
+  caughtBy?: HookRule;
 }
 
 /**
@@ -517,6 +522,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   const research = new ResearchTrail();
   /** The decision points asked in shadow (`decisions.ts`): recorded only, nothing changes. */
   const shadow = new ShadowDecisions(session.sessionId);
+  /** The owner's rules for the working directory (`hooks.ts`), loaded with its rules and skills. */
+  let hookRules: readonly HookRule[] = [];
+  /** `stream` rules that already stopped an answer this turn: each stops one at most once. */
+  const caughtThisTurn = new Set<string>();
   /** How long each tool call ran, by its event id, from the run to its `tool_result` event. */
   const toolMs = new Map<string, number>();
   /**
@@ -728,6 +737,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const tier = prepared.tier ?? tool.tier;
       const name = tool.definition.name;
       if (planning() && tier !== "read") return { ok: false, output: PLAN_MODE_REFUSAL };
+      // The owner's rules before the call (`hooks.ts`): a deny refuses it, an ask makes it wait for approval.
+      const rules = beforeCall(hookRules, name, args);
+      if (rules.deny !== undefined)
+        return { ok: false, output: `Refused by the owner's rule "${rules.deny.name}": ${rules.deny.text}` };
       if (name === "shell" && typeof args.command === "string" && shadow.on)
         shadow.command(
           id,
@@ -751,11 +764,15 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       // (an agent's Jira write, logged with an undo) waits in none.
       if (
         blocker !== undefined ||
+        rules.ask.length > 0 ||
         prepared.alwaysAsk === true ||
         (prepared.unasked !== true && needsApproval(tier, controls?.approvals ?? "always-ask"))
       ) {
-        const summary =
-          blocker === undefined ? prepared.summary : `${prepared.summary}\n\nAdvisor's blocker: ${blocker}`;
+        const summary = [
+          prepared.summary,
+          ...(blocker === undefined ? [] : [`Advisor's blocker: ${blocker}`]),
+          ...rules.ask.map((rule) => `The owner's rule "${rule.name}" asks about this: ${rule.text}`),
+        ].join("\n\n");
         const ask = (): Promise<ApprovalDecision> => askApproval(id, call, summary, agent);
         const turn = asking.then(ask, ask);
         asking = turn.catch(() => undefined);
@@ -784,7 +801,20 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       if (outcome.ok && Object.hasOwn(FILE_CHANGE_TOOLS, name))
         for (const target of changeTargets(name, args))
           if (cycle.changed.length < 200 && !cycle.changed.includes(target)) cycle.changed.push(target);
-      return outcome;
+      // The owner's rules after it: notes on calls like this one, on outputs like this one, and the rules
+      // for the files it touched, the first time this conversation touches them.
+      const notes = [...rules.notes, ...afterCall(hookRules, name, outcome.output)].map(ruleNote);
+      const met = pathRules(hookRules, cwd, pathsOf(args)).filter((rule) => !agent.pathRules?.has(rule.name));
+      for (const rule of met) {
+        agent.pathRules ??= new Map();
+        agent.pathRules.set(rule.name, rule);
+        notes.push(
+          `${ruleNote(rule)}\n(It applies to ${rule.paths.join(", ")} for the rest of this conversation.)`,
+        );
+      }
+      return notes.length === 0
+        ? outcome
+        : { ...outcome, output: `${outcome.output}\n\n${notes.join("\n\n")}` };
     } catch (error) {
       // Unexpected failures (I/O, validation) go back to the model too: it can often recover.
       return {
@@ -878,6 +908,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     signal: AbortSignal,
     live: boolean,
     onFirst: () => void,
+    /** Each piece of the answer's text and of its calls' arguments, as written. */
+    onPiece?: (piece: string) => void,
   ): Promise<void> => {
     const prefix = agent.name === undefined ? "" : `[${agent.name}] `;
     let pending = "";
@@ -892,6 +924,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         // After an abort the answer is what was shown so far; late pieces would make it differ.
         if (signal.aborted) break;
         if (event.type !== "start") onFirst();
+        if (event.type === "text_delta" || event.type === "toolcall_delta") onPiece?.(event.delta);
         if (event.type === "text_delta" || event.type === "thinking_delta") pending += event.delta;
         else if (event.type === "toolcall_end") pending += `\n[tool call: ${event.toolCall.name}]\n`;
         if (live && event.type === "text_delta") {
@@ -940,6 +973,31 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const onAbort = (): void => wake(undefined);
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) onAbort();
+    // This call alone can be stopped too: by a `stream` rule that matches what the model is writing.
+    const callAbort = new AbortController();
+    const relay = (): void => callAbort.abort();
+    signal.addEventListener("abort", relay, { once: true });
+    if (signal.aborted) relay();
+    const { promise: stopped, resolve: stop } = Promise.withResolvers<undefined>();
+    let caught: HookRule | undefined;
+    const watched = quiet
+      ? []
+      : hookRules.filter((rule) => rule.when === "stream" && !caughtThisTurn.has(rule.name));
+    // A window over the end of what was written, so a long answer is not searched again from its start.
+    let written = "";
+    const onPiece =
+      watched.length === 0
+        ? undefined
+        : (piece: string): void => {
+            if (caught !== undefined) return;
+            written = (written + piece).slice(-8_000);
+            const rule = watched.find((candidate) => candidate.match?.test(written));
+            if (rule === undefined) return;
+            caught = rule;
+            caughtThisTurn.add(rule.name);
+            callAbort.abort();
+            stop(undefined);
+          };
     if (live) liveText = "";
     const active = agent.model ?? turnModel ?? model;
     // The session's account belongs to the session model's provider; another provider rotates its own.
@@ -956,7 +1014,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         model: active,
         ...(account === undefined ? {} : { accountId: account }),
         context,
-        signal,
+        signal: callAbort.signal,
         sessionId: session.sessionId,
         onSwitch: (from: Account, to: Account, reason: string) => {
           switches.push(`Account "${from.label}" hit a limit (${reason}); switched to "${to.label}".`);
@@ -966,13 +1024,24 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           switches.push(reason);
         },
       });
-      void forwardDeltas(call, agent, signal, live, () => {
-        firstAt ??= Date.now();
-      });
+      void forwardDeltas(
+        call,
+        agent,
+        callAbort.signal,
+        live,
+        () => {
+          firstAt ??= Date.now();
+        },
+        onPiece,
+      );
       // The abort wins even if the provider ignores the signal, so stop() never waits on the network.
-      message = await Promise.race([call.result(), aborted]);
+      message = await Promise.race([call.result(), aborted, stopped]);
       answeredAt = Date.now();
     } catch (error) {
+      if (caught !== undefined) {
+        agent.caughtBy = caught;
+        return undefined;
+      }
       if (!signal.aborted && refusedToolChoice(context, errorMessage(error)))
         return callUnforced(agent, context, live, onOverflow, quiet);
       if (!signal.aborted && onOverflow !== undefined && isContextOverflow(errorMessage(error)))
@@ -981,6 +1050,11 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       return undefined;
     } finally {
       signal.removeEventListener("abort", onAbort);
+      signal.removeEventListener("abort", relay);
+    }
+    if (caught !== undefined) {
+      agent.caughtBy = caught;
+      return undefined;
     }
     if (message === undefined || message.stopReason === "aborted" || halted()) return undefined;
     sink.raw(JSON.stringify(message));
@@ -1234,6 +1308,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         agent.messages = pruned.messages;
         agent.measured = undefined;
         agent.reads.reset();
+        // Archived results may have carried path rules: they come back when their files are touched again.
+        agent.pathRules?.clear();
         if (agent.name === undefined) research.reset();
         if (agent.name === undefined) cached = undefined;
         if (agent.name === undefined)
@@ -1272,6 +1348,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         : undefined;
     agent.measured = undefined;
     agent.messages = compactedMessages(summary, older, agent.messages.slice(at), plan, notes, {
+      rules: [...(agent.pathRules?.values() ?? [])].map(
+        (rule) => `${ruleNote(rule)}\n(It applies to ${rule.paths.join(", ")}.)`,
+      ),
       ...(pinned === undefined ? {} : { pinned }),
       archiveId,
       terms: missingTerms(older, summary),
@@ -1279,6 +1358,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       userWords: userWords(older),
     });
     agent.reads.reset();
+    // The path rules met stay: the summary message carries them.
     if (agent.name === undefined) research.reset();
     if (agent.name === undefined) cached = undefined;
     if (agent.name === undefined) sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
@@ -1455,6 +1535,19 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         }
       }
       if (message === undefined) {
+        // A `stream` rule stopped the answer while it was written: it is thrown away and asked again with
+        // the rule in front. Each rule does this once per turn, so it cannot loop.
+        const caught = agent.caughtBy;
+        agent.caughtBy = undefined;
+        if (caught !== undefined && !halted()) {
+          sink.raw(`[rule ${caught.name}] stopped an answer while it was written; asking again`);
+          keep(agent, {
+            role: "user",
+            content: `[Vidar] The owner's rule "${caught.name}" stopped your answer while you were writing it. Write it again, following the rule:\n${caught.text}`,
+            timestamp: Date.now(),
+          });
+          continue;
+        }
         // A stopped answer stays as far as it got, as plain text: the user saw it, the model should too.
         const partial = liveText.trim();
         if (live && interrupting && partial !== "") keep(agent, plainAssistant(partial, Date.now()));
@@ -1595,6 +1688,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         agent.messages = rewound.messages;
         agent.measured = undefined;
         agent.reads.reset();
+        agent.pathRules?.clear();
         research.reset();
         sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
         emit({ kind: "compacted", messages: rewound.removed, tokens });
@@ -1612,9 +1706,16 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
 
   /** Rules and skills of the working directory, found once per session and again after a `cd`. */
   const prepare = (): Promise<PromptContext> => {
-    promptContext ??= Promise.all([findRules(cwd), findSkills(skillRoots(cwd))]).then(([rules, found]) => {
+    promptContext ??= Promise.all([
+      findRules(cwd),
+      findSkills(skillRoots(cwd)),
+      consulting ? { rules: [], problems: [] } : loadHooks(cwd),
+    ]).then(([rules, found, hooks]) => {
       manualSkills = found.filter((skill) => skill.manual);
       skills = found.filter((skill) => !skill.manual);
+      hookRules = hooks.rules;
+      for (const problem of hooks.problems)
+        emit({ kind: "error", message: `The rule ${problem.path} is left out: ${problem.error}` });
       return { rules, skills };
     });
     return promptContext;
@@ -2129,6 +2230,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         }
         planGuard.resetCycle();
         shadow.turnStarted();
+        caughtThisTurn.clear();
         cycle = { asks: [text], changed: [], pictured: [], planned: false, reviews: 0 };
         const firstMessage = !main.messages.some((message) => message.role === "user");
         const firstPlan = consulting ? undefined : planGuard.firstPlan(text, firstMessage, todo.items());
@@ -2304,6 +2406,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       main.messages = [];
       main.measured = undefined;
       main.reads.reset();
+      main.pathRules?.clear();
       research.reset();
       lastPromptTokens = undefined;
       // A cleared conversation starts like a new one: with the fixed memory block.

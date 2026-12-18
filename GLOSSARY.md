@@ -265,6 +265,10 @@ _Avoid_: reviewer (a review is a board column), watchdog
 Handing a turn from the planning model to a cheaper model at its first file change.
 _Avoid_: fallback (a fallback follows a budget), downgrade
 
+**Owner's rule**:
+A Markdown file in `.vidar/rules/` that the loop enforces: before a tool call (deny, ask or a note), after one (a note on its result), while the model writes (stop and ask again), or when a file matching its paths is touched (its text joins the conversation and stays). In code: a hook.
+_Avoid_: hook (in UI text), policy, guardrail
+
 **Shadow decision**:
 A typed judgment (yes/no, or one of named options, with a probability) the loop asks for beside its work and only records: it changes nothing until a threshold read from those records lets it act. Answered by the loop's rules, a decision model such as Jev, or a cheap chat model.
 _Avoid_: router, classifier (for this), auto-approval
