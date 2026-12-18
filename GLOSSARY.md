@@ -265,6 +265,10 @@ _Avoid_: reviewer (a review is a board column), watchdog
 Handing a turn from the planning model to a cheaper model at its first file change.
 _Avoid_: fallback (a fallback follows a budget), downgrade
 
+**Shadow decision**:
+A typed judgment (yes/no, or one of named options, with a probability) the loop asks for beside its work and only records: it changes nothing until a threshold read from those records lets it act. Answered by the loop's rules, a decision model such as Jev, or a cheap chat model.
+_Avoid_: router, classifier (for this), auto-approval
+
 **Model slot**:
 A profile setting that names the model for work the loop does beside the agent's own calls: its helpers (`helpers`), its summaries (`summarizer`) or its completion review (`reviewer`). An empty slot leaves that work on the turn's model; the agent itself never changes model for a slot.
 _Avoid_: model routing (the main agent is never routed), sub-model

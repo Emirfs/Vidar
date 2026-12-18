@@ -66,6 +66,7 @@ import {
   plainAssistant,
   toModelMessages,
 } from "./conversation.ts";
+import { type Context as ShadowContext, ShadowDecisions } from "./decisions.ts";
 import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
 import { cdTool } from "./directory.ts";
 import { FIELD_RULES, type FieldAccess, fieldTools } from "./field.ts";
@@ -295,6 +296,11 @@ export interface AgentStart {
    * them through unasked (default on). Off: every file change runs alone, in order.
    */
   parallelChanges?: boolean;
+  /**
+   * How the command rules place a shell command: `read`, `risky`, or `unknown` when they cannot. Only an
+   * `unknown` command is asked about in shadow (`decisions.ts`). Not given: every command is `unknown`.
+   */
+  commandVerdict?: (command: string) => "read" | "risky" | "unknown";
 }
 
 /** A change to the main agent's conversation, reported so a chat can store it and replay it later. */
@@ -509,6 +515,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     session.mode === "consult" ? NO_GATES : (session.gates?.() ?? DEFAULT_GATES);
   /** What the session read while it is still in its context: a file change waits for a read near it. */
   const research = new ResearchTrail();
+  /** The decision points asked in shadow (`decisions.ts`): recorded only, nothing changes. */
+  const shadow = new ShadowDecisions(session.sessionId);
   /** How long each tool call ran, by its event id, from the run to its `tool_result` event. */
   const toolMs = new Map<string, number>();
   /**
@@ -687,6 +695,21 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     modelReason = `Prewalk: ${planner} planned this turn and handed it to ${prewalk} at the first file change.`;
   };
 
+  /** What a shadow decision may know: the folder, the agent's latest words and the owner's latest message. */
+  const shadowContext = (agent: Agent): ShadowContext => {
+    const said = agent.messages.findLast(
+      (message): message is AssistantMessage => message.role === "assistant",
+    );
+    const intent = said === undefined ? "" : textOf(said);
+    const task = cycle.asks.at(-1);
+    return {
+      cwd,
+      ...(intent === "" ? {} : { intent }),
+      ...(task === undefined ? {} : { task }),
+      signal: abort.signal,
+    };
+  };
+
   /** `blocker`: the advisor's objection to this call, which then waits for the user whatever the mode. */
   const runTool = async (
     agent: Agent,
@@ -705,6 +728,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const tier = prepared.tier ?? tool.tier;
       const name = tool.definition.name;
       if (planning() && tier !== "read") return { ok: false, output: PLAN_MODE_REFUSAL };
+      if (name === "shell" && typeof args.command === "string" && shadow.on)
+        shadow.command(
+          id,
+          args.command,
+          session.commandVerdict?.(args.command) ?? "unknown",
+          shadowContext(agent),
+        );
       if (Object.hasOwn(FILE_CHANGE_TOOLS, name)) {
         // Read first (ADR 0041 §2): a move needs a read near what it moves, not near where it lands.
         if (gates().readFirst) {
@@ -730,6 +760,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         const turn = asking.then(ask, ask);
         asking = turn.catch(() => undefined);
         const decision = await turn;
+        shadow.approval(id, decision.allow);
         if (!decision.allow) {
           const reason = decision.message?.trim();
           return {
@@ -800,6 +831,18 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       output: truncate(outcome.output, EVENT_OUTPUT_CHARS),
       ...(ms === undefined ? {} : { ms }),
     });
+    if (shadow.on) {
+      const args = (call.arguments ?? {}) as Record<string, unknown>;
+      if (call.name === "context_get" && typeof args.ref === "string")
+        shadow.retrieved(args.ref, typeof args.query === "string" ? args.query : undefined);
+      const prewalk = controls?.profile?.prewalk;
+      if (agent.name === undefined && prewalk !== undefined && turnModel === prewalk && refused === undefined)
+        shadow.prewalkStep(call, outcome.ok, outcome.output, {
+          ...shadowContext(agent),
+          planner: controls?.profile?.model ?? model,
+          prewalk,
+        });
+    }
     // The same read returning the same text again points at the earlier result (ADR 0028).
     const repeated = outcome.ok
       ? agent.reads.check(call.name, call.arguments, cwd, outcome.output, call.id)
@@ -811,7 +854,11 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       content: [
         {
           type: "text",
-          text: repeated ?? budgetedOutput(outcome.output, call.name, archive, session.sessionId),
+          text:
+            repeated ??
+            budgetedOutput(outcome.output, call.name, archive, session.sessionId, (archived, middle) =>
+              shadow.output(archived, middle, shadowContext(agent)),
+            ),
         },
         ...(outcome.images ?? []).map((image) => ({ type: "image" as const, ...image })),
       ],
@@ -2081,6 +2128,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           notices.push(`User-invoked workflow /${name}:\n${loaded.output}`);
         }
         planGuard.resetCycle();
+        shadow.turnStarted();
         cycle = { asks: [text], changed: [], pictured: [], planned: false, reviews: 0 };
         const firstMessage = !main.messages.some((message) => message.role === "user");
         const firstPlan = consulting ? undefined : planGuard.firstPlan(text, firstMessage, todo.items());

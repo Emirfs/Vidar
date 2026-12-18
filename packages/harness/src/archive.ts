@@ -89,6 +89,8 @@ export function budgetedOutput(
   toolName: string,
   archive: ContextArchive,
   sessionId: string,
+  /** Told the archive id and the part left out, when the output was cut. */
+  onArchived?: (id: string, middle: string) => void,
 ): string {
   if (text.length <= TOOL_OUTPUT_CHARS || toolName === "context_get" || KEEP_WHOLE.has(toolName)) return text;
   const id = archive.put(sessionId, [
@@ -103,6 +105,7 @@ export function budgetedOutput(
   ]);
   const head = TOOL_OUTPUT_CHARS - TOOL_OUTPUT_TAIL;
   const left = text.length - TOOL_OUTPUT_CHARS;
+  onArchived?.(id, text.slice(head, text.length - TOOL_OUTPUT_TAIL));
   return `${text.slice(0, head)}\n… [${left} characters left out here: the whole result is archived word for word as ctx:${id}#0; context_get brings it back.] …\n${text.slice(-TOOL_OUTPUT_TAIL)}`;
 }
 

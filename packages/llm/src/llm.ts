@@ -1,5 +1,6 @@
 import { costOf, type ModelSpec } from "./catalog.ts";
 import { type Credential, CredentialVault } from "./credentials.ts";
+import type { DecisionsResult } from "./decide.ts";
 import { discoveredSpecs, openRouterIndex } from "./discover.ts";
 import { type AccountFailure, classifyFailure } from "./failures.ts";
 import { type AssistantMessage, type AssistantMessageEvent, emptyUsage } from "./messages.ts";
@@ -751,6 +752,38 @@ export function createLlm(deps: LlmDeps): Llm {
         out.end(message);
       });
       return { events: out, result: () => out.result(), account: () => used };
+    },
+
+    async decisions({ model, state, questions, signal }) {
+      const entry = catalog.get("openrouter");
+      const account = meta.list().find((a) => a.provider === "openrouter" && !a.needsLogin);
+      if (!entry || !account) throw new Error("Decisions need an OpenRouter account.");
+      const credential = await vault.usable(
+        account.id,
+        entry.oauth?.refresh,
+        entry.name,
+        signal ?? new AbortController().signal,
+      );
+      const key = credential.type === "api_key" ? credential.key : credential.access;
+      const response = await (deps.fetch ?? fetch)("https://openrouter.ai/api/v1/decisions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model, state, questions }),
+        ...(signal ? { signal } : {}),
+      });
+      if (!response.ok)
+        throw new Error(
+          `Decisions request failed (${response.status}): ${(await response.text()).slice(0, 300)}`,
+        );
+      const body = (await response.json()) as {
+        answers?: DecisionsResult["answers"];
+        usage?: { cost?: number };
+      };
+      if (body.answers === undefined) throw new Error("Decisions answer without answers.");
+      return {
+        answers: body.answers,
+        ...(typeof body.usage?.cost === "number" ? { costUsd: body.usage.cost } : {}),
+      };
     },
 
     price(provider, modelId, tokens) {
