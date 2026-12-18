@@ -37,6 +37,17 @@ export {
   createVidarEngine,
   type RunExtras,
 } from "./engine.ts";
+export {
+  type EvalOptions,
+  type EvalResult,
+  type EvalVariant,
+  estimateCost,
+  evalTable,
+  firstRequestTokens,
+  runEval,
+  runEvalTask,
+} from "./eval/runner.ts";
+export { EVAL_TASKS, type EvalTask } from "./eval/tasks.ts";
 export type { FieldAccess } from "./field.ts";
 export { type Archive, openArchive } from "./files/archive.ts";
 export { DEFAULT_GATES, DESKTOP_MIN_WIDTH, type GateSettings, PHONE_MAX_WIDTH, SURFACES } from "./gates.ts";

@@ -507,6 +507,10 @@ _Avoid_: snapshot, backup
 How long each step of a turn took, kept on the step's own event: a model call's whole time and the time to the first piece of its answer, and how long each tool ran without the wait for an approval.
 _Avoid_: latency log, profiling
 
+**Eval set**:
+Small tasks of the kinds of work done in this repository, each in a project of its own with a check that passes or fails, run on Vidar's own loop to show what a change to the loop gains or loses. A **variant** is one setting of the loop (a model, a profile, a switch) the set runs on; two variants run side by side make an A/B comparison.
+_Avoid_: benchmark (for this set), test suite
+
 **Helper agent**:
 A short-lived agent the run's agent starts with the `task` tool for one self-contained job; read-only unless allowed to write.
 _Avoid_: subagent (in UI text), worker
