@@ -24,7 +24,9 @@ export type ToolGroupName =
   | "cad"
   | "pcb"
   | "ui"
-  | "vidar";
+  | "vidar"
+  /** An MCP server the owner allowed (mcp.ts, ADR 0051). */
+  | `mcp_${string}`;
 
 export interface ToolGroup {
   name: ToolGroupName;

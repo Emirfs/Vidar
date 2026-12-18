@@ -726,6 +726,32 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Tur bitmeden planı mesajlarınızla karşılaştır",
   "One more model call compares your words with the finished plan. What is missing becomes an open step, at most twice per message.":
     "Bir model çağrısı daha sözlerinizi biten planla karşılaştırır. Eksik kalan şey açık adım olur; mesaj başına en fazla iki kez.",
+  // MCP servers (ADR 0051).
+  "MCP servers": "MCP sunucuları",
+  "{ready} of {total} ready": "{total} sunucudan {ready} hazır",
+  "Add server": "Sunucu ekle",
+  "Vidar's agent loads a server's tools when it needs them. A project's .mcp.json only proposes servers: they wait here until you allow them.":
+    "Vidar ajanı bir sunucunun araçlarını gerektiğinde yükler. Bir projenin .mcp.json dosyası yalnızca sunucu önerir: siz izin verene kadar burada bekler.",
+  " Servers can be changed only from the computer Vidar runs on.":
+    " Sunucular yalnızca Vidar'ın çalıştığı bilgisayardan değiştirilebilir.",
+  "No servers yet.": "Henüz sunucu yok.",
+  "Every tool asks, like a command": "Her araç, komut gibi onay ister",
+  "Tools the server marks read-only run unasked": "Sunucunun salt okunur dediği araçlar sormadan çalışır",
+  "Every tool runs unasked": "Her araç sormadan çalışır",
+  "Not started yet": "Henüz başlatılmadı",
+  "A program on this computer (stdio)": "Bu bilgisayarda bir program (stdio)",
+  "An address (streamable HTTP)": "Bir adres (streamable HTTP)",
+  "Arguments, one per line": "Bağımsız değişkenler, her satıra bir tane",
+  "Environment variables (NAME=value)": "Ortam değişkenleri (AD=değer)",
+  "Headers (Name=value)": "Üst bilgiler (Ad=değer)",
+  "Stored:": "Saklı:",
+  "Values go to this computer's credential store and are never shown again; a name typed again replaces its value.":
+    "Değerler bu bilgisayarın kimlik deposuna gider ve bir daha gösterilmez; yeniden yazılan ad değerini değiştirir.",
+  "From {file}": "Kaynak: {file}",
+  "Secrets: {names}": "Gizli değerler: {names}",
+  "Checked {time}": "Denetlendi: {time}",
+  Decline: "Reddet",
+  "Ask again": "Yeniden sor",
   "Claude Code and omp use this computer's own logins. Members may start them only when you share them here. Vidar's own engine uses accounts: share each one on the Accounts page. Each person can have a daily budget under Usage › Details.":
     "Claude Code ve omp bu bilgisayarın kendi oturumlarını kullanır. Üyeler bunları yalnızca burada paylaştığınızda başlatabilir. Vidar'ın kendi motoru hesapları kullanır: her birini Hesaplar sayfasında paylaşın. Her kişiye Kullanım › Ayrıntılar altında günlük bir bütçe verilebilir.",
   "Open remote access": "Uzaktan erişimi aç",
