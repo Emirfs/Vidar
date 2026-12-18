@@ -1,8 +1,9 @@
 /**
- * The Markdown reader: one document from the service's disk in a pane, set for reading. It is read again
- * when the window gets the focus back (the file may have been edited elsewhere) or on Reload. Links to
- * other Markdown files open them in a new tab, web links open in the browser, `#anchors` scroll. "Save as
- * PDF" prints the document alone (`printMarkdown`).
+ * The Markdown reader: one document from the service's disk, set for reading, in a pane or in the right
+ * panel beside the panes. It is read again when the window gets the focus back (the file may have been
+ * edited elsewhere) or on Reload. Links to other Markdown files open them (in a new tab from a pane, in
+ * the panel's place from the panel: `onOpenDoc`), web links open in the browser, `#anchors` scroll. "Save
+ * as PDF" prints the document alone (`printMarkdown`).
  */
 import type { Ack } from "@vidar/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -50,7 +51,7 @@ function DocImage({ docPath, src, alt }: { docPath: string; src: string; alt: st
   );
 }
 
-export function DocPane({ path }: { path: string }) {
+export function DocPane({ path, onOpenDoc }: { path: string; onOpenDoc?: (path: string) => void }) {
   const { request, workspace } = useStore();
   const { open } = useNav();
   const base = useMarkdownComponents();
@@ -104,7 +105,10 @@ export function DocPane({ path }: { path: string }) {
             } else if (/^https?:/i.test(href)) void request({ type: "open_external", url: href });
             else if (!HAS_SCHEME.test(href)) {
               const file = href.split(/[?#]/, 1)[0] ?? "";
-              if (MARKDOWN_FILE.test(file)) open({ page: "doc", path: resolveDocPath(docPath, file) }, "tab");
+              if (!MARKDOWN_FILE.test(file)) return;
+              const target = resolveDocPath(docPath, file);
+              if (onOpenDoc) onOpenDoc(target);
+              else open({ page: "doc", path: target }, "tab");
             }
           }}
         >
@@ -130,7 +134,7 @@ export function DocPane({ path }: { path: string }) {
         return <DocImage docPath={docPath} src={src} alt={alt ?? ""} />;
       },
     }),
-    [base, request, open, docPath],
+    [base, request, open, docPath, onOpenDoc],
   );
 
   return (

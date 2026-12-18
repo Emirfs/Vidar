@@ -2,18 +2,18 @@
  * An agent's turn as the thread shows it (`foldTurn` in `turnFold.ts`): one fold for its thoughts with how long
  * it thought, one fold for its tool calls with a verb, an input and a time per step (edits as a card with a
  * short diff), what it answered, a line for each write to Jira with its way back, and chips for the files it
- * changed (a click opens the file's diff in the right panel's Changes tab). The same in a chat's thread and a
+ * changed (a click opens the file's diff in the right panel's changes view). The same in a chat's thread and a
  * run's. Styled in `styles/thread.css` and `styles/jira-writes.css`.
  */
 import { type RunEvent, toolInputLine } from "@vidar/protocol";
 import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import { relativeTo } from "./changes.ts";
+import { openConversationView } from "./conversationViews.ts";
 import { chatFace, Face } from "./Face.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { ChevronIcon, DocIcon } from "./icons.tsx";
 import { JIRA_WRITE_TOOLS } from "./jira.tsx";
 import { MarkdownText } from "./markdown.tsx";
-import { openConversationTab } from "./panelTabs.ts";
 import { atRest, type CardHost, type EventIndex, summaryOf } from "./RunView.tsx";
 import { useStore, useStream } from "./store.tsx";
 import { failureReason } from "./threadNoise.ts";
@@ -86,10 +86,10 @@ const VERB: Record<ToolKind, string | undefined> = {
 /** The most diff lines an edit card shows; the rest is in the file. */
 const DIFF_ROWS = 8;
 
-/** Opens a file the turn changed in the conversation's Changes tab. */
+/** Opens a file the turn changed in the conversation's changes, beside the chat. */
 function openChange(host: CardHost, path: string): void {
   const conversation = host.kind === "run" ? `run:${host.run.id}` : `chat:${host.chat.id}`;
-  openConversationTab(conversation, "changes", relativeTo(summaryOf(host).cwd, path));
+  openConversationView(conversation, "changes", relativeTo(summaryOf(host).cwd, path));
 }
 
 const baseName = (path: string): string => path.split(/[\\/]/).pop() || path;

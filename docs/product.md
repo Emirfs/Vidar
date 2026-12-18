@@ -51,9 +51,9 @@ come later.
 The design line is ADR 0043, with its values in `docs/design-line.md`. A system like Linear with more
 detail: compact, calm neutral greys on opaque sheets, details folded until asked for, smooth motion that
 only moves and fades, no glass. A sidebar of conversations grouped by folder, a tab shelf at the top, the
-conversation in the middle and the window's right panel beside the panes (Home, then the focused
-conversation's changes, document and plan as tabs), never more than two columns of content; peek shows a
-pull request without moving anything. Characters are the signature (the start screen's
+conversation in the middle and the window's right panel beside the panes while something is open in it
+(a conversation's changes, document or flow, a Markdown file), never more than two columns of content;
+peek shows a pull request without moving anything. Characters are the signature (the start screen's
 mark, the working wave), never a raw terminal in the default view. Raycast's keyboard-first command
 palette stays. The Git client follows Fork's layout; the notebook reads like a notes app.
 

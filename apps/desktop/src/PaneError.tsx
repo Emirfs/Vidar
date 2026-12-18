@@ -1,5 +1,5 @@
 /**
- * Keeps one broken view from blanking the whole window: a pane (or the right panel's tab) whose content
+ * Keeps one broken view from blanking the whole window: a pane (or the right panel's view) whose content
  * throws while rendering shows what went wrong, a way back, a way to close it and a way to try again, and
  * every other pane, the sidebar and the tabs keep working. Esc in it goes back (else closes); the window's
  * keys (Ctrl+[, Ctrl+W) keep working, as they live outside it.
@@ -11,7 +11,7 @@ interface Props {
   children: ReactNode;
   /** The way back from the broken view; no button without one. */
   onBack?: (() => void) | undefined;
-  /** Closes what holds the broken view (the pane, the panel's tab); no button without one. */
+  /** Closes what holds the broken view (the pane, the right panel's view); no button without one. */
   onClose?: (() => void) | undefined;
 }
 
