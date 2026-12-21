@@ -27,7 +27,7 @@ import { streamAnthropic } from "./wire/anthropic.ts";
 import type { WireRequest } from "./wire/common.ts";
 import { streamGemini } from "./wire/google.ts";
 import { streamCompletions } from "./wire/openai-completions.ts";
-import { streamResponses } from "./wire/openai-responses.ts";
+import { openAiCacheControls, streamResponses } from "./wire/openai-responses.ts";
 
 export type { OAuthFlow } from "./logins/oauth.ts";
 
@@ -79,11 +79,21 @@ interface BuiltinSpec {
   listModels?: ModelLister;
 }
 
+/**
+ * Whether a refresh without an answer can keep this model's cache entry alive: the provider documents how long
+ * an entry lives and that a read renews it. Anthropic does; OpenAI does for GPT-5.6 and later (30 minutes).
+ * Google's implicit cache and the Chat Completions providers document no lifetime, so they are left as they are.
+ */
+function warmable(request: WireRequest): boolean {
+  if (request.model.api === "anthropic-messages") return true;
+  return request.model.api === "openai-responses" && openAiCacheControls(request.provider, request.model.id);
+}
+
 function streamWire(
   request: WireRequest,
   options: { claudeCode?: boolean; replayReasoning?: boolean },
 ): AsyncIterable<AssistantMessageEvent> {
-  if (request.context.cacheWarm && request.model.api !== "anthropic-messages")
+  if (request.context.cacheWarm && !warmable(request))
     return (async function* () {
       const message: AssistantMessage = {
         role: "assistant",
@@ -93,7 +103,8 @@ function streamWire(
         model: request.model.id,
         usage: emptyUsage(),
         stopReason: "error",
-        errorMessage: "Keeping the prompt cache warm works with Anthropic's Messages API only.",
+        errorMessage:
+          "Keeping the prompt cache warm works with Anthropic's Messages API and OpenAI's GPT-5.6 and later only.",
         timestamp: Date.now(),
       };
       yield { type: "error" as const, reason: "error" as const, error: message };

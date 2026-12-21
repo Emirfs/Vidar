@@ -11,7 +11,7 @@ import type { WireRequest } from "./common.ts";
 import { geminiBody, streamGemini } from "./google.ts";
 import { BURST_WAIT_MS } from "./http.ts";
 import { completionsBody, streamCompletions } from "./openai-completions.ts";
-import { responsesBody, streamResponses } from "./openai-responses.ts";
+import { openAiCacheControls, responsesBody, streamResponses } from "./openai-responses.ts";
 import { readSse } from "./sse.ts";
 
 interface Reply {
@@ -715,6 +715,106 @@ describe("OpenAI Responses", () => {
     expect(seen[0]?.path).toBe("/responses");
     expect(body).toMatchObject({ instructions: "Be brief.", store: false, prompt_cache_key: "session-1" });
     expect(body.include).toEqual(["reasoning.encrypted_content"]);
+  });
+
+  test("OpenAI's cache controls only from GPT-5.6, on OpenAI's own API", () => {
+    expect(openAiCacheControls("openai", "gpt-5.6-sol")).toBe(true);
+    expect(openAiCacheControls("openai", "gpt-6-astra")).toBe(true);
+    expect(openAiCacheControls("openai", "gpt-6.2")).toBe(true);
+    expect(openAiCacheControls("openai", "gpt-5.5")).toBe(false);
+    expect(openAiCacheControls("openai", "gpt-5")).toBe(false);
+    expect(openAiCacheControls("openai", "o4-mini")).toBe(false);
+    expect(openAiCacheControls("github-copilot", "gpt-6-astra")).toBe(false);
+  });
+
+  test("GPT-5.6+: the system prompt is a developer message with a breakpoint, and implicit caching is asked for", () => {
+    const sent = responsesBody({
+      ...request("openai-responses"),
+      provider: "openai",
+      model: model("openai-responses", { id: "gpt-6-astra" }),
+    });
+    expect(sent.instructions).toBeUndefined();
+    expect(sent.prompt_cache_options).toEqual({ mode: "implicit", ttl: "30m" });
+    expect((sent.input as unknown[])[0]).toEqual({
+      role: "developer",
+      content: [{ type: "input_text", text: "Be brief.", prompt_cache_breakpoint: { mode: "explicit" } }],
+    });
+    expect((sent.input as unknown[])[1]).toMatchObject({ role: "user" });
+    // Earlier models and other providers keep the request as it was.
+    const older = responsesBody({
+      ...request("openai-responses"),
+      provider: "openai",
+      model: model("openai-responses", { id: "gpt-5.5" }),
+    });
+    expect(older).toMatchObject({ instructions: "Be brief." });
+    expect(older.prompt_cache_options).toBeUndefined();
+  });
+
+  test("cache writes are counted apart from new input, with the documented lifetime", async () => {
+    replies = [
+      {
+        body: sse([
+          [
+            "response.completed",
+            {
+              type: "response.completed",
+              response: {
+                id: "resp_2",
+                status: "completed",
+                usage: {
+                  input_tokens: 15_000,
+                  input_tokens_details: { cached_tokens: 12_000, cache_write_tokens: 3_000 },
+                  output_tokens: 10,
+                },
+              },
+            },
+          ],
+        ]),
+      },
+    ];
+    const { message } = await collect(
+      streamResponses({
+        ...request("openai-responses"),
+        provider: "openai",
+        model: model("openai-responses", { id: "gpt-5.6-sol" }),
+      }),
+    );
+    expect(message.usage).toMatchObject({
+      input: 0,
+      cacheRead: 12_000,
+      cacheWrite: 3_000,
+      cacheTtlMs: 30 * 60_000,
+    });
+  });
+
+  test("a GPT-5.6+ cache refresh is the same request, unstreamed, with the smallest answer", async () => {
+    replies = [
+      {
+        body: JSON.stringify({
+          id: "resp_w",
+          status: "incomplete",
+          usage: { input_tokens: 9_000, input_tokens_details: { cached_tokens: 8_960 }, output_tokens: 16 },
+        }),
+        headers: { "content-type": "application/json" },
+      },
+    ];
+    const warm = {
+      ...request("openai-responses"),
+      provider: "openai",
+      model: model("openai-responses", { id: "gpt-5.6-sol" }),
+    };
+    const plain = responsesBody(warm);
+    const { message } = await collect(
+      streamResponses({ ...warm, context: { ...warm.context, cacheWarm: true } }),
+    );
+    expect(message.stopReason).toBe("length");
+    expect(message.usage).toMatchObject({ cacheRead: 8_960, input: 40, cacheTtlMs: 30 * 60_000 });
+    const sent = sentBody<Record<string, unknown>>(0);
+    expect(sent.stream).toBe(false);
+    expect(sent.max_output_tokens).toBe(16);
+    // Everything the cache keys on is what the real request sends.
+    for (const key of ["model", "input", "tools", "reasoning", "prompt_cache_options"])
+      expect(sent[key]).toEqual(plain[key]);
   });
 
   test("replays encrypted reasoning and function calls with their outputs", async () => {

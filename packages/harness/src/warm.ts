@@ -1,9 +1,10 @@
 /**
  * Keeping a conversation's prompt cache warm (ADR 0028), as omp's cache warming does. The provider keeps the
- * cached beginning of the latest request for a while (5 minutes, or an hour for a Claude subscription). Sent
- * again shortly before that runs out, with no answer asked for, the same request reads the cache, which
- * restarts its lifetime at the price of a cache read. Without it, a message after the entry expired has the
- * whole conversation written into the cache again.
+ * cached beginning of the latest request for a while (Anthropic: 5 minutes, or an hour for a Claude
+ * subscription; OpenAI GPT-5.6 and later: at least 30 minutes, ADR 0057). Sent again shortly before that runs
+ * out, with no answer asked for, the same request reads the cache, which restarts its lifetime at the price
+ * of a cache read. Without it, a message after the entry expired has the whole conversation written into the
+ * cache again.
  */
 import type { Context, Usage } from "@vidar/llm";
 
@@ -30,8 +31,10 @@ export interface CachedRequest {
   writePrice?: number;
 }
 
-/** What a call's usage says about its cache entry's lifetime; `previous` when it wrote nothing. */
+/** What a call's usage says about its cache entry's lifetime; `previous` when it wrote and read nothing. */
 export function ttlOf(usage: Usage, previous: number): number {
+  // A provider that documents its lifetime says so (`cacheTtlMs`); a read renews it as a write does.
+  if (usage.cacheTtlMs !== undefined && usage.cacheWrite + usage.cacheRead > 0) return usage.cacheTtlMs;
   if ((usage.cacheWrite1h ?? 0) > 0) return LONG_TTL_MS;
   if (usage.cacheWrite > 0) return SHORT_TTL_MS;
   return previous;

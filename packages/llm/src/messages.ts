@@ -48,6 +48,11 @@ export interface Usage {
   cacheWrite: number;
   /** Part of `cacheWrite` kept for an hour (billed higher by Anthropic). */
   cacheWrite1h?: number;
+  /**
+   * How long the provider keeps what this call wrote to or read from its prompt cache, counted from the call,
+   * when its documentation guarantees a lifetime (OpenAI GPT-5.6 and later: 30 minutes, renewed by each read).
+   */
+  cacheTtlMs?: number;
   /** Part of `output` spent on reasoning, when the provider says. */
   reasoning?: number;
   totalTokens: number;
