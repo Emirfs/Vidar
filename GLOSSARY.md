@@ -545,6 +545,10 @@ A line number plus a short hash of the line (`12#a3f`) that `read` shows and `ed
 A set of tools for one area (devices, field, Jira, CAD, PCB, UI preview, the app…). A session *declares* the groups its context needs from its first call; the others are *mounted*: `load_tools` shows a mounted group's rules and schemas, and `call_tool` runs its tools. The tool list never changes during a session, so the prompt cache holds.
 _Avoid_: loading a group into the tool list (the first design, which broke the cache)
 
+**Code mode**:
+The agent's `run_code` tool (ADR 0058): a short JavaScript program that calls the agent's own tools through `tools.<name>(args)` and prints what it keeps. Only the printed output enters the conversation; every call the program makes is a normal call of the loop, with its checks, approvals and timeline entry.
+_Avoid_: eval, sandbox (it is not one beyond having nothing but the tools)
+
 **Prompt cache**:
 The provider's copy of a request's beginning (tools, system prompt, earlier messages), read back on the next call at a twentieth to a tenth of the price. Any change in that beginning has everything after it written again at 1.25× (2× for the one-hour entry a Claude subscription uses).
 

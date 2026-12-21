@@ -1356,6 +1356,8 @@ before it is built and checked in the installed app. No new pages are added duri
    - live shell output.
    Prompt-cache controls beyond Anthropic (ADR 0057): built for OpenAI GPT-5.6+, with keep-warm. Demo
    pending: `cacheReadTokens` of a real OpenAI chat's refresh.
+   Code mode (ADR 0058): built; `run_code` runs a program whose every tool call goes through the loop's
+   checks and approvals. Demo pending: a real model using it in a chat on the installed app.
 5. Ideas from Tern:
    - the phone stays quiet while the owner is at the computer, and approvals can be answered from the
      lock screen;
