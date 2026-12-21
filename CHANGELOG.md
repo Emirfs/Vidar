@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.15.0](https://github.com/Emirfs/Vidar/compare/v0.14.0...v0.15.0) (2026-12-21)
+
+
+### ⚠ BREAKING CHANGES
+
+* MCP servers as mounted tool groups of Vidar's agent (protocol 121) ([#139](https://github.com/Emirfs/Vidar/issues/139))
+* **harness:** command rules: read-only commands run unasked, risky ones always ask (protocol 120) ([#141](https://github.com/Emirfs/Vidar/issues/141))
+* fork a chat at one of its messages (protocol 119) ([#150](https://github.com/Emirfs/Vidar/issues/150))
+
+### Features
+
+* **desktop:** Home's summary in the sidebar, the right panel a viewer ([#143](https://github.com/Emirfs/Vidar/issues/143)) ([2fddda8](https://github.com/Emirfs/Vidar/commit/2fddda8697fe58d614f5274e3d51c430165acefe))
+* fork a chat at one of its messages (protocol 119) ([#150](https://github.com/Emirfs/Vidar/issues/150)) ([6623313](https://github.com/Emirfs/Vidar/commit/6623313dcbf09d06675f07bb8509cf9292da8b57))
+* **harness:** checkpoints see the shell's changes and survive a restart ([#147](https://github.com/Emirfs/Vidar/issues/147)) ([4fd42ba](https://github.com/Emirfs/Vidar/commit/4fd42ba6ee884d5aa3ff7b5b8066f087dafc311b))
+* **harness:** code mode, a program whose every tool call goes through the loop ([#142](https://github.com/Emirfs/Vidar/issues/142)) ([191cbaa](https://github.com/Emirfs/Vidar/commit/191cbaad96df85b82d7b42423eee30316f034df3))
+* **harness:** command rules: read-only commands run unasked, risky ones always ask (protocol 120) ([#141](https://github.com/Emirfs/Vidar/issues/141)) ([9b14962](https://github.com/Emirfs/Vidar/commit/9b149622ead3ac7bdd25e025e20ce1a64374d132))
+* **llm:** OpenAI GPT-5.6+ prompt-cache controls and keep-warm ([#145](https://github.com/Emirfs/Vidar/issues/145)) ([6cbaf92](https://github.com/Emirfs/Vidar/commit/6cbaf9260c9db3759d01fce09ad4c17ec5a0612d))
+* MCP servers as mounted tool groups of Vidar's agent (protocol 121) ([#139](https://github.com/Emirfs/Vidar/issues/139)) ([600d911](https://github.com/Emirfs/Vidar/commit/600d911c88fef7c2589a547f2afdbeb68a4524ca))
+
 ## [0.14.0](https://github.com/Emirfs/Vidar/compare/v0.13.3...v0.14.0) (2026-12-18)
 
 
