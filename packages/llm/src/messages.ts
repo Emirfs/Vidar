@@ -126,6 +126,14 @@ export interface Context {
    */
   cacheWarm?: boolean;
   /**
+   * How long the provider keeps this request's prompt in its cache, where the protocol lets the caller choose
+   * (Anthropic's Messages API). `long`, the default: an hour on a Claude subscription, where a chat's next
+   * message often comes more than five minutes later (API keys keep five minutes, whose writes cost less).
+   * `short`: five minutes, for a prompt sent again within minutes and then dropped (a helper's loop, a
+   * summary's draft and check). `none`: nothing is written, for a prompt sent once.
+   */
+  cacheLifetime?: "long" | "short" | "none";
+  /**
    * The prompt-cache key for a call whose prompt shares nothing with the rest of its session (a helper, a
    * review), so it does not land on the session's cache. Unset: the session id is the key.
    */

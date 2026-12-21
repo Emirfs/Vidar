@@ -1250,6 +1250,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           messages,
           tools: agent.tools.map((tool) => tool.definition),
           ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
+          // The draft and its check read the agent's cached prefix; what they add only the check reads again.
+          cacheLifetime: "short",
         },
         false,
         undefined,
@@ -1273,6 +1275,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const fresh = await callModel(
       agent,
       {
+        // A transcript on a fresh prompt is sent once: a cache entry would be written and never read.
+        cacheLifetime: "none",
         systemPrompt: SUMMARY_SYSTEM_PROMPT,
         // About four characters per token: the transcript may fill half the window.
         messages: [
@@ -1547,6 +1551,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         tools: agent.tools.map((tool) => tool.definition),
         ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
         ...(forced === undefined ? {} : { toolChoice: forced }),
+        // A helper's prompt is read again only by its own next calls, seconds apart, and dropped when it ends.
+        ...(live ? {} : { cacheLifetime: "short" as const }),
       });
       // What this call would carry, the tool results just added included: past the threshold it compacts
       // first, instead of finding out from the provider's refusal.

@@ -68,6 +68,7 @@ export class MemorySelector {
           sessionId: crypto.randomUUID(),
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]),
           context: {
+            cacheLifetime: "none",
             outputTokenLimit: 512,
             disallowRedirects: true,
             systemPrompt:
