@@ -6,7 +6,7 @@
  * pointer lights its line, and a chosen bot quiets the rest. Under the map, the goals board: the bots' goals to
  * do, in progress and done, dragged between columns where the goal's state allows it (`goalMoves`).
  *
- * The conversation and the chosen bot are tabs of the right panel (`CrewPanel.tsx`); on a phone the page
+ * The conversation and the chosen bot are views of the right panel (`CrewPanel.tsx`); on a phone the page
  * switches between Map, Conversation and Goals. Old links to the bots, the agent map and the agents'
  * conversations open here (`PaneView`).
  */
@@ -32,7 +32,7 @@ import { botHue, Face } from "./Face.tsx";
 import { msg, plural, t } from "./i18n.tsx";
 import { ChatIcon, ChipIcon, PauseIcon, PlusIcon } from "./icons.tsx";
 import { PageBack } from "./PageBack.tsx";
-import { publishPanelTabs, showPanelTab } from "./RightPanel.tsx";
+import { publishPanelViews, showPanelView } from "./panelViews.ts";
 import { type Request, useStore } from "./store.tsx";
 import { useAction, useNarrow, useNow } from "./ui.tsx";
 
@@ -61,10 +61,10 @@ export function CrewPage({ botId, thread }: { botId?: string | undefined; thread
   }, [thread, model]);
 
   const selected = workspace?.bots.find((bot) => bot.id === crew.selected);
-  // The conversation and the chosen bot are the panel's tabs while the page is on screen.
+  // The conversation and the chosen bot are the right panel's views while the page is on screen.
   useEffect(() => {
     if (narrow) return;
-    return publishPanelTabs("crew", [
+    return publishPanelViews("crew", [
       { id: CREW_TALK, label: t("Talk"), icon: <ChatIcon />, body: <CrewTalk /> },
       ...(selected
         ? [
@@ -75,7 +75,7 @@ export function CrewPage({ botId, thread }: { botId?: string | undefined; thread
               body: <CrewBot key={selected.id} botId={selected.id} />,
               onClose: () => {
                 selectBot(undefined);
-                showPanelTab(CREW_TALK);
+                showPanelView(CREW_TALK);
               },
             },
           ]
@@ -83,7 +83,7 @@ export function CrewPage({ botId, thread }: { botId?: string | undefined; thread
     ]);
   }, [narrow, selected?.id, selected?.name, selected]);
   useEffect(() => {
-    if (!narrow) showPanelTab(CREW_TALK);
+    if (!narrow) showPanelView(CREW_TALK);
   }, [narrow]);
 
   const choose = (id: string | undefined) => {
@@ -91,12 +91,12 @@ export function CrewPage({ botId, thread }: { botId?: string | undefined; thread
     selectBot(next);
     if (narrow) {
       if (next) setSegment("talk");
-    } else showPanelTab(next ? CREW_BOT : CREW_TALK);
+    } else showPanelView(next ? CREW_BOT : CREW_TALK);
   };
   const filter = (pair: string) => {
     filterPair(pair);
     if (narrow) setSegment("talk");
-    else showPanelTab(CREW_TALK);
+    else showPanelView(CREW_TALK);
   };
   const open = (key: string) => {
     openCard(key);

@@ -6332,7 +6332,7 @@ ul.schedule-check {
 
 /*
  * Flow panel (WorkflowPanel.tsx): the agent's plan, its tool calls per step, helpers and what it does now.
- * The right panel's Plan tab.
+ * A view of the right panel, opened from the plan line's Flow button.
  */
 
 .flow-panel {
@@ -17296,8 +17296,8 @@ body,
 }
 
 /* The plan above the composer stays small (RunView.tsx `Plan compact`): a thin head, one line a step, the
-   finished steps folded into one row, a step's proof or check on hover. The whole plan with its notes is
-   the right panel's Plan tab. */
+   finished steps folded into one row, a step's proof or check on hover. The tool calls under each step
+   are the Flow panel, opened from the plan's Flow button. */
 .conversation .plan summary {
   gap: 8px;
   padding: 5px 12px;

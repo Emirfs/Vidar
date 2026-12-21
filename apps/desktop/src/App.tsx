@@ -27,8 +27,9 @@ import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import { ConversationList } from "./Conversations.tsx";
 import { crewWaiting } from "./crewMap.ts";
 import { requestAddDevice, requestOpenDevice, showDeviceError } from "./DevicesPage.tsx";
-import { OpenDocDialog, reloadDocs } from "./DocView.tsx";
+import { DocPane, OpenDocDialog, reloadDocs } from "./DocView.tsx";
 import { onOpenFiles } from "./desktop.ts";
+import { docName } from "./docPath.ts";
 import { EscalationAlert } from "./EscalationAlert.tsx";
 import { botHue, chatFace, Face, moodOf } from "./Face.tsx";
 import { FileDrop } from "./FileDrop.tsx";
@@ -45,6 +46,7 @@ import {
   CloseIcon,
   CrewIcon,
   CubeIcon,
+  DocIcon,
   FieldIcon,
   HomeIcon,
   JiraIcon,
@@ -57,6 +59,7 @@ import {
   SidebarIcon,
   SpendIcon,
   Wordmark,
+  ZoomIcon,
 } from "./icons.tsx";
 import { IconButton, keyLabel, matchesCombo } from "./keys.tsx";
 import {
@@ -93,14 +96,16 @@ import { useNotifications } from "./notify.ts";
 import { PeekLayer } from "./Peek.tsx";
 import { unique } from "./paletteMatch.ts";
 import { paneBacks } from "./paneHistory.ts";
+import { publishPanelViews, showPanelView, togglePanel } from "./panelViews.ts";
 import { familyOf, PLACES } from "./places.ts";
 import { usePreferences } from "./preferences.ts";
 import { waitingPulls } from "./prSteps.ts";
 import { lookSocket } from "./pwa.ts";
-import { RightPanel, usePanelTabs, useRightPanel } from "./RightPanel.tsx";
+import { RightPanel, usePanel } from "./RightPanel.tsx";
 import { onRail } from "./railPlaces.ts";
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
 import { isSettingsPage, settingsPages, settingsView } from "./Settings.tsx";
+import { SideHome } from "./SideHome.tsx";
 import { markSeen } from "./seen.ts";
 import { combosFor, IN_TAURI, SHORTCUTS, type ShortcutId, shortcutCapture } from "./shortcuts.ts";
 import { ServiceProvider, useStore } from "./store.tsx";
@@ -129,6 +134,8 @@ import { describeView, type PaneActions, StatusBar, TabBar, TabBody } from "./Wo
 const activeTabStore: Pick<Storage, "getItem" | "setItem"> =
   WINDOW_LABEL === MAIN_WINDOW ? localStorage : sessionStorage;
 const ACTIVE_TAB_KEY = "vidar.activeTab";
+/** The right panel's view of a Markdown file opened beside the panes. */
+const SIDE_DOC = "file/doc";
 
 /**
  * The layout lives in the service, like Tern's daemon-owned sessions: every window shows the same tabs
@@ -511,8 +518,9 @@ function Shell() {
   const [menuOpen, setMenuOpen] = useState(false);
   /** The filter field above the conversations, opened by the list's search button. */
   const [searchOpen, setSearchOpen] = useState(false);
-  const panel = useRightPanel(narrow);
-  const panelTabs = usePanelTabs();
+  const panel = usePanel();
+  /** The Markdown file open in the right panel, beside whatever the panes show. */
+  const [sideDoc, setSideDoc] = useState<string>();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [newRunFor, setNewRunFor] = useState<{ cwd?: string }>();
   /** The account dialog: `{}` adds an account, `{ relogin }` logs in again to one. */
@@ -541,15 +549,8 @@ function Shell() {
   const panes = leaves(activeTab.root);
   const focused = panes.find((leaf) => leaf.id === activeTab.focus) ?? (panes[0] as PaneLeaf);
   const tabIndex = mine.indexOf(activeTab);
-  /** The Home board is on screen: the right panel leaves its Home tab out (and closes with nothing else). */
+  /** The Home board is on screen: the sidebar's Home summary stays small, the board already says it. */
   const homeShown = panes.some((leaf) => leaf.view.page === "home");
-  const panelShown = panel.open && (!homeShown || panelTabs.length > 0);
-  /** The strip's toggle and Ctrl+.: what they act on is the panel as seen, not its stored flag. */
-  const { close: closePanel, show: showPanel, tab: panelTab } = panel;
-  const togglePanel = useCallback(
-    () => (panelShown ? closePanel() : showPanel(panelTab)),
-    [panelShown, closePanel, showPanel, panelTab],
-  );
   /** The Home board, opened where the rail's Home opens it; set once `openFromSidebar` exists below. */
   const openHomeRef = useRef(() => {});
 
@@ -586,7 +587,7 @@ function Shell() {
   );
 
   /** Shows a document in a tab of its own, or the tab that already shows it. */
-  const openDoc = useCallback(
+  const openDocTab = useCallback(
     (path: string) => {
       const view: PaneView = { page: "doc", path };
       const existing = findView(layout, (v) => sameView(v, view));
@@ -597,16 +598,62 @@ function Shell() {
     [layout, openTab, update, showTab],
   );
 
+  /**
+   * Opens Markdown files: one opens in the right panel, beside what is on screen, as an artifact does (the
+   * tab that already shows it is shown instead); several at once get a tab each, since the panel shows one.
+   */
+  const openDocs = useCallback(
+    (paths: readonly string[]) => {
+      const [only] = paths;
+      if (paths.length !== 1 || only === undefined) {
+        for (const path of paths) openDocTab(path);
+        return;
+      }
+      if (findView(layout, (v) => sameView(v, { page: "doc", path: only }))) return openDocTab(only);
+      setSideDoc(only);
+      showPanelView(SIDE_DOC);
+    },
+    [layout, openDocTab],
+  );
+  const openDoc = useCallback((path: string) => openDocs([path]), [openDocs]);
+
+  // The document in the right panel is this window's to offer: it stays until it is closed.
+  useEffect(() => {
+    if (sideDoc === undefined) return;
+    const path = sideDoc;
+    const toTab = () => {
+      setSideDoc(undefined);
+      openDocTab(path);
+    };
+    return publishPanelViews(
+      "file",
+      [
+        {
+          id: SIDE_DOC,
+          label: docName(path),
+          icon: <DocIcon />,
+          wide: true,
+          actions: (
+            <IconButton label={t("Open in a tab")} onClick={toTab}>
+              <ZoomIcon />
+            </IconButton>
+          ),
+          body: <DocPane key={path} path={path} onOpenDoc={openDoc} />,
+          onClose: () => setSideDoc(undefined),
+        },
+      ],
+      false,
+    );
+  }, [sideDoc, openDocTab, openDoc]);
+
   // Files the OS hands the desktop app open once the service's layout is here, so no tab is added to a
   // layout the service would then replace.
-  const openDocRef = useRef(openDoc);
-  openDocRef.current = openDoc;
+  const openDocsRef = useRef(openDocs);
+  openDocsRef.current = openDocs;
   useEffect(() => {
     // The main window takes them; a window a tab was torn off into leaves them to it.
     if (!connected || WINDOW_LABEL !== MAIN_WINDOW) return;
-    return onOpenFiles((paths) => {
-      for (const path of paths) openDocRef.current(path);
-    });
+    return onOpenFiles((paths) => openDocsRef.current(paths));
   }, [connected]);
 
   // Releases (ADR 0044): only the main window looks for one, so torn-off tabs do not ask again.
@@ -815,7 +862,6 @@ function Shell() {
     openTab,
     selectTab,
     cycleSidebar,
-    togglePanel,
     preferences.shortcuts,
   ]);
 
@@ -981,7 +1027,7 @@ function Shell() {
             if (!ack.ok) openView({ page: "jira" }, here);
           }),
       });
-    if (panes.some((leaf) => leaf.view.page === "doc"))
+    if (sideDoc !== undefined || panes.some((leaf) => leaf.view.page === "doc"))
       list.push({ id: "reload-docs", title: t("Reload documents"), run: reloadDocs });
     if (workspace?.team.me.role !== "viewer")
       list.push({ id: "new-task", title: t("New task…"), run: () => setTaskDialog({}) });
@@ -1288,6 +1334,7 @@ function Shell() {
     focusedNav,
     owner,
     panes,
+    sideDoc,
   ]);
 
   /**
@@ -1545,6 +1592,18 @@ function Shell() {
         })
       : [];
 
+  // Home's summary at the foot of the list (the conversations', or the notes'): small until something waits.
+  const sideHome = (
+    <SideHome
+      current={focused.view.page === "home"}
+      boardShown={homeShown}
+      onOpen={(event) => openFromSidebar({ page: "home" }, event)}
+    />
+  );
+  // With the list out of sight (the sidebar hidden, a phone's drawer closed) the strip's sidebar button counts
+  // what waits; the rail's Home badge does while the rail shows.
+  const listHidden = narrow ? !menuOpen : sidebarMode === "none";
+
   return (
     <NavContext.Provider value={focusedNav}>
       <div className="shell" data-side={narrow ? "drawer" : sidebarMode}>
@@ -1574,6 +1633,7 @@ function Shell() {
                 onCloseMenu={() => setMenuOpen(false)}
                 onCollapse={() => setSidebarMode("rail")}
                 collapseCombo={combosFor("sidebar", preferences.shortcuts)[0]}
+                foot={sideHome}
               />
             ) : (
               (sidebarMode === "full" || narrow) && (
@@ -1612,6 +1672,7 @@ function Shell() {
                     onRenameDone={() => setRenamingChat(undefined)}
                     searching={searchOpen}
                   />
+                  {sideHome}
                 </div>
               )
             )}
@@ -1646,7 +1707,8 @@ function Shell() {
                 for (const leaf of panes) if (leaf.id !== focused.id) actions.close(activeTab, leaf.id);
             }}
             onSidebar={cycleSidebar}
-            panel={{ open: panelShown, waiting: waitingCount, onToggle: togglePanel }}
+            waiting={listHidden ? waitingCount : 0}
+            panel={{ open: panel.current !== undefined, some: panel.views.length > 0, onToggle: togglePanel }}
             onPaneOut={(paneId) => actions.toTab(activeTab, paneId)}
             onPin={(tabId, pinned) => update((current) => pinTab(current, tabId, pinned))}
             onNewWindow={narrow ? undefined : tearOff}
@@ -1658,7 +1720,7 @@ function Shell() {
           <div className="workspace-row">
             <TabBody tab={activeTab} actions={actions} narrow={narrow} />
             <NavContext.Provider value={sidebarNav}>
-              <RightPanel state={panel} homeShown={homeShown} />
+              <RightPanel />
             </NavContext.Provider>
           </div>
           <StatusBar onOpenHome={openHome} onOpenSpend={() => openFromSidebar({ page: "spend" })} />
@@ -1691,7 +1753,7 @@ function Shell() {
             onClose={() => setAccountDialog(undefined)}
           />
         )}
-        <FileDrop onOpenDoc={openDoc} />
+        <FileDrop onOpenDocs={openDocs} />
         {WINDOW_LABEL === MAIN_WINDOW && <UpdatePrompt />}
         <PeekLayer />
       </div>

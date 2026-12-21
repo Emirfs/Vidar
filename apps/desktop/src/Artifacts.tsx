@@ -1,19 +1,20 @@
 /**
- * Artifacts, as in Claude: what the agent made with its `artifact` tool. A card in the thread, the right
- * panel's Document tab with Preview and Code, versions, copy and download, and the Artifacts page that
+ * Artifacts, as in Claude: what the agent made with its `artifact` tool. A card in the thread opens it in
+ * the right panel (`ArtifactPanel`: Preview and Code, versions, copy, download, ✕), and the Artifacts page
  * lists them all. Pages and images preview in an iframe the service hosts (`artifact_preview`), so their
  * scripts run in an opaque origin and never in Vidar's own document.
  */
 import type { ArtifactSummary, ArtifactType, RunEvent } from "@vidar/protocol";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { openConversationView } from "./conversationViews.ts";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { ArtifactIcon, CheckIcon, CodeIcon, DocIcon, PickIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { showArtifactInPreview } from "./PreviewPane.tsx";
-import { openConversationTab } from "./panelTabs.ts";
 import { SERVICE_URL } from "./pwa.ts";
+import { PanelClose } from "./RightPanel.tsx";
 import { useStore } from "./store.tsx";
 
 export type ArtifactEvent = Extract<RunEvent, { kind: "artifact" }>;
@@ -47,7 +48,7 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Picks the artifact a conversation's (`chat:<id>` or `run:<id>`) Document tab shows; the latest when none. */
+/** Picks the artifact a conversation's (`chat:<id>` or `run:<id>`) document shows; the latest when none. */
 export function showArtifact(conversation: string, next: Shown | undefined): void {
   shown.set(conversation, next);
   snapshot = new Map(shown);
@@ -183,8 +184,9 @@ function ArtifactBody({ artifact, view }: { artifact: ArtifactEvent; view: "prev
 // --- Panel -------------------------------------------------------------------------------------------
 
 /**
- * The Document tab: the artifact picked (the latest made when none is), Preview or Code, its versions as
- * v1 v2 v3, copy, download, and the conversation's other artifacts at its foot.
+ * A conversation's document in the right panel: the artifact picked (the latest made when none is),
+ * Preview or Code, its versions as v1 v2 v3, copy, download and the panel's ✕ in one head, and the
+ * conversation's other artifacts at its foot.
  */
 export function ArtifactPanel({
   conversation,
@@ -271,6 +273,7 @@ export function ArtifactPanel({
         >
           <DownloadGlyph />
         </IconButton>
+        <PanelClose />
       </header>
       {versions.length > 1 && (
         <fieldset className="artifact-versions">
@@ -352,7 +355,7 @@ const DownloadGlyph = () => (
 
 // --- Card in the thread ------------------------------------------------------------------------------
 
-/** One version of an artifact in the thread: clicking it opens that version in the Document tab. */
+/** One version of an artifact in the thread: clicking it opens that version beside the chat. */
 export function ArtifactCard({
   conversation,
   artifact,
@@ -371,7 +374,7 @@ export function ArtifactCard({
       className="artifact-card"
       onClick={() => {
         showArtifact(conversation, { artifactId: artifact.artifactId, version });
-        openConversationTab(conversation, "doc");
+        openConversationView(conversation, "doc");
       }}
     >
       <span className="artifact-card-icon">
@@ -475,7 +478,7 @@ export function ArtifactsPage() {
                 className="artifact-tile"
                 onClick={(event) => {
                   showArtifact(key, { artifactId: item.artifactId });
-                  openConversationTab(key, "doc");
+                  openConversationView(key, "doc");
                   open(
                     item.conversation.kind === "chat"
                       ? { page: "chat", chatId: item.conversation.id }
