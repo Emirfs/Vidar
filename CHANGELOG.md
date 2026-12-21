@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.3](https://github.com/Emirfs/Vidar/compare/v0.16.2...v0.16.3) (2026-12-21)
+
+
+### Fixes
+
+* **llm:** no configuration_update items on a ChatGPT sign-in ([#171](https://github.com/Emirfs/Vidar/issues/171)) ([f310394](https://github.com/Emirfs/Vidar/commit/f31039499c814a3b9ea0a95cc117ca35481f05ad))
+
 ## [0.16.2](https://github.com/Emirfs/Vidar/compare/v0.16.1...v0.16.2) (2026-12-21)
 
 
