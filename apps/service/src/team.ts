@@ -424,6 +424,11 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   // The checks every conversation's agent has to pass (ADR 0041).
   gates_set: "owner",
   command_rules_set: "owner",
+  // MCP servers run commands on this computer and reach services with the owner's secrets (ADR 0051).
+  mcp_server_set: "owner",
+  mcp_server_approve: "owner",
+  mcp_server_delete: "owner",
+  mcp_server_check: "owner",
   // The tester bot's test Vidar and settings (ADR 0042): processes on this computer.
   tester_settings_set: "owner",
   tester_env: "owner",
@@ -473,6 +478,10 @@ const LOCAL_ONLY: Partial<Record<ClientRequest["type"], string>> = {
   // It reads the token file of this computer.
   jira_import_token_file: "The Jira token file is imported only from the computer Vidar runs on.",
   status_widget_set: "The status bar command is set only from the computer Vidar runs on.",
+  // A server is a command this computer runs, or an address its secrets are sent to.
+  mcp_server_set: "MCP servers are set only from the computer Vidar runs on.",
+  mcp_server_approve: "MCP servers are approved only from the computer Vidar runs on.",
+  mcp_server_delete: "MCP servers are removed only from the computer Vidar runs on.",
 };
 
 /** Engines that use this computer's own logins rather than Vidar's accounts. */

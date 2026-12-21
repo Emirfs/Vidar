@@ -77,6 +77,7 @@ import { HANDOVER_NUDGE, type Handover, handoverThreshold, handoverTool } from "
 import { afterCall, beforeCall, type HookRule, loadHooks, pathRules, pathsOf, ruleNote } from "./hooks.ts";
 import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
 import { MAIL_RULES, type MailAccess, mailTools } from "./mail.ts";
+import { type McpAccess, sessionMcpGroups } from "./mcp.ts";
 import { memoryTool, pinnedBlock } from "./memory.ts";
 import { type Notebook, notesSection, notesTool } from "./notes.ts";
 import { absolutePath, ToolError } from "./paths.ts";
@@ -243,6 +244,8 @@ export interface AgentStart {
   cad?: CadAccess;
   /** Web pages in the preview pane beside the conversation (ADR 0026), through the ui_* tools. */
   ui?: UiAccess;
+  /** The owner's MCP servers (ADR 0051): one mounted group each, their tool lists as at the session's start. */
+  mcp?: McpAccess;
   /** Added to the system prompt, e.g. which device a device's chat is about. */
   context?: string;
   /** The user's persistent memory, offered to the session's own agent through the memory tool. */
@@ -2022,15 +2025,17 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
               ),
             ]
           : []),
+        ...sessionMcpGroups(session.mcp, session.cwd),
       ];
   /**
    * The groups declared for the whole session: all without `toolGroups`; else those it names and those the
    * history called by name. The others stay mounted (`load_tools`, `call_tool`), so the tool list and the
-   * system prompt never change mid-session and the prompt cache holds (ADR 0028).
+   * system prompt never change mid-session and the prompt cache holds (ADR 0028). MCP servers' groups are
+   * always mounted: their tools are the owner's to add and remove at any time (ADR 0051).
    */
   const declared = new Set<ToolGroupName>(
     session.toolGroups === undefined
-      ? groups.map(({ name }) => name)
+      ? groups.flatMap(({ name }) => (name.startsWith("mcp_") ? [] : [name]))
       : [...session.toolGroups, ...groupsUsed(session.history ?? [], groups)],
   );
   const mountedGroups = groups.filter(({ name }) => !declared.has(name));
@@ -2517,6 +2522,7 @@ export type RunExtras = Pick<
   | "field"
   | "cad"
   | "ui"
+  | "mcp"
   | "toolGroups"
   | "archive"
   | "vidar"
@@ -2551,6 +2557,7 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
         field,
         cad,
         ui,
+        mcp,
         toolGroups,
         archive,
         vidar,
@@ -2580,6 +2587,7 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
           ...(field === undefined ? {} : { field }),
           ...(cad === undefined ? {} : { cad }),
           ...(ui === undefined ? {} : { ui }),
+          ...(mcp === undefined ? {} : { mcp }),
           ...(toolGroups === undefined ? {} : { toolGroups }),
           ...(archive === undefined ? {} : { archive }),
           ...(planReminders === undefined ? {} : { planReminders }),

@@ -94,6 +94,14 @@ export {
   type MailQuery,
   untrustedMail,
 } from "./mail.ts";
+export type {
+  McpAccess,
+  McpCallResult,
+  McpContent,
+  McpServerTools,
+  McpToolInfo,
+  McpTrust,
+} from "./mcp.ts";
 export { memoryTool } from "./memory.ts";
 export type { BoardAccess, BoardExportFormat, BoardInfo, BoardPictureView, BoardState } from "./pcb.ts";
 export { DEFAULT_PLAN_REMINDERS, PLAN_REMINDERS_MAX, type PlanReminderSettings } from "./plan-reminders.ts";

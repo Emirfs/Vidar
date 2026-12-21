@@ -18,6 +18,7 @@ import type { GithubAccess } from "./github.ts";
 import type { Handover } from "./handover.ts";
 import type { JiraAccess } from "./jira.ts";
 import type { MailAccess } from "./mail.ts";
+import type { McpAccess } from "./mcp.ts";
 import type { PlanReminderSettings } from "./plan-reminders.ts";
 import type { TesterAccess } from "./tester.ts";
 import type { ToolGroupName } from "./tool-groups.ts";
@@ -67,6 +68,8 @@ export interface ChatStart {
   cad?: CadAccess;
   /** Web pages in the preview pane beside the chat (ADR 0026), for the ui_* tools; owner only. */
   ui?: UiAccess;
+  /** The owner's MCP servers (ADR 0051), each a mounted tool group; owner only. */
+  mcp?: McpAccess;
   /** Tool groups declared from the start; the others stay mounted behind `load_tools` (ADR 0028). All when not given. */
   toolGroups?: readonly ToolGroupName[];
   /** Where shortened parts of the conversation are kept word for word (ADR 0028); in memory when not given. */
@@ -108,6 +111,7 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       ...(chat.field ? { field: chat.field } : {}),
       ...(chat.cad ? { cad: chat.cad } : {}),
       ...(chat.ui ? { ui: chat.ui } : {}),
+      ...(chat.mcp ? { mcp: chat.mcp } : {}),
       ...(chat.toolGroups ? { toolGroups: chat.toolGroups } : {}),
       ...(chat.archive ? { archive: chat.archive } : {}),
       ...(chat.handover ? { handover: chat.handover } : {}),

@@ -569,6 +569,14 @@ _Avoid_: loading a group into the tool list (the first design, which broke the c
 The agent's `run_code` tool (ADR 0058): a short JavaScript program that calls the agent's own tools through `tools.<name>(args)` and prints what it keeps. Only the printed output enters the conversation; every call the program makes is a normal call of the loop, with its checks, approvals and timeline entry.
 _Avoid_: eval, sandbox (it is not one beyond having nothing but the tools)
 
+**MCP server**:
+A program or web address that offers tools over the Model Context Protocol. The owner adds his own in Settings › Agent; each is a mounted tool group `mcp_<server>` of his chats and runs (ADR 0051). Its *trust* decides approval: every tool asks (default), the tools it marks read-only run unasked, or every tool runs unasked.
+_Avoid_: plugin, extension
+
+**Project server**:
+An MCP server a folder's `.mcp.json` proposes. It waits for the owner's approval, which holds for the definition as it was approved; an edited definition waits again. Opening a folder never starts one.
+_Avoid_: trusted project
+
 **Prompt cache**:
 The provider's copy of a request's beginning (tools, system prompt, earlier messages), read back on the next call at a twentieth to a tenth of the price. Any change in that beginning has everything after it written again at 1.25× (2× for the one-hour entry a Claude subscription uses).
 

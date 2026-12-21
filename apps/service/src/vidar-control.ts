@@ -64,6 +64,10 @@ const NEVER: ReadonlyMap<string, string> = new Map([
     "machine_consult_set",
     "machine_task_set",
     "status_widget_set",
+    "mcp_server_set",
+    "mcp_server_approve",
+    "mcp_server_delete",
+    "mcp_server_check",
   ].map(
     (type) =>
       [

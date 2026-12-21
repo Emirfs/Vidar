@@ -1358,6 +1358,9 @@ before it is built and checked in the installed app. No new pages are added duri
    pending: `cacheReadTokens` of a real OpenAI chat's refresh.
    Code mode (ADR 0058): built; `run_code` runs a program whose every tool call goes through the loop's
    checks and approvals. Demo pending: a real model using it in a chat on the installed app.
+   The MCP client (ADR 0051) is built; the owner's stdio and streamable HTTP servers are mounted tool groups, a
+   project's `.mcp.json` waits for his approval. Demo pending: a real server's tool used in a chat on the
+   installed app.
 5. Ideas from Tern:
    - the phone stays quiet while the owner is at the computer, and approvals can be answered from the
      lock screen;
