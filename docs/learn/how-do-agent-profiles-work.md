@@ -27,9 +27,9 @@ Review the change the user names. Point out bugs first, then risks.
 ```
 
 The part between the `---` lines is the **front matter**; everything in it is optional. The name is the
-file name (`reviewer.md` → `reviewer`) unless `name:` says otherwise. The text below is added to the
-agent's system prompt, under a heading with the profile's name, while the profile is in use. A file
-without front matter is all instructions.
+file name (`reviewer.md` → `reviewer`) unless `name:` says otherwise. The text below reaches the agent
+under a heading with the profile's name, in the context reminder in front of the message that starts using
+the profile (ADR 0062). A file without front matter is all instructions.
 
 ## 2. Reading the files: strict on purpose
 `packages/harness/src/profiles.ts` reads both folders (`loadProfiles`). Its parser understands only a
@@ -105,7 +105,7 @@ profile it started with even if the file changes later. Runs from before keep th
 `run_profile:<runId>`, still read.
 
 ## 6. What the loop does with it
-`engine.ts` applies the turn's profile when the turn starts: its instructions join the system prompt, its
+`engine.ts` applies the turn's profile when the turn starts: its instructions go in the context reminder, its
 `model` replaces the session's model for that turn, `tools` narrows the tool list (`ask` and `context_get`
 always stay), and `advisor`/`prewalk` switch those features on (see "What does the advisor do?").
 

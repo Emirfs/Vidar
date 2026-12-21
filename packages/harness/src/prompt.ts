@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { release } from "node:os";
 import type { RuleFile, Skill } from "./context.ts";
 import { SHELL_NAME } from "./shell.ts";
@@ -7,20 +8,31 @@ import type { AgentProfile } from "./turn.ts";
 export interface PromptContext {
   rules: readonly RuleFile[];
   skills: readonly Skill[];
-  /** The user switched approvals to YOLO for this turn: the agent works without asking. */
-  autonomous?: boolean;
-  /** The user chose plan mode (ADR 0041 §3): the turn only reads, plans and asks. */
-  planning?: boolean;
 }
 
+/** How the user's approvals work this turn: always-ask, YOLO, or plan mode (ADR 0041 §3). */
+export type ApprovalMode = "ask" | "yolo" | "plan";
+
+/** The calendar day a reminder names. */
+export const dateOf = (now: Date): string => now.toISOString().slice(0, 10);
+
+/** What never changes while the service runs: the computer and its shell. */
+const COMPUTER = [
+  `Operating system: ${process.platform} ${release()}`,
+  `Shell used by the shell tool: ${SHELL_NAME}`,
+];
+
 function environment(root: string, now: Date): string[] {
-  return [
-    `Working directory: ${root}`,
-    `Operating system: ${process.platform} ${release()}`,
-    `Shell used by the shell tool: ${SHELL_NAME}`,
-    `Today's date: ${now.toISOString().slice(0, 10)}`,
-  ];
+  return [`Working directory: ${root}`, ...COMPUTER, `Today's date: ${dateOf(now)}`];
 }
+
+/**
+ * Where the main agent learns its surroundings. Its system prompt and tools stay the same bytes for the whole
+ * conversation, so the provider's prompt cache holds (ADR 0062); what can change arrives as a context
+ * reminder in front of a user message (`contextReminder`).
+ */
+const REMINDER_RULE =
+  "- A <system-reminder> in front of a user message tells you the working directory, today's date, the approval mode and the agent profile, and later what changed in them. The latest one holds.";
 
 const TOOL_RULES = [
   "Rules for tools:",
@@ -62,13 +74,13 @@ const LOOP_RULES = [
 ];
 
 /** How the agent treats approvals and questions: supervised by default, on its own in YOLO. */
-function autonomyRules(autonomous: boolean | undefined, planning?: boolean): string[] {
-  if (planning)
+function autonomyRules(mode: ApprovalMode): string[] {
+  if (mode === "plan")
     return [
       "- The user chose plan mode: nothing that changes files, runs commands or acts outside this computer runs in this turn; such calls are refused. The user approves your plan before anything changes.",
       "- Research first: read the code the request touches and find every place it reaches. Then write the whole plan with the todo tool, each step with its surfaces and a check, ask with the ask tool what only the user can decide, and end your turn with a short summary of the plan and anything you are unsure of.",
     ];
-  return autonomous
+  return mode === "yolo"
     ? [
         "- The user switched on YOLO: tools that change files or run commands run at once, without approval. They want the work done end to end without being asked.",
         "- Do not ask questions or stop for confirmation. When something is open, pick the most reasonable option, say in your answer what you chose, and go on. Use the ask tool only when the next step would destroy data the request does not cover or reach outside this computer (send, publish, pay).",
@@ -104,23 +116,84 @@ export function profileSection(profile: AgentProfile | undefined): string[] {
 }
 
 /**
- * The system prompt of a run's own agent. `tools` names the agent's tools this turn: rules for optional
- * ones (notes, rewind, memory) appear only when they are there.
+ * What the conversation has been told of its surroundings. The loop journals it with each change
+ * (`{kind:"reminded"}`), so a restored session builds the same system prompt and tells only what changed.
  */
-export function systemPrompt(
-  root: string,
-  now: Date,
-  context: PromptContext,
-  tools: readonly string[] = [],
-): string {
+export interface ToldContext {
+  /** The folder whose rules and skills the system prompt carries: where the conversation started. */
+  root: string;
+  cwd?: string;
+  date?: string;
+  mode?: ApprovalMode;
+  /** The profile told last (`profileKey`); missing or "": none. */
+  profile?: string;
+}
+
+/** A short key for a profile and its instructions, so the journal notices a change without holding them. */
+export function profileKey(profile: AgentProfile | undefined): string {
+  if (profile === undefined) return "";
+  return createHash("sha256")
+    .update(`${profile.name}\n${profile.instructions.trim()}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/**
+ * What one context reminder tells, each part only when the conversation has not heard it yet (ADR 0062).
+ * `folder`: the working directory's rules and skills, which replace the system prompt's after a `cd`;
+ * `null` when the agent is back where the system prompt's apply. `profile`: `null` when a profile ended.
+ */
+export interface ReminderParts {
+  cwd?: string;
+  folder?: PromptContext | null;
+  date?: string;
+  mode?: ApprovalMode;
+  profile?: AgentProfile | null;
+  /** The chat has no topic yet (`topicReminder`). */
+  topic?: string;
+}
+
+/** A context reminder put in front of a user message, or undefined when there is nothing to tell. */
+export function contextReminder(parts: ReminderParts): string | undefined {
+  const lines: string[] = [];
+  if (parts.cwd !== undefined) lines.push(`Working directory: ${parts.cwd}`);
+  if (parts.date !== undefined) lines.push(`Today's date: ${parts.date}`);
+  if (parts.folder === null) lines.push("The rules and skills in the system prompt apply here again.");
+  else if (parts.folder !== undefined) {
+    const sections = contextSections(parts.folder);
+    lines.push(
+      sections.length === 0
+        ? "This folder has no rules or skills of its own: those in the system prompt do not apply here."
+        : "This folder's rules and skills replace those in the system prompt while you work here:",
+      ...sections,
+    );
+  }
+  if (parts.mode !== undefined) lines.push("Approval mode:", ...autonomyRules(parts.mode));
+  if (parts.profile === null)
+    lines.push("No agent profile is in use now: earlier profile instructions no longer apply.");
+  else if (parts.profile !== undefined) {
+    const section = profileSection(parts.profile);
+    lines.push(...(section.length > 0 ? section.slice(1) : [`Agent profile: ${parts.profile.name}`]));
+  }
+  if (parts.topic !== undefined) lines.push(parts.topic);
+  if (lines.length === 0) return undefined;
+  return ["<system-reminder>", ...lines, "</system-reminder>"].join("\n");
+}
+
+/**
+ * The system prompt of a run's own agent. `tools` names the agent's tools this turn: rules for optional
+ * ones (notes, rewind, memory) appear only when they are there. It holds nothing that changes during the
+ * conversation: the working directory, date, approval mode and profile come as context reminders.
+ */
+export function systemPrompt(context: PromptContext, tools: readonly string[] = []): string {
   return [
-    "You are Vidar's coding agent. You work on the user's computer with tools, starting in the working directory below; any folder on the computer is within reach.",
+    "You are Vidar's coding agent. You work on the user's computer with tools, starting in the working directory a system reminder names; any folder on the computer is within reach.",
     "",
-    ...environment(root, now),
+    ...COMPUTER,
     "",
     ...TOOL_RULES,
     ...LOOP_RULES,
-    ...autonomyRules(context.autonomous, context.planning),
+    REMINDER_RULE,
     ...tools.flatMap((name) => FEATURE_RULES[name] ?? []),
     "- Finish with a short answer for the user: what you did and anything they must check.",
     ...contextSections(context),
@@ -128,24 +201,19 @@ export function systemPrompt(
 }
 
 /** The system prompt of a chat: the same agent and tools, talking with the user in the chat's folder. */
-export function chatPrompt(
-  root: string,
-  now: Date,
-  context: PromptContext,
-  tools: readonly string[] = [],
-): string {
+export function chatPrompt(context: PromptContext, tools: readonly string[] = []): string {
   return [
     "You are Vidar's assistant, chatting with its user on their own computer.",
-    "You can work on their computer through your tools, starting in this chat's folder (the working directory below) and reaching any other folder on the computer: read and search files, edit, write, move and delete them, run shell commands, search the web and fetch pages, and ask language servers about code.",
+    "You can work on their computer through your tools, starting in this chat's folder (the working directory a system reminder names) and reaching any other folder on the computer: read and search files, edit, write, move and delete them, run shell commands, search the web and fetch pages, and ask language servers about code.",
     "Use tools when the request needs them; answer directly when it does not.",
     "Answer in the language the user writes in. Be direct and concise unless asked for depth.",
     "Format with Markdown when it helps: lists, tables, fenced code blocks with a language.",
     "",
-    ...environment(root, now),
+    ...COMPUTER,
     "",
     ...TOOL_RULES,
     ...LOOP_RULES,
-    ...autonomyRules(context.autonomous, context.planning),
+    REMINDER_RULE,
     ...tools.flatMap((name) => FEATURE_RULES[name] ?? []),
     ...contextSections(context),
   ].join("\n");

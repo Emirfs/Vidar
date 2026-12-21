@@ -10,7 +10,9 @@
  * - After 12 tool calls that changed something without a plan update, a hidden nudge asks the agent to mark
  *   what it finished; at most twice until the plan changes.
  * - With `firstPlan`, the first message of a conversation must start with a `todo` call that covers the
- *   whole request; the loop also forces the tool where the provider allows.
+ *   whole request. The message asks for it (`FIRST_PLAN`); the loop does not force the tool with
+ *   `tool_choice`, since a choice that changes between calls rewrites the provider's message cache, and one
+ *   that stays forced for the whole message would never let the turn end (ADR 0062).
  */
 import type { TodoItem } from "@vidar/protocol";
 

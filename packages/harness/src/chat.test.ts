@@ -209,12 +209,19 @@ test("a chat starts idle and its agent reads a file in the chat's folder without
   for (const name of ["read", "grep", "glob", "edit", "write", "shell", "todo", "ask", "task", "skill"]) {
     expect(tools).toContain(name);
   }
-  expect(first?.context.systemPrompt).toContain(folder);
+  expect(userText(first?.context.messages[0])).toContain(`Working directory: ${folder}`);
   expect(first?.context.systemPrompt).toContain("through your tools");
   expect(first?.context.systemPrompt).not.toContain("no tools");
   expect(first?.sessionId).toBe("chat-1");
   expect(resultText(second?.context.messages.at(-1))).toContain("alpha");
-  expect(store.history.map((item) => item.role)).toEqual(["user", "assistant", "context", "assistant"]);
+  // What the agent was told of its surroundings is a context row too (ADR 0062).
+  expect(store.history.map((item) => item.role)).toEqual([
+    "context",
+    "user",
+    "assistant",
+    "context",
+    "assistant",
+  ]);
   expect(store.history.at(-1)?.text).toBe("It starts with alpha.");
 });
 
@@ -470,7 +477,9 @@ test("clear drops the conversation, plan and notes; the next message starts fres
   await store.idle(3);
   const fresh = requests[2]?.context;
   expect(fresh?.messages).toHaveLength(1);
-  expect(userText(fresh?.messages[0])).toBe("Hello again.");
+  // A cleared conversation hears its surroundings again, as a new one does.
+  expect(userText(fresh?.messages[0])).toContain(`Working directory: ${folder}`);
+  expect(userText(fresh?.messages[0])).toEndWith("</system-reminder>\n\nHello again.");
   expect(fresh?.systemPrompt).not.toContain("Goal: old.");
   await handle.stop();
 
@@ -561,8 +570,8 @@ test("rewind replaces the turn's exploration with the report, for the model and 
   const messages = requests[2]?.context.messages ?? [];
   expect(messages).toHaveLength(1);
   const text = userText(messages[0]);
-  expect(text).toStartWith(
-    "What is in note.txt?\n\n[You rewound your exploration of this turn. Your report:]\nnote.txt starts with alpha.\n(The exploration is archived as ctx:",
+  expect(text).toContain(
+    "</system-reminder>\n\nWhat is in note.txt?\n\n[You rewound your exploration of this turn. Your report:]\nnote.txt starts with alpha.\n(The exploration is archived as ctx:",
   );
   // The archived exploration comes back word for word.
   const ref = /ctx:[0-9a-f]+/.exec(text)?.[0] ?? "";
@@ -830,12 +839,15 @@ test("a profile sets the turn's tools, instructions and model for that turn only
   const [first, , second] = requests;
   // `ask` always stays, and `context_get`: what the loop archives must stay within reach.
   expect(first?.context.tools?.map((tool) => tool.name)).toEqual(["read", "ask", "context_get"]);
-  expect(first?.context.systemPrompt).toContain("## Agent profile: lean\n\nAnswer in one word.");
+  // The profile's instructions come as a context reminder; the system prompt never names a profile.
+  expect(userText(first?.context.messages[0])).toContain("## Agent profile: lean\n\nAnswer in one word.");
+  expect(first?.context.systemPrompt).not.toContain("Agent profile");
   expect(first?.context.systemPrompt).not.toContain("notes tool");
   expect(first?.model).toBe("faux/other");
   expect(second?.model).toBe("faux/faux-1");
   expect(second?.context.tools?.map((tool) => tool.name)).toContain("notes");
   expect(second?.context.systemPrompt).not.toContain("Agent profile");
+  expect(userText(second?.context.messages.at(-1))).toContain("No agent profile is in use now");
 });
 
 test("mounted tool groups run through call_tool while the tool list and system prompt stay the same", async () => {
@@ -1096,7 +1108,7 @@ test("an answer that asks the user something ends the turn even with open steps"
   expect(requests).toHaveLength(2);
 });
 
-test("the first message of a chat forces a plan; a question or a later message does not", async () => {
+test("the first message of a chat asks for a plan; a question or a later message does not", async () => {
   const first = openChat([
     scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Add the login page", status: "done" }] })),
     scriptedAnswer("Done."),
@@ -1104,37 +1116,20 @@ test("the first message of a chat forces a plan; a question or a later message d
   ]);
   first.handle.send("Add a login page.");
   await first.store.idle(2);
-  expect(first.requests[0]?.context.toolChoice).toBe("todo");
   expect(userText(first.requests[0]?.context.messages.at(-1))).toContain("You MUST call todo first");
-  // Only the first model call of the turn is forced.
-  expect(first.requests[1]?.context.toolChoice).toBeUndefined();
   first.handle.send("Also make the button blue.");
   await first.store.idle(3);
-  expect(first.requests[2]?.context.toolChoice).toBeUndefined();
+  expect(userText(first.requests[2]?.context.messages.at(-1))).not.toContain("You MUST call todo first");
+  // The plan is asked for in the message alone: a tool_choice that changed between calls would rewrite
+  // the provider's message cache (ADR 0062).
+  expect(first.requests.map((request) => request.context.toolChoice)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+  ]);
 
   const asking = openChat([scriptedAnswer("It is a Bun service.")]);
   asking.handle.send("What does this repo do?");
   await asking.store.idle(2);
-  expect(asking.requests[0]?.context.toolChoice).toBeUndefined();
-});
-
-test("a model that refuses a forced tool choice gets the same call again without it, and no error", async () => {
-  const refused = scriptedAnswer([], {
-    stopReason: "error",
-    errorMessage:
-      '400 Bad Request {"type":"error","error":{"type":"invalid_request_error","message":"tool_choice: type \\"tool\\" and \\"any\\" are not supported for this model."}}',
-  });
-  const { handle, store, requests } = openChat([
-    refused,
-    scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Add the login page", status: "done" }] })),
-    scriptedAnswer("Done."),
-  ]);
-  handle.send("Add a login page.");
-  await store.idle(2);
-  expect(requests[0]?.context.toolChoice).toBe("todo");
-  // The retry carries the same messages, with the plan rule, but forces nothing.
-  expect(requests[1]?.context.toolChoice).toBeUndefined();
-  expect(userText(requests[1]?.context.messages.at(-1))).toContain("You MUST call todo first");
-  expect(JSON.stringify(store.events)).not.toContain("tool_choice");
-  expect(store.events.some((event) => event.kind === "message" && event.text === "Done.")).toBe(true);
+  expect(userText(asking.requests[0]?.context.messages.at(-1))).not.toContain("You MUST call todo first");
 });

@@ -13,15 +13,12 @@ When a conversation gets its first message, the loop checks a few things:
 - the message is not a plain question or exclamation (it does not end with `?` or `!`).
 
 If all three hold, the loop adds an instruction to the message: call `todo` first, with one step for each
-thing asked, from investigation to verification (`FIRST_PLAN`). It also sets `toolChoice: "todo"` on that
-first model call. `packages/llm` turns that into each provider's own field: `tool_choice` for Anthropic and
-OpenAI, `toolConfig` for Gemini. Anthropic and DeepSeek refuse a forced tool while thinking is on. With
-those two the call goes unforced, and the instruction alone has to do the job.
-
-Some models refuse a forced tool even without thinking: Claude Opus 5.5 answers `400 … tool_choice … not
-supported for this model`. When an error names `tool_choice` on a forced call, the loop sends the same call
-again without it (`callUnforced` in `engine.ts`). It also stops forcing for the rest of that conversation.
-The user sees no error; the instruction in the message still asks for the plan.
+thing asked, from investigation to verification (`FIRST_PLAN`). The instruction alone does the job: the loop
+does not force the tool with `toolChoice` (ADR 0062). It once forced `todo` on the first call and dropped it
+on the next, but on Anthropic a `tool_choice` that changes between calls writes the cached messages again.
+Keeping it forced for the whole message is no answer either: the model could never end its turn. With
+thinking on, or on models that refuse a forced tool (Claude Opus 5.5), the instruction was already all
+there was.
 
 ## 2. Stopping with open steps brings a reminder
 

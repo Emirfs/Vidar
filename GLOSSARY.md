@@ -482,7 +482,7 @@ The todo list a run's agent keeps for its current work. It has one place: the li
 _Avoid_: tasks (a task is F5's unit of work)
 
 **Plan reminder**:
-What the loop sends the agent when it tries to end a turn with open steps of its plan: the open steps, so it goes on with them. At most the owner's chosen number per message, one for a bot; never after an answer that asks the user something. The thread shows each one; Settings › Agent › Behaviour › Plan reminders also turns on the forced first plan of a new conversation.
+What the loop sends the agent when it tries to end a turn with open steps of its plan: the open steps, so it goes on with them. At most the owner's chosen number per message, one for a bot; never after an answer that asks the user something. The thread shows each one; Settings › Agent › Behaviour › Plan reminders also turns on the forced first plan of a new conversation: its first message must start with a plan, asked for in the message, never with a forced `tool_choice` (ADR 0062).
 _Avoid_: todo nag, nudge (a nudge is the hidden mid-run note to update the plan)
 
 **Gate**:
@@ -579,6 +579,10 @@ _Avoid_: trusted project
 
 **Prompt cache**:
 The provider's copy of a request's beginning (tools, system prompt, earlier messages), read back on the next call at a twentieth to a tenth of the price. Any change in that beginning has everything after it written again at 1.25× (2× for the one-hour entry a Claude subscription uses).
+
+**Context reminder**:
+A `<system-reminder>` block the loop puts in front of a user message to tell the agent its surroundings and what changed in them: working directory, today's date, approval mode, agent profile, the rules and skills of a folder it moved to with `cd`, and a chat's missing topic. It stands in for lines that would otherwise change the system prompt, which stays the same bytes for the whole conversation so the prompt cache holds (ADR 0062). It is stored with the message, so a restored conversation sends it again as it was.
+_Avoid_: system prompt update, notice (a notice is a desktop notification)
 
 **Keep-warm**:
 A chat's setting (off, 30 minutes to 4 hours) that keeps its prompt cache from expiring while the user is away: shortly before the entry expires, the agent sends its latest request again with no answer, which costs a cache read. It stops by itself once that costs more than writing the cache again. It works where the provider documents an entry's lifetime and that a read renews it: Anthropic (5 minutes or an hour) and OpenAI GPT-5.6 and later (30 minutes, ADR 0057).

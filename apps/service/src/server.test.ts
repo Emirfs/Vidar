@@ -610,7 +610,9 @@ test("the owner's plan reminders are in the state, change from the app, and shap
   // A chat's agent reads them at its turn: the first message must start with a plan.
   await client.request({ type: "chat_create", model: "fake/echo-1", text: "Add a login page." });
   await client.next("chat_message", (m) => m.message.role === "assistant");
-  expect(calls.at(-1)?.context.toolChoice).toBe("todo");
+  // Asked in the message alone: a forced tool_choice would rewrite the message cache (ADR 0062).
+  expect(String(calls.at(-1)?.context.messages.at(-1)?.content)).toContain("You MUST call todo first");
+  expect(calls.at(-1)?.context.toolChoice).toBeUndefined();
   client.close();
 });
 
@@ -687,8 +689,10 @@ test("approving a chat's proposed plan sends the app's words in the mode picked"
     (m) => m.message.role === "assistant" && m.message.text === "Building it.",
   );
   expect(calls.at(-1)?.context.messages.at(-1)?.content).toContain("Plan onaylandı.");
-  expect(calls.at(-1)?.context.systemPrompt).not.toContain("The user chose plan mode");
-  expect(calls.at(-2)?.context.systemPrompt).toContain("The user chose plan mode");
+  // The mode is told in front of the message that changed it; the system prompt stays (ADR 0062).
+  expect(calls.at(-1)?.context.messages.at(-1)?.content).not.toContain("The user chose plan mode");
+  expect(calls.at(-2)?.context.messages.at(-1)?.content).toContain("The user chose plan mode");
+  expect(calls.at(-1)?.context.systemPrompt).toBe(calls.at(-2)?.context.systemPrompt as string);
   expect(
     await client.request({ type: "chat_plan_approve", chatId: "gone", approvals: "yolo" }),
   ).toMatchObject({
@@ -707,8 +711,9 @@ test("a chat answers, continues with its whole history, survives reopening, and 
   const chatId = created.createdId;
   expect(created.ok).toBe(true);
 
+  // Seq 2 is the hidden row of what the agent was told of its surroundings (ADR 0062).
   expect((await client.next("chat_message", (m) => m.message.role === "assistant")).message).toMatchObject({
-    seq: 2,
+    seq: 3,
     text: "echo: Hello\nmore (1)",
     model: "fake/echo-1",
   });
@@ -725,7 +730,7 @@ test("a chat answers, continues with its whole history, survives reopening, and 
 
   expect(await client.request({ type: "chat_send", chatId, text: "again" })).toMatchObject({ ok: true });
   // The second call carried the first question, its answer and the new message.
-  expect((await client.next("chat_message", (m) => m.message.seq === 4)).message.text).toBe(
+  expect((await client.next("chat_message", (m) => m.message.seq === 5)).message.text).toBe(
     "echo: again (3)",
   );
 
@@ -765,7 +770,8 @@ test("a chat message carries images and text files to the model, and the stored 
   expect(first.message.attachments).toEqual([{ kind: "image", name: "ekran.png" }]);
   await client.next("state", (s) => s.state.chats[0]?.status === "idle");
   expect(calls.at(-1)?.context.messages.at(-1)?.content).toEqual([
-    { type: "text", text: "What is on the screen?" },
+    // The first message opens with the context reminder (ADR 0062).
+    { type: "text", text: expect.stringContaining("</system-reminder>\n\nWhat is on the screen?") },
     { type: "text", text: "[image: ekran.png]" },
     { type: "image", data: pixel, mimeType: "image/png" },
   ]);
@@ -780,7 +786,8 @@ test("a chat message carries images and text files to the model, and the stored 
   ).toMatchObject({ ok: true });
   await client.next("chat_message", (m) => m.message.text.startsWith("echo: Compare"));
   expect(calls.at(-1)?.context.messages.at(-1)?.content).toEqual([
-    { type: "text", text: "Compare with the log." },
+    // The chat still has no topic: the reminder asks for one again.
+    { type: "text", text: expect.stringContaining("</system-reminder>\n\nCompare with the log.") },
     { type: "text", text: '<file name="seri-log.txt">\nI (120) wifi: connected\n</file>' },
   ]);
 
@@ -795,6 +802,7 @@ test("a chat message carries images and text files to the model, and the stored 
   ).toMatchObject({ ok: true });
   await client.next("chat_message", (m) => m.message.text.startsWith("echo: [image: router.png]"));
   expect(calls.at(-1)?.context.messages.at(-1)?.content).toEqual([
+    { type: "text", text: expect.stringMatching(/^<system-reminder>\n[\s\S]*<\/system-reminder>$/) },
     { type: "text", text: "[image: router.png]" },
     { type: "image", data: pixel, mimeType: "image/png" },
   ]);
@@ -1202,7 +1210,7 @@ test("a chat's agent reads freely, writes after approval, undoes the turn, and r
   ]);
   expect(replayed[2]).toMatchObject({ toolCallId: "r1", isError: false });
   expect(replayed[6]?.content).toContain("undid");
-  expect(calls.at(-1)?.context.systemPrompt).toContain(realpathSync.native(folder));
+  expect(replayed[0]?.content).toContain(`Working directory: ${realpathSync.native(folder)}`);
   later.close();
 });
 
