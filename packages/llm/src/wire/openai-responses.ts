@@ -3,11 +3,14 @@
  * GitHub Copilot for GPT models. Docs: https://platform.openai.com/docs/api-reference/responses-streaming
  *
  * Vidar sends `store: false`, so OpenAI keeps nothing between calls: reasoning comes back encrypted
- * (`reasoning.encrypted_content`) and is replayed from the message's `thinkingSignature`.
+ * (`reasoning.encrypted_content`). Each output item is kept as the server returned it, on its block's
+ * signature, and goes back unchanged (`outputItem`).
  */
 import type { AssistantMessageEvent, Message } from "../messages.ts";
 import { thinkingFields } from "../thinking.ts";
+import { parseArguments } from "./assembler.ts";
 import {
+  cacheKeyOf,
   cleanHistory,
   forcedTool,
   json,
@@ -25,6 +28,38 @@ import {
 } from "./common.ts";
 
 type Item = Record<string, unknown>;
+
+/**
+ * The output item a block came from, as the server returned it (`response.output_item.done`), so the next call
+ * sends back what the server wrote, in its order and shape: id, `status`, `phase`, encrypted fields and any
+ * field added later. The server checks a replayed conversation against what it wrote: from GPT-6.2 a call
+ * sent back without its `status` counts as an edited prefix and every later reasoning item is dropped
+ * (`input_transformations`, reason `prefix_mismatch`). Text and arguments stay on the block, not here.
+ * Messages and calls stored before whole items were kept carry their bare id.
+ */
+function outputItem(signature: string | undefined): Item | undefined {
+  if (!signature) return undefined;
+  if (!signature.startsWith("{")) return { id: signature };
+  try {
+    return record(JSON.parse(signature));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A function call item to keep: all of it but `arguments`, which the block holds parsed. The server's text goes
+ * too when re-serializing the parsed arguments would not give it back byte for byte, so the call is replayed
+ * as the model wrote it. Broken JSON is not kept: the API refuses to read it back.
+ */
+function callSignature(item: Item): string {
+  const { arguments: raw, ...rest } = item;
+  if (typeof raw !== "string") return JSON.stringify(rest);
+  const parsed = parseArguments(raw);
+  return JSON.stringify(
+    parsed.argumentsError === undefined && JSON.stringify(parsed.arguments) !== raw ? item : rest,
+  );
+}
 
 function inputContent(content: Parameters<typeof visibleContent>[0], request: WireRequest): Item[] {
   return visibleContent(content, request.model).map((block) =>
@@ -62,33 +97,33 @@ function convertMessages(messages: readonly Message[], request: WireRequest): It
       }
       continue;
     }
-    // Item ids and encrypted reasoning only mean something to the model that produced them.
+    // Stored items (ids, encrypted reasoning) only mean something to the model that produced them. Another
+    // model's text and calls go as new items, with the `status` the server gives finished ones.
     const own = sameSource(message, request);
     for (const block of message.content) {
       if (block.type === "thinking") {
-        if (!own || !block.thinkingSignature) continue;
-        try {
-          const reasoning = record(JSON.parse(block.thinkingSignature));
-          if (reasoning) items.push({ ...reasoning, type: "reasoning" });
-        } catch {
-          // A signature from elsewhere is not a reasoning item; leave it out.
-        }
+        // Reasoning is always stored as JSON: the whole item, or (stored earlier) its id, summary and encryption.
+        const item =
+          own && block.thinkingSignature?.startsWith("{") ? outputItem(block.thinkingSignature) : undefined;
+        if (item) items.push({ type: "reasoning", ...item });
       } else if (block.type === "text") {
         if (!block.text) continue;
         items.push({
           type: "message",
           role: "assistant",
           status: "completed",
+          ...(own ? outputItem(block.textSignature) : undefined),
           content: [{ type: "output_text", text: block.text, annotations: [] }],
-          ...(own && block.textSignature ? { id: block.textSignature } : {}),
         });
       } else {
+        const item = own ? outputItem(block.thoughtSignature) : undefined;
         items.push({
           type: "function_call",
+          status: "completed",
+          ...item,
           call_id: toolId(block.id),
           name: block.name,
-          arguments: JSON.stringify(block.arguments),
-          ...(own && block.thoughtSignature ? { id: block.thoughtSignature } : {}),
+          arguments: str(item?.arguments) ?? JSON.stringify(block.arguments),
         });
       }
     }
@@ -143,7 +178,7 @@ export function responsesBody(request: WireRequest): Record<string, unknown> {
     ...(context.outputTokenLimit === undefined
       ? {}
       : { max_output_tokens: Math.min(model.maxTokens, context.outputTokenLimit) }),
-    prompt_cache_key: request.sessionId.slice(0, 64),
+    prompt_cache_key: cacheKeyOf(context, request.sessionId),
     ...(controls ? { prompt_cache_options: { mode: "implicit", ttl: "30m" } } : {}),
     ...(model.reasoning ? { include: ["reasoning.encrypted_content"] } : {}),
     ...thinking,
@@ -244,14 +279,12 @@ export function streamResponses(request: WireRequest): AsyncIterable<AssistantMe
               const item = record(data.item);
               const key = str(item?.id) ?? String(data.output_index ?? "");
               if (item?.type === "function_call") {
-                const call = out.toolCall(key, str(item.call_id) ?? key, str(item.name) ?? "");
-                if (str(item.id)) call.thoughtSignature = str(item.id);
+                out.toolCall(key, str(item.call_id) ?? key, str(item.name) ?? "");
                 out.toolArguments(key, str(item.arguments) ?? "");
               } else if (item?.type === "reasoning") {
                 out.thinking(key, "");
               } else if (item?.type === "message") {
-                const text = out.text(key, "");
-                if (str(item.id)) text.textSignature = str(item.id);
+                out.text(key, "");
               }
               break;
             }
@@ -273,16 +306,16 @@ export function streamResponses(request: WireRequest): AsyncIterable<AssistantMe
             case "response.output_item.done": {
               const item = record(data.item);
               const key = str(item?.id) ?? String(data.output_index ?? "");
+              // Each item goes back next turn as the server wrote it (`outputItem`).
               if (item?.type === "reasoning") {
-                const thinking = out.thinking(key, "");
-                // The whole item is what goes back next turn: id, summary and the encrypted reasoning.
-                thinking.thinkingSignature = JSON.stringify({
-                  id: item.id,
-                  summary: item.summary ?? [],
-                  ...(item.encrypted_content ? { encrypted_content: item.encrypted_content } : {}),
-                });
-              } else if (item?.type === "function_call" && typeof item.arguments === "string") {
-                out.setToolArguments(key, item.arguments);
+                out.thinking(key, "").thinkingSignature = JSON.stringify(item);
+              } else if (item?.type === "message") {
+                const { content: _text, ...rest } = item;
+                out.text(key, "").textSignature = JSON.stringify(rest);
+              } else if (item?.type === "function_call") {
+                const call = out.toolCall(key, str(item.call_id) ?? key, str(item.name) ?? "");
+                call.thoughtSignature = callSignature(item);
+                if (typeof item.arguments === "string") out.setToolArguments(key, item.arguments);
               }
               out.close(key);
               break;

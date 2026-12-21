@@ -2,10 +2,11 @@
  * Wire-format tests: each protocol client talks to a local server that replays recorded streams, and the tests
  * check the events, the final message and the request the client sent. No real network.
  */
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { ModelSpec, WireApi } from "../catalog.ts";
 import { classifyFailure } from "../failures.ts";
-import type { AssistantMessage, AssistantMessageEvent, Context } from "../messages.ts";
+import type { AssistantMessage, AssistantMessageEvent, Context, Message } from "../messages.ts";
+import { builtinProviders } from "../providers.ts";
 import { anthropicBody, streamAnthropic } from "./anthropic.ts";
 import type { WireRequest } from "./common.ts";
 import { geminiBody, streamGemini } from "./google.ts";
@@ -697,18 +698,30 @@ describe("OpenAI Responses", () => {
     expect(message.usage).toMatchObject({ input: 300, cacheRead: 600, output: 70, reasoning: 30 });
     const [thinking, text, call] = message.content;
     expect(thinking).toMatchObject({ type: "thinking", thinking: "Plan." });
-    expect(JSON.parse((thinking as { thinkingSignature: string }).thinkingSignature)).toEqual({
+    // Each block keeps its whole output item, less the text and arguments the block itself holds.
+    const kept = (signature: string | undefined): unknown => JSON.parse(signature ?? "null");
+    expect(kept(thinking?.type === "thinking" ? thinking.thinkingSignature : undefined)).toEqual({
+      type: "reasoning",
       id: "rs_1",
       summary: [{ type: "summary_text", text: "Plan." }],
       encrypted_content: "enc-xyz",
     });
-    expect(text).toEqual({ type: "text", text: "Reading.", textSignature: "msg_1" });
-    expect(call).toEqual({
+    expect(text).toMatchObject({ type: "text", text: "Reading." });
+    expect(kept(text?.type === "text" ? text.textSignature : undefined)).toEqual({
+      type: "message",
+      id: "msg_1",
+    });
+    expect(call).toMatchObject({
       type: "toolCall",
       id: "call_9",
       name: "read",
       arguments: { path: "a.txt" },
-      thoughtSignature: "fc_1",
+    });
+    expect(kept(call?.type === "toolCall" ? call.thoughtSignature : undefined)).toEqual({
+      type: "function_call",
+      id: "fc_1",
+      call_id: "call_9",
+      name: "read",
     });
 
     const body = sentBody<Record<string, unknown>>(0);
@@ -847,6 +860,209 @@ describe("OpenAI Responses", () => {
     expect(input[1]).toMatchObject({ id: "rs_1", encrypted_content: "enc-xyz" });
     expect(input[3]).toMatchObject({ id: "fc_1", call_id: "call_9", arguments: '{"path":"a.txt"}' });
     expect(input[4]).toEqual({ type: "function_call_output", call_id: "call_9", output: "hello" });
+  });
+
+  /**
+   * A streamed answer made of these output items, each sent whole when done, as OpenAI streams them; a message
+   * item's text streams as `text`. Calls get their arguments whole at the end only.
+   */
+  const answer = (id: string, items: Record<string, unknown>[], text = "") =>
+    sse([
+      ["response.created", { type: "response.created", response: { id } }],
+      ...items.flatMap((item, index) => [
+        [
+          "response.output_item.added",
+          {
+            type: "response.output_item.added",
+            output_index: index,
+            item: { ...item, content: [], arguments: "" },
+          },
+        ] as const,
+        ...(item.type === "message"
+          ? [
+              [
+                "response.output_text.delta",
+                { type: "response.output_text.delta", item_id: item.id, delta: text },
+              ] as const,
+            ]
+          : []),
+        [
+          "response.output_item.done",
+          { type: "response.output_item.done", output_index: index, item },
+        ] as const,
+      ]),
+      [
+        "response.completed",
+        {
+          type: "response.completed",
+          response: { id, status: "completed", usage: { input_tokens: 1, output_tokens: 1 } },
+        },
+      ],
+    ]);
+  const readResult = (callId: string, text: string): Message => ({
+    role: "toolResult",
+    toolCallId: callId,
+    toolName: "read",
+    content: [{ type: "text", text }],
+    isError: false,
+    timestamp: 2,
+  });
+
+  test("each call's input is the last call's input plus what came since, items as the server wrote them", async () => {
+    const astra: WireRequest = {
+      ...request("openai-responses"),
+      provider: "openai",
+      model: model("openai-responses", { id: "gpt-6.3-astra" }),
+      context: { ...userContext(), thinking: "high" },
+    };
+    const reasoning1 = { id: "rs_1", type: "reasoning", summary: [], encrypted_content: "enc-1" };
+    const message1 = {
+      id: "msg_1",
+      type: "message",
+      status: "completed",
+      phase: "commentary",
+      content: [{ type: "output_text", annotations: [], logprobs: [], text: "Reading a.txt." }],
+      role: "assistant",
+    };
+    // Spaced as the model wrote it; re-serializing the parsed arguments would not give these bytes back.
+    const call1 = {
+      id: "fc_1",
+      type: "function_call",
+      status: "completed",
+      arguments: '{"path": "a.txt"}',
+      call_id: "call_1",
+      name: "read",
+    };
+    const reasoning2 = {
+      id: "rs_2",
+      type: "reasoning",
+      summary: [],
+      encrypted_content: "enc-2",
+      status: "completed",
+    };
+    const call2 = {
+      id: "fc_2",
+      type: "function_call",
+      status: "completed",
+      arguments: '{"path":"b.txt"}',
+      call_id: "call_2",
+      name: "read",
+    };
+    replies = [
+      { body: answer("resp_1", [reasoning1, message1, call1], "Reading a.txt.") },
+      { body: answer("resp_2", [reasoning2, call2]) },
+      { body: answer("resp_3", []) },
+    ];
+    const history: Message[] = [...astra.context.messages];
+    const first = await collect(streamResponses(astra));
+    history.push(first.message, readResult("call_1", "alpha"));
+    const second = await collect(
+      streamResponses({ ...astra, context: { ...astra.context, messages: [...history] } }),
+    );
+    history.push(second.message, readResult("call_2", "beta"));
+    await collect(streamResponses({ ...astra, context: { ...astra.context, messages: [...history] } }));
+
+    const bodies = [0, 1, 2].map((index) => sentBody<{ input: Record<string, unknown>[] }>(index));
+    const inputs = bodies.map((body) => JSON.stringify(body.input));
+    // The bytes the cache matched last call come first again, unchanged.
+    for (const index of [1, 2])
+      expect(inputs[index]?.startsWith(`${inputs[index - 1]?.slice(0, -1)},`)).toBe(true);
+    // Nothing else the cache keys on moves between calls: tools, reasoning, include, cache options, key.
+    const rest = bodies.map(({ input: _input, ...others }) => JSON.stringify(others));
+    expect(rest[1]).toBe(rest[0] as string);
+    expect(rest[2]).toBe(rest[0] as string);
+
+    const input = bodies[2]?.input ?? [];
+    expect(input.map((item) => item.type ?? item.role)).toEqual([
+      "developer",
+      "user",
+      "reasoning",
+      "message",
+      "function_call",
+      "function_call_output",
+      "reasoning",
+      "function_call",
+      "function_call_output",
+    ]);
+    // Reasoning goes back exactly as returned: id, encryption and `status` when the server gave one.
+    expect(input[2]).toEqual(reasoning1);
+    expect(input[6]).toEqual(reasoning2);
+    // Messages keep their id, `status` and `phase`; calls their id, `status` and the arguments' own bytes.
+    expect(input[3]).toEqual({
+      type: "message",
+      role: "assistant",
+      status: "completed",
+      id: "msg_1",
+      phase: "commentary",
+      content: [{ type: "output_text", text: "Reading a.txt.", annotations: [] }],
+    });
+    expect(input[4]).toEqual(call1);
+    expect(input[7]).toEqual(call2);
+  });
+
+  test("another model's answer goes back as new items: no ids or reasoning, calls still with `status`", async () => {
+    replies = [
+      {
+        body: answer("resp_1", [
+          { id: "rs_1", type: "reasoning", summary: [], encrypted_content: "e" },
+          {
+            id: "fc_1",
+            type: "function_call",
+            status: "completed",
+            arguments: '{"path": "a.txt"}',
+            call_id: "call_1",
+            name: "read",
+          },
+        ]),
+      },
+    ];
+    const { message } = await collect(streamResponses(request("openai-responses")));
+    const sent = responsesBody(
+      request("openai-responses", {
+        model: model("openai-responses", { id: "m-2" }),
+        context: {
+          ...userContext(),
+          messages: [...userContext().messages, message, readResult("call_1", "x")],
+        },
+      }),
+    );
+    expect((sent.input as unknown[]).slice(1)).toEqual([
+      {
+        type: "function_call",
+        status: "completed",
+        call_id: "call_1",
+        name: "read",
+        arguments: '{"path":"a.txt"}',
+      },
+      { type: "function_call_output", call_id: "call_1", output: "x" },
+    ]);
+  });
+
+  test("a ChatGPT sign-in sends the cache key as `session-id` too; a side call has its own key", async () => {
+    const realFetch = globalThis.fetch;
+    const redirect = spyOn(globalThis, "fetch").mockImplementation(((
+      _url: string | URL | Request,
+      init?: RequestInit,
+    ) => realFetch(`${base}/responses`, init)) as typeof fetch);
+    replies = [{ body: answer("resp_1", []) }];
+    const openai = builtinProviders().find((provider) => provider.id === "openai");
+    if (!openai) throw new Error("No OpenAI provider");
+    try {
+      await collect(
+        openai.stream({
+          model: model("openai-responses", { id: "gpt-6.3-astra" }),
+          context: { ...userContext(), cacheKey: "chat-1:helper-1" },
+          credential: { type: "oauth", access: "token", refresh: "refresh", expires: Date.now() + 60_000 },
+          signal: new AbortController().signal,
+          sessionId: "chat-1",
+          maxRetryDelayMs: 0,
+        }),
+      );
+    } finally {
+      redirect.mockRestore();
+    }
+    expect(seen[0]?.headers.get("session-id")).toBe("chat-1:helper-1");
+    expect(sentBody<Record<string, unknown>>(0).prompt_cache_key).toBe("chat-1:helper-1");
   });
 
   test("a failed response carries the provider's code and message", async () => {

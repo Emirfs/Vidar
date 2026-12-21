@@ -385,6 +385,12 @@ interface Agent {
   messages: Message[];
   /** The tools the model calls are declared with; this list stays the same for a whole session. */
   tools: readonly HarnessTool[];
+  /**
+   * A helper's own prompt-cache key (`Context.cacheKey`): its prompt shares nothing with the session's, and on
+   * the session's key its calls would take the session's cache routing for prefixes no one reuses. Undefined
+   * for the session's own agent; a copy of an agent (a summary on its conversation) keeps its key.
+   */
+  cacheKey?: string;
   /** Tools it may run through `call_tool` without them being declared (ADR 0028). */
   mounted?: readonly HarnessTool[];
   /**
@@ -1057,7 +1063,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       call = llm.call({
         model: active,
         ...(account === undefined ? {} : { accountId: account }),
-        context,
+        context: agent.cacheKey === undefined ? context : { ...context, cacheKey: agent.cacheKey },
         signal: callAbort.signal,
         sessionId: session.sessionId,
         onSwitch: (from: Account, to: Account, reason: string) => {
@@ -1785,6 +1791,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     return tools.filter((tool) => always(tool.definition.name) || names.includes(tool.definition.name));
   };
 
+  let helpersRun = 0;
   const runHelper = async (task: HelperTask, write: boolean, batchId: string): Promise<string> => {
     const available = write ? helperTools.write : helperTools.read;
     const requested = task.tools && new Set(task.tools);
@@ -1808,6 +1815,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         },
       ),
       messages: [{ role: "user", content: task.prompt, timestamp: Date.now() }],
+      cacheKey: `${session.sessionId}:helper-${++helpersRun}`,
       // A helper may not do what the turn's profile keeps from the main agent.
       tools: allowed(tools),
       // The profile's helper model, when it names one: a helper starts empty, so it loses no prompt cache.

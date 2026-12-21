@@ -51,6 +51,8 @@ export async function advise(request: AdviceRequest): Promise<AdvisorResult> {
       sessionId,
       signal,
       context: {
+        // Its prompt shares nothing with the chat's: its own prompt-cache key keeps it off the chat's cache.
+        cacheKey: `${sessionId}:advisor`,
         systemPrompt: ADVISOR_SYSTEM_PROMPT,
         messages: [{ role: "user", content: brief(request), timestamp: Date.now() }],
       },
