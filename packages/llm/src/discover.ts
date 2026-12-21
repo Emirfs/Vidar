@@ -179,6 +179,8 @@ export function discoveredSpecs(
       maxTokens: model.maxTokens || facts.maxTokens,
       reasoning: facts.reasoning,
       images: facts.images,
+      // Anthropic's own endpoint streams every model's tool input eagerly (the catalog's "e" flag).
+      ...(provider === "anthropic" ? { eagerToolInput: true } : {}),
       prices: facts.prices,
     });
   }

@@ -1,5 +1,8 @@
 # 0061. OpenAI conversations go back as the server wrote them
 
+> Amended by ADR 0063: a session's helpers share one key, `<session>:helpers`; on the conversation's own model
+> the completion review is a side turn on the conversation and uses its key.
+
 Status: accepted (2026-12-21)
 
 ## Context

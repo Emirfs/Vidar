@@ -1028,7 +1028,8 @@ export class ChatManager {
       // Only the first user message after the user's own is theirs as the model got it; a later one in the
       // same turn is the loop's (the handover nudge, ADR 0028) and must not replace the user's words.
       session.lastUser = undefined;
-      if (change.message.content !== lastUser.text) {
+      // A recorded thinking level must come back too, or a restored chat sends other bytes (ADR 0065).
+      if (change.message.content !== lastUser.text || change.message.thinking !== undefined) {
         this.db.setChatMessagePayload(session.row.id, lastUser.seq, change.message);
       }
       return;

@@ -4,7 +4,7 @@
  * the loop (`engine.ts`) only applies them.
  */
 import type { Llm, Message, ToolCall } from "@vidar/llm";
-import type { AgentProfileView, ApprovalMode, ThinkingEffort } from "@vidar/protocol";
+import type { AgentProfileView, ApprovalMode, ThinkingChoice } from "@vidar/protocol";
 
 /** A profile read from disk (`profiles.ts`): its settings plus the instructions in its body. */
 export interface AgentProfile extends AgentProfileView {
@@ -12,10 +12,11 @@ export interface AgentProfile extends AgentProfileView {
   instructions: string;
 }
 
-/** One turn's controls. A message without them runs as `always-ask` with the model's default thinking. */
+/** One turn's controls. A message without them runs as `always-ask` with `auto` thinking. */
 export interface TurnControls {
   approvals: ApprovalMode;
-  thinking?: ThinkingEffort;
+  /** `auto`, or nothing, picks a level for each message (`messageEffort`). */
+  thinking?: ThinkingChoice;
   /**
    * Applied for this turn: its instructions join the system prompt, `model` replaces the session's model,
    * `tools` filters the tool list, `advisor` and `prewalk` switch those on. The

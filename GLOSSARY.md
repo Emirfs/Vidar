@@ -225,6 +225,10 @@ _Avoid_: next prompt
 A tool call the user stopped alone while it ran (the stop under a running call in the turn's fold): it ends, the model reads that it was cancelled and not done, and the turn goes on. Only Vidar's own agent; whoever may stop the turn may cancel a call.
 _Avoid_: skipped (a call a steer kept from starting), stop (ends the whole turn), killed
 
+**Early start**:
+A read the agent's loop starts as soon as the model has finished writing its call, while the rest of the answer still streams. Only the reads an answer begins with start early; a change, and everything after it, waits for the whole answer as before. The results still go back in the model's order.
+_Avoid_: speculative call (the model did ask for it), prefetch
+
 **Tier**:
 What a tool call can do, as omp grades it: read (changes nothing), write (changes files, in any folder), exec (runs code or acts beyond files: shell, devices, Jira).
 _Avoid_: risk level, permission level
@@ -234,8 +238,16 @@ Where a chat's or run's agent is working: its folder at first, until the agent m
 _Avoid_: sandbox, project root (as a limit)
 
 **Thinking**:
-How hard a reasoning model thinks in one chat turn: Auto (the model's default) or an effort the model accepts (low, medium, high).
+How hard a reasoning model thinks in one chat turn: Auto or an effort the model accepts (low, medium, high). With nothing picked (gateways, calls, schedules) the level is chosen as for Auto.
 _Avoid_: reasoning budget (as the setting's name)
+
+**Auto thinking**:
+The thinking choice that picks low, medium or high for each message from the message itself, by a local rule without a model call: low for a short reply, medium for a question, reasoning words or an attachment, high for code, an error or a long request (`autoEffort`, ADR 0065).
+_Avoid_: the model's default (no fixed level applies)
+
+**Conversation's thinking level**:
+The first thinking level a conversation was worked at, sent at the top of every request so the prompt cache holds. A later level is a *thinking change* recorded on its user message: it goes as a per-message control where the model takes one (Claude Opus 5+, Sonnet and Haiku 5.5, Fable and Mythos 5.1+ on Anthropic's API; OpenAI's GPT-6), and elsewhere the first level stays until a compaction or a clear (ADR 0065).
+_Avoid_: effort header, top-level effort (the wire's terms)
 
 **Agent profile**:
 A Markdown file in a project's or the user's `.vidar/agents` folder that shapes a turn: extra instructions, model, approval mode, thinking, allowed tools, a call cap, an advisor and a prewalk model. The project's hides the user's of the same name.
@@ -510,8 +522,12 @@ The approval mode (Plan first in the message box) in which Vidar's agent only re
 _Avoid_: dry run, read-only mode, preview mode
 
 **Completion review**:
-The model call at the end of a turn that compares the owner's messages with the plan and its proofs and turns what is missing into new open steps.
+The model call at the end of a turn that compares the owner's messages with the plan and its proofs and turns what is missing into new open steps. On the conversation's own model it is a side turn on the conversation (ADR 0063); another model gets the brief alone.
 _Avoid_: self-check, critique, advisor (the advisor judges calls before they run)
+
+**Side turn**:
+A model call that is a conversation's next request with one more user message asking for something else (a summary, the completion review), so it reads the conversation from the prompt cache. Its answer does not join the conversation.
+_Avoid_: fork (a chat fork is a new chat), sub-call
 
 **Artifact**:
 Something the agent made for the user to look at beside the conversation, as in Claude: a page, an SVG image, a Markdown document, a Mermaid diagram or a code file, made with its `artifact` tool. Calling it again with the same id makes the next version. Pages preview in a sandboxed document the service hosts.
@@ -544,7 +560,7 @@ A git object store of Vidar's own under the service's data folder, one per worki
 _Avoid_: backup repo, hidden repo, snapshot repo
 
 **Helper agent**:
-A short-lived agent the run's agent starts with the `task` tool for one self-contained job; read-only unless allowed to write.
+A short-lived agent the run's agent starts with the `task` tool for one self-contained job; read-only unless allowed to write. Helpers with the same access share one system prompt and tool set, so they share a cached prefix; a task's `tools` list limits what it may call (ADR 0063).
 _Avoid_: subagent (in UI text), worker
 
 **Compaction**:
@@ -570,7 +586,7 @@ _Avoid_: branch, copy, clone (a working copy is a bot's checkout)
 A line number plus a short hash of the line (`12#a3f`) that `read` shows and `edit` uses, so an edit never lands on a line that changed.
 
 **Tool group**:
-A set of tools for one area (devices, field, Jira, CAD, PCB, UI preview, the app…). A session *declares* the groups its context needs from its first call; the others are *mounted*: `load_tools` shows a mounted group's rules and schemas, and `call_tool` runs its tools. The tool list never changes during a session, so the prompt cache holds.
+A set of tools for one area (devices, field, Jira, CAD, PCB, UI preview, the app…), or the *more* group: the core tools the agent seldom uses (`move`, `delete`, `lsp`, `artifact`, `rewind`… ADR 0064). A session *declares* the groups its context needs from its first call; the others are *mounted*: `load_tools` names each with a one-line summary and shows a group's rules and schemas, and `call_tool` runs its tools (wrong arguments bring the tool's schema back). The tool list never changes during a session, so the prompt cache holds.
 _Avoid_: loading a group into the tool list (the first design, which broke the cache)
 
 **Code mode**:

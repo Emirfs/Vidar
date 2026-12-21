@@ -12,6 +12,9 @@ import {
 } from "./messages.ts";
 import type { OAuthFlow, Provider, ProviderCall } from "./providers.ts";
 
+/** The request body Anthropic's Messages API gets: tests compare the bytes callers would send. */
+export { anthropicBody } from "./wire/anthropic.ts";
+
 type Block = TextContent | ThinkingContent | ToolCall | CompactionContent;
 
 export const textBlock = (text: string): TextContent => ({ type: "text", text });

@@ -205,6 +205,7 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   Auto: "Otomatik",
   "Search thinking levels": "Düşünme düzeylerinde ara",
   "The model's default": "Modelin varsayılanı",
+  "Low, medium or high for each message": "Her mesaj için düşük, orta veya yüksek",
   Approvals: "Onaylar",
   "Search approval modes": "Onay kiplerinde ara",
   Profile: "Profil",

@@ -79,6 +79,13 @@ export interface UserMessage {
   role: "user";
   content: string | (TextContent | ImageContent)[];
   timestamp: number;
+  /**
+   * The thinking level in force from this message on, recorded where the conversation's level was set or
+   * changed (ADR 0065). The caller sends the first one as `Context.thinking`, the request's top-level value
+   * for the whole conversation; a later one goes as a per-message control before this message where the
+   * protocol takes one (`effortControls`), and is left out elsewhere.
+   */
+  thinking?: ThinkingEffort;
 }
 
 export interface AssistantMessage {
@@ -118,7 +125,11 @@ export interface Tool {
 export type ThinkingEffort = "low" | "medium" | "high";
 
 export interface Context {
-  /** Sent only to models whose provider accepts this effort (`thinking.ts`); otherwise the call goes without. */
+  /**
+   * Sent only to models whose provider accepts this effort (`thinking.ts`); otherwise the call goes without.
+   * In a conversation it is the conversation's level, the first `UserMessage.thinking`: later changes ride on
+   * their messages so the request's head stays the same (ADR 0065).
+   */
   thinking?: ThinkingEffort;
   systemPrompt?: string;
   messages: Message[];

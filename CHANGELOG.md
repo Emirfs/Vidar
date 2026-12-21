@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.16.0](https://github.com/Emirfs/Vidar/compare/v0.15.0...v0.16.0) (2026-12-21)
+
+
+### ⚠ BREAKING CHANGES
+
+* cancel one tool call while it runs (protocol 122) ([#157](https://github.com/Emirfs/Vidar/issues/157))
+
+### Features
+
+* cancel one tool call while it runs (protocol 122) ([#157](https://github.com/Emirfs/Vidar/issues/157)) ([14ee955](https://github.com/Emirfs/Vidar/commit/14ee955d69ceea018750bdef19555de2cf286180))
+
+
+### Faster
+
+* **harness:** keep the system prompt and tools byte-identical for a whole conversation ([#158](https://github.com/Emirfs/Vidar/issues/158)) ([e34c72c](https://github.com/Emirfs/Vidar/commit/e34c72c32a2960ed2db2c387dc5bdae9387ca6fa))
+* **harness:** prune stale tool results every call where the prompt cache allows ([#156](https://github.com/Emirfs/Vidar/issues/156)) ([ca4c433](https://github.com/Emirfs/Vidar/commit/ca4c4339f49caeae931dfe02b736c3c6bbec0222))
+* **llm:** keep ChatGPT prompt cache from call to call ([#155](https://github.com/Emirfs/Vidar/issues/155)) ([2397742](https://github.com/Emirfs/Vidar/commit/239774267a5b315e0bc8d7647eb656a7f6dcbcdc))
+* **llm:** per-call cache lifetime and tail breakpoints for Claude ([#154](https://github.com/Emirfs/Vidar/issues/154)) ([1d31c11](https://github.com/Emirfs/Vidar/commit/1d31c11e6c7bd0e76024f5cb652a5577afea413b))
+
 ## [0.15.0](https://github.com/Emirfs/Vidar/compare/v0.14.0...v0.15.0) (2026-12-21)
 
 

@@ -7,7 +7,7 @@
  * signature, and goes back unchanged (`outputItem`).
  */
 import type { AssistantMessageEvent, Message } from "../messages.ts";
-import { thinkingFields } from "../thinking.ts";
+import { effortControls, thinkingFields } from "../thinking.ts";
 import { parseArguments } from "./assembler.ts";
 import {
   cacheKeyOf,
@@ -71,7 +71,11 @@ function inputContent(content: Parameters<typeof visibleContent>[0], request: Wi
 
 function convertMessages(messages: readonly Message[], request: WireRequest): Item[] {
   const items: Item[] = [];
+  // `reasoning.effort` stays the conversation's; a later level goes as an item before its message (GPT-6).
+  const control = effortControls(request.provider, request.model, request.context.thinking);
   for (const message of messages) {
+    const effort = control?.(message);
+    if (effort !== undefined) items.push({ type: "configuration_update", reasoning: { effort } });
     if (message.role === "user") {
       items.push({ role: "user", content: inputContent(message.content, request) });
       continue;

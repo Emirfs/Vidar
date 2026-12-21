@@ -1,13 +1,22 @@
 /**
- * The completion review (ADR 0041 §5): before a turn with a finished plan ends, one model call without tools
- * compares the owner's messages, word for word, with the plan and its proofs, and names what is missing.
+ * The completion review (ADR 0041 §5): before a turn with a finished plan ends, one model call compares the
+ * owner's messages, word for word, with the plan and its proofs, and names what is missing. On the
+ * conversation's own model it is a side turn on the conversation's cached prefix (ADR 0063): the conversation's
+ * own request with the review asked for in one more user message, as a summary is, so the provider reads all
+ * before it from its prompt cache. Another model has no cache of the conversation: it gets the brief alone,
+ * under the instructions as its system prompt.
  * The loop (`engine.ts`) turns each gap into an open step and the turn goes on. A failed or garbled answer is
  * no gaps plus the reason; never a throw, as the advisor (`advisor.ts`).
  */
-import type { Llm } from "@vidar/llm";
+import type { Context, Llm } from "@vidar/llm";
 import type { TodoItem } from "@vidar/protocol";
 
-export const REVIEW_SYSTEM_PROMPT = `You check whether a coding agent finished what its owner asked. You do not act and you have no tools. You read the owner's messages for this piece of work word for word, the agent's final plan (each step with where it shows up, how it was to be checked, its status and its proof or reason) and the files it changed.
+/** The first line of the review asked on the conversation: the agent is not to go on with the work. */
+export const REVIEW_SIDE_TURN =
+  "[Vidar] Completion review, not a message from the user. Do not call tools and do not go on with the work.";
+
+/** What the review asks: the system prompt of a review on its own, else in front of its brief. */
+export const REVIEW_INSTRUCTIONS = `Check, as a reviewer would, whether a coding agent finished what its owner asked. You do not act. You get the owner's messages for this piece of work word for word, the agent's final plan (each step with where it shows up, how it was to be checked, its status and its proof or reason) and the files it changed.
 
 Answer with one JSON object and nothing else:
 {"gaps": [{"kind": "missing" | "place" | "unproven", "text": "...", "step": 2}]}
@@ -33,6 +42,14 @@ export interface ReviewRequest {
   /** `provider/modelId` of the reviewing model. */
   model: string;
   sessionId: string;
+  /** The account the conversation's latest call went to, so the review reads the same cache. */
+  accountId?: string;
+  /**
+   * The conversation's request as its next call would send it: its system prompt, tools, messages, thinking
+   * and cache settings. The review is sent as that request with one more user message. Undefined when the
+   * reviewer is another model: the review is then a call of its own with the brief alone.
+   */
+  chat?: Context;
   /** The owner's messages since the work began (the message and what was sent while the agent worked). */
   asks: readonly string[];
   plan: readonly TodoItem[];
@@ -56,7 +73,7 @@ const KINDS: Record<ReviewGapKind, true> = { missing: true, place: true, unprove
 const clip = (text: string, limit: number): string =>
   text.length <= limit ? text : `${text.slice(0, limit)}… (${text.length - limit} more characters)`;
 
-/** The review's one user message. */
+/** The review's brief: the owner's words, the plan and the files changed. */
 export function reviewBrief({
   asks,
   plan,
@@ -84,7 +101,7 @@ export function reviewBrief({
 
 /** The gaps in the agent's work; none when it is complete. Never throws. */
 export async function reviewCompletion(request: ReviewRequest): Promise<ReviewResult> {
-  const { llm, model, sessionId, signal } = request;
+  const { llm, model, sessionId, accountId, chat, signal } = request;
   if (signal.aborted) return { gaps: [] };
   const { promise: aborted, resolve: wake } = Promise.withResolvers<undefined>();
   const onAbort = (): void => wake(undefined);
@@ -94,14 +111,27 @@ export async function reviewCompletion(request: ReviewRequest): Promise<ReviewRe
       model,
       sessionId,
       signal,
-      context: {
-        // Each brief is new: a cache entry would be written and never read.
-        cacheLifetime: "none",
-        // Its prompt shares nothing with the chat's: its own prompt-cache key keeps it off the chat's cache.
-        cacheKey: `${sessionId}:review`,
-        systemPrompt: REVIEW_SYSTEM_PROMPT,
-        messages: [{ role: "user", content: reviewBrief(request), timestamp: Date.now() }],
-      },
+      ...(accountId === undefined ? {} : { accountId }),
+      context:
+        chat === undefined
+          ? {
+              // A brief on a prompt of its own is sent once: a cache entry would be written and never read.
+              cacheLifetime: "none",
+              cacheKey: `${sessionId}:review`,
+              systemPrompt: REVIEW_INSTRUCTIONS,
+              messages: [{ role: "user", content: reviewBrief(request), timestamp: Date.now() }],
+            }
+          : {
+              ...chat,
+              messages: [
+                ...chat.messages,
+                {
+                  role: "user",
+                  content: `${REVIEW_SIDE_TURN}\n${REVIEW_INSTRUCTIONS}\n\n${reviewBrief(request)}`,
+                  timestamp: Date.now(),
+                },
+              ],
+            },
     });
     const message = await Promise.race([call.result(), aborted]);
     if (message === undefined || signal.aborted || message.stopReason === "aborted") return { gaps: [] };
