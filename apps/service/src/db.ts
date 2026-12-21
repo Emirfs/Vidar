@@ -1428,6 +1428,9 @@ const preferencesKey = (userId: string) => `preferences:${userId}`;
 /** Opens (or creates) the database at `path` and brings its schema up to date. `":memory:"` is for tests. */
 export function openDatabase(path: string): ServiceDatabase {
   const db = new Database(path, { create: true, strict: true });
+  // Another process on the file (a backup, a reader such as tokscale or a script) can hold the write lock for
+  // a moment; without a wait, SQLite answers SQLITE_BUSY at once and the write throws, which stopped the service.
+  db.run("PRAGMA busy_timeout = 5000");
   db.run("PRAGMA journal_mode = WAL");
 
   const current = db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version ?? 0;
