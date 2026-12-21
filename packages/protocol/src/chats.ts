@@ -21,6 +21,14 @@ export const ThinkingEffort = z.enum(["low", "medium", "high"]);
 export type ThinkingEffort = z.infer<typeof ThinkingEffort>;
 
 /**
+ * The thinking a message asks for: a level, or `auto`, which picks low, medium or high for each message from
+ * the message itself (ADR 0065). Apart from `ThinkingEffort` because only requests carry it: the levels a
+ * model lists, and a profile's level, stay levels.
+ */
+export const ThinkingChoice = z.enum([...ThinkingEffort.options, "auto"]);
+export type ThinkingChoice = z.infer<typeof ThinkingChoice>;
+
+/**
  * omp's `tools.approvalMode` values, with the same meaning (see `needsApproval` in the harness), and `plan`
  * (ADR 0041 §3): the agent only reads, plans and asks, and nothing changes until the owner approves its plan.
  */
@@ -31,10 +39,13 @@ export type ApprovalMode = z.infer<typeof ApprovalMode>;
 export const BuildMode = z.enum(["always-ask", "write", "yolo"]);
 export type BuildMode = z.infer<typeof BuildMode>;
 
-/** Applies to one submitted turn, never to gateway, voice or scheduled follow-ups. */
+/**
+ * Applies to one submitted turn, never to gateway, voice or scheduled follow-ups. Without `thinking` the
+ * model's default level applies (`ModelInfo.defaultThinking`).
+ */
 export const ChatControls = z.object({
   approvals: ApprovalMode,
-  thinking: ThinkingEffort.optional(),
+  thinking: ThinkingChoice.optional(),
   /** An agent profile by name, looked up in the chat's folder (`AgentProfileView`). */
   profile: z.string().min(1).max(80).optional(),
 });

@@ -18,6 +18,8 @@ import {
   type Llm,
   type Message,
   type ModelCall,
+  type ModelInfo,
+  type ThinkingEffort,
   type ToolCall,
   type ToolResultMessage,
   type UserMessage,
@@ -73,6 +75,7 @@ import {
 import { type Context as ShadowContext, ShadowDecisions } from "./decisions.ts";
 import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
 import { cdTool } from "./directory.ts";
+import { conversationEffort, effortInForce, messageEffort, restartEffort } from "./effort.ts";
 import { FIELD_RULES, type FieldAccess, fieldTools } from "./field.ts";
 import { changeTargets, DEFAULT_GATES, type GateSettings, NO_GATES, ResearchTrail } from "./gates.ts";
 import { GITHUB_RULES, type GithubAccess, githubTools } from "./github.ts";
@@ -593,6 +596,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   let steer = new AbortController();
   /** Controls of the turn being worked on; without any, every change asks and thinking is the default. */
   let controls: TurnControls | undefined;
+  /** The thinking level the message being worked on asked for (`messageEffort`), `auto` resolved. */
+  let effort: ThinkingEffort | undefined;
   /** Told to the model in front of the user's next message (e.g. that files were undone). */
   const notices: string[] = [];
   /** The working directory: where the session started, until the `cd` tool moves it. */
@@ -666,6 +671,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   let rootContext: Promise<PromptContext> | undefined;
   /** Context windows by model, from the model list once per model. */
   const windows = new Map<string, Promise<number>>();
+  /** Models' entries in the model list (`modelInfo`). */
+  const infos = new Map<string, Promise<ModelInfo | undefined>>();
   let undoing: Promise<unknown> = Promise.resolve();
   /** Text the main agent has written in the current model call; kept as its answer when interrupted. */
   let liveText = "";
@@ -1233,6 +1240,42 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     return message;
   };
 
+  /** A model's entry in the model list, read once per model; undefined when the list does not have it. */
+  const modelInfo = (ref: string): Promise<ModelInfo | undefined> => {
+    let info = infos.get(ref);
+    if (info === undefined) {
+      info = llm
+        .models()
+        .then((models) => models.find((candidate) => candidate.ref === ref))
+        .catch(() => undefined);
+      infos.set(ref, info);
+    }
+    return info;
+  };
+
+  /**
+   * Records the level `text` is worked at on its user message where it differs from the one in force, so the
+   * request's head keeps the conversation's level and the change rides on the message (ADR 0065). A model
+   * that takes no per-message change keeps the conversation's level until a compaction or a clear; the log
+   * says so.
+   */
+  const recordEffort = async (text: string, attachments: number): Promise<{ thinking?: ThinkingEffort }> => {
+    const ref = turnModel ?? model;
+    const info = await modelInfo(ref);
+    effort = messageEffort(controls?.thinking, info, text, attachments);
+    if (effort === undefined || effort === effortInForce(main.messages)) return {};
+    const top = conversationEffort(main.messages) ?? effort;
+    const picked = controls?.thinking === "auto" ? `auto picked ${effort}` : `${effort}`;
+    sink.raw(
+      top === effort
+        ? `[thinking] ${picked}`
+        : info?.effortChanges
+          ? `[thinking] ${picked} from this message on, as a per-message change; the request keeps ${top}`
+          : `[thinking] ${picked}, but ${top} stays until the conversation is compacted or cleared: ${ref} cannot change it mid-conversation without being sent the whole conversation again`,
+    );
+    return { thinking: effort };
+  };
+
   /** The current model's context window, from the model list once per model. */
   const contextWindow = (): Promise<number> => {
     if (session.contextWindow !== undefined) return Promise.resolve(session.contextWindow);
@@ -1278,6 +1321,15 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   /**
+   * The thinking a request of `agent` sends on top: the conversation's level, which a later change leaves in
+   * place (ADR 0065); the message's own where the conversation recorded none (a helper's).
+   */
+  const thinkingOf = (agent: Agent): { thinking?: ThinkingEffort } => {
+    const level = conversationEffort(agent.messages) ?? effort;
+    return level === undefined ? {} : { thinking: level };
+  };
+
+  /**
    * The summary of `agent.messages` before `cut`. First as the conversation's own next message, so the
    * provider reads the conversation from its prompt cache (same system prompt, tools, model and thinking as
    * the agent's calls), then checked once more against the conversation it can still read: the model
@@ -1302,7 +1354,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           systemPrompt: agent.system,
           messages,
           tools: agent.tools.map((tool) => tool.definition),
-          ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
+          ...thinkingOf(agent),
           // The draft and its check read the agent's cached prefix; what they add only the check reads again.
           cacheLifetime: "short",
         },
@@ -1459,17 +1511,22 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     // The user's words without the loop's reminders: the summary quotes what they wrote.
     const said = withoutReminders(older);
     agent.measured = undefined;
-    agent.messages = compactedMessages(summary, said, agent.messages.slice(at), plan, notes, {
-      rules: [...(agent.pathRules?.values() ?? [])].map(
-        (rule) => `${ruleNote(rule)}\n(It applies to ${rule.paths.join(", ")}.)`,
-      ),
-      ...(pinned === undefined ? {} : { pinned }),
-      ...(surrounding?.text === undefined ? {} : { reminder: surrounding.text }),
-      archiveId,
-      terms: missingTerms(said, summary),
-      unsupported: unsupportedTerms(agent.messages, summary),
-      userWords: userWords(said),
-    });
+    // The new head is sent anyway: the thinking level in force becomes the conversation's (ADR 0065).
+    const level = effortInForce(agent.messages);
+    agent.messages = restartEffort(
+      compactedMessages(summary, said, agent.messages.slice(at), plan, notes, {
+        rules: [...(agent.pathRules?.values() ?? [])].map(
+          (rule) => `${ruleNote(rule)}\n(It applies to ${rule.paths.join(", ")}.)`,
+        ),
+        ...(pinned === undefined ? {} : { pinned }),
+        ...(surrounding?.text === undefined ? {} : { reminder: surrounding.text }),
+        archiveId,
+        terms: missingTerms(said, summary),
+        unsupported: unsupportedTerms(agent.messages, summary),
+        userWords: userWords(said),
+      }),
+      level,
+    );
     if (surrounding !== undefined) tell(surrounding.told);
     agent.reads.reset();
     // The path rules met stay: the summary message carries them.
@@ -1716,7 +1773,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         systemPrompt: agent.system,
         messages: [...agent.messages],
         tools: agent.tools.map((tool) => tool.definition),
-        ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
+        ...thinkingOf(agent),
         // A helper's prompt is read again only by its own next calls, seconds apart, and dropped when it ends.
         ...(live ? {} : { cacheLifetime: "short" as const }),
       });
@@ -2494,7 +2551,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         // A turn stopped mid-tools (or a replayed history) may leave calls without results.
         main.messages = closeOpenToolCalls(main.messages);
         if (next.id !== undefined && !stopping && !ended) sink.delivered?.(next.id);
-        keep(main, { role: "user", content: userContent(content, next.attachments), timestamp: Date.now() });
+        const thinking = await recordEffort(text, next.attachments?.length ?? 0);
+        keep(main, {
+          role: "user",
+          content: userContent(content, next.attachments),
+          timestamp: Date.now(),
+          ...thinking,
+        });
         main.compactStuck = undefined;
         try {
           // The folder's picture as the turn starts: its checkpoint then sees the shell's changes too.

@@ -123,8 +123,14 @@ function chatStore() {
       },
       conversation(change: ConversationChange) {
         if (change.kind === "message" && change.message.role === "user") {
-          const { content } = change.message;
-          history.push({ role: "user", text: typeof content === "string" ? content : "", at: at() });
+          const { content, thinking } = change.message;
+          // Like the service: the message as the model got it, where its recorded thinking must come back.
+          history.push({
+            role: "user",
+            text: typeof content === "string" ? content : "",
+            at: at(),
+            ...(thinking === undefined ? {} : { payload: change.message }),
+          });
         } else if (change.kind === "message" && change.message.role === "assistant") {
           draft = "";
           const text = change.message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
@@ -265,6 +271,42 @@ test("write mode changes files unasked but asks before a shell command that does
   expect(requests[0]?.context.thinking).toBe("high");
   handle.answer("s1", { allow: false });
   await store.idle(2);
+});
+
+test("a later thinking level rides on its message; the conversation's level stays on top, after a restart too", async () => {
+  const first = openChat([scriptedAnswer("Planned."), scriptedAnswer("Done.")]);
+  first.handle.send("Plan the migration", { approvals: "yolo", thinking: "high" });
+  await first.store.idle(2);
+  first.handle.send("Go on", { approvals: "yolo", thinking: "low" });
+  await first.store.idle(3);
+  const levels = (messages: readonly Message[] | undefined) =>
+    (messages ?? []).flatMap((message) => (message.role === "user" ? [message.thinking] : []));
+  expect(first.requests.map((request) => request.context.thinking)).toEqual(["high", "high"]);
+  expect(levels(first.requests[1]?.context.messages)).toEqual(["high", "low"]);
+  // The earlier messages go again as they were.
+  expect(first.requests[1]?.context.messages.slice(0, 2)).toEqual([
+    ...(first.requests[0]?.context.messages ?? []),
+    expect.objectContaining({ role: "assistant" }),
+  ]);
+  await first.handle.stop();
+
+  // Restored, the conversation sends the same top level and the same recorded changes; low goes on.
+  const second = openChat([scriptedAnswer("Still going.")], first.store.history);
+  second.handle.send("And then?", { approvals: "yolo", thinking: "low" });
+  await second.store.idle(2);
+  expect(second.requests[0]?.context.thinking).toBe("high");
+  expect(levels(second.requests[0]?.context.messages)).toEqual(["high", "low", undefined]);
+});
+
+test("auto picks each message's level from the message", async () => {
+  const { handle, store, requests } = openChat([scriptedAnswer("Sure."), scriptedAnswer("Because.")]);
+  handle.send("thanks", { approvals: "yolo", thinking: "auto" });
+  await store.idle(2);
+  handle.send("Why does the retry loop give up after three tries?", { approvals: "yolo", thinking: "auto" });
+  await store.idle(3);
+  const users = (requests[1]?.context.messages ?? []).filter((message) => message.role === "user");
+  expect(users.map((message) => message.thinking)).toEqual(["low", "medium"]);
+  expect(requests[1]?.context.thinking).toBe("low");
 });
 
 test("yolo runs a shell command unasked; a message without controls still asks", async () => {

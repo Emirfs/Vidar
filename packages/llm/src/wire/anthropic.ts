@@ -3,7 +3,7 @@
  * Claude models. Docs: https://docs.anthropic.com/en/api/messages-streaming
  */
 import type { AssistantMessageEvent, Message, Tool } from "../messages.ts";
-import { thinkingFields } from "../thinking.ts";
+import { effortControls, takesEffortChanges, thinkingFields } from "../thinking.ts";
 import {
   cleanHistory,
   forcedTool,
@@ -59,10 +59,19 @@ const CACHE_1H = { type: "ephemeral", ttl: "1h" } as const;
  */
 const BREAKPOINT_REACH = 16;
 
+/**
+ * The betas a per-message `output_config` needs (ADR 0065): Anthropic's name, and Claude Code's for the same
+ * beta on a subscription.
+ */
+const EFFORT_BETA = "mid-conversation-output-config-2026-07-01";
+const CLAUDE_CODE_EFFORT_BETA = "per-turn-control-2026-07-01";
+
 type Block = Record<string, unknown>;
+/** A `system` turn is a per-message control: empty, with the thinking level in force from the next turn on. */
 interface Turn {
-  role: "user" | "assistant";
+  role: "user" | "assistant" | "system";
   content: Block[];
+  output_config?: { effort: string };
 }
 
 function wireToolName(name: string, claudeCode: boolean): string {
@@ -172,7 +181,11 @@ function markTail(turns: Turn[], cache: Block): void {
 export function anthropicBody(request: AnthropicRequest): Record<string, unknown> {
   const { context, model } = request;
   const turns: Turn[] = [];
+  // The top-level effort stays the conversation's; a later level goes as a control before its message.
+  const control = effortControls(request.provider, model, context.thinking);
   for (const message of cleanHistory(context.messages)) {
+    const effort = control?.(message);
+    if (effort !== undefined) turns.push({ role: "system", content: [], output_config: { effort } });
     const turn = convertMessage(message, request);
     if (!turn) continue;
     const last = turns.at(-1);
@@ -220,6 +233,19 @@ export function anthropicBody(request: AnthropicRequest): Record<string, unknown
   };
 }
 
+/** The request's headers; a model that takes per-message effort controls gets their beta on every call. */
+function wireHeaders(request: AnthropicRequest, accept: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    accept,
+    "anthropic-version": ANTHROPIC_VERSION,
+    ...request.headers,
+  };
+  if (!takesEffortChanges(request.provider, request.model)) return headers;
+  const beta = request.claudeCode ? CLAUDE_CODE_EFFORT_BETA : EFFORT_BETA;
+  const betas = headers["anthropic-beta"];
+  return { ...headers, "anthropic-beta": betas ? `${betas},${beta}` : beta };
+}
+
 const STOP_REASONS: Record<string, "stop" | "length" | "toolUse"> = {
   end_turn: "stop",
   stop_sequence: "stop",
@@ -237,10 +263,7 @@ const STOP_REASONS: Record<string, "stop" | "length" | "toolUse"> = {
 function warmAnthropic(request: AnthropicRequest, url: string): AsyncIterable<AssistantMessageEvent> {
   const body = { ...anthropicBody(request), max_tokens: 0, stream: false };
   return runOnce(
-    {
-      ...request,
-      headers: { accept: "application/json", "anthropic-version": ANTHROPIC_VERSION, ...request.headers },
-    },
+    { ...request, headers: wireHeaders(request, "application/json") },
     url,
     body,
     (answer, out) => {
@@ -263,10 +286,7 @@ export function streamAnthropic(request: AnthropicRequest): AsyncIterable<Assist
   if (request.context.cacheWarm) return warmAnthropic(request, url);
   const body = anthropicBody(request);
   return runStream(
-    {
-      ...request,
-      headers: { accept: "text/event-stream", "anthropic-version": ANTHROPIC_VERSION, ...request.headers },
-    },
+    { ...request, headers: wireHeaders(request, "text/event-stream") },
     url,
     body,
     (out): StreamHandler => {

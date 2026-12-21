@@ -64,12 +64,22 @@ const THINKING_LABEL: Record<ThinkingEffort, string> = {
 /** The approval mode this device uses for new turns of chats and runs: YOLO until the user picks another. */
 export const rememberedApprovals = (): ApprovalMode =>
   ApprovalMode.safeParse(localStorage.getItem(APPROVALS_KEY)).data ?? "yolo";
-/** The thinking level this device uses for new turns; empty for the model's default. */
+/** The thinking level this device uses for new turns; empty for Auto. */
 export const rememberedThinking = (): string => localStorage.getItem(THINKING_KEY) ?? "";
 /** The controls a message sent without the composer (a Continue button) goes with: this device's choices. */
 export function rememberedControls(): ChatControls {
-  const thinking = ThinkingEffort.safeParse(rememberedThinking()).data;
-  return { approvals: rememberedApprovals(), ...(thinking ? { thinking } : {}) };
+  return {
+    approvals: rememberedApprovals(),
+    thinking: ThinkingEffort.safeParse(rememberedThinking()).data ?? "auto",
+  };
+}
+
+/**
+ * The thinking a message goes with for a model with `levels`: the picked level, or `auto` (the service picks
+ * a level for each message, ADR 0065); none for a model without levels.
+ */
+export function thinkingControl(levels: readonly ThinkingEffort[], picked: ThinkingEffort | undefined) {
+  return levels.length === 0 ? {} : { thinking: picked ?? ("auto" as const) };
 }
 
 /** Remembers a picked approval mode for the next chats and runs on this device. */
@@ -77,7 +87,7 @@ export function rememberApprovals(mode: ApprovalMode): void {
   localStorage.setItem(APPROVALS_KEY, mode);
 }
 
-/** Remembers a picked thinking level (undefined: the model's default) for the next turns on this device. */
+/** Remembers a picked thinking level (undefined: Auto) for the next turns on this device. */
 export function rememberThinking(level: ThinkingEffort | undefined): void {
   if (level) localStorage.setItem(THINKING_KEY, level);
   else localStorage.removeItem(THINKING_KEY);
@@ -141,7 +151,12 @@ export function ControlPickers({
           current={thinking ?? ""}
           options={(query) =>
             [
-              { id: "", label: t("Auto"), hint: t("The model's default"), group: t("Thinking") },
+              {
+                id: "",
+                label: t("Auto"),
+                hint: t("Low, medium or high for each message"),
+                group: t("Thinking"),
+              },
               ...levels.map((level) => ({
                 id: level,
                 label: t(THINKING_LABEL[level]),
@@ -585,7 +600,7 @@ export function Composer({
   const chosenProfile = profileFolder === undefined ? undefined : profile;
   const controls: ChatControls = {
     approvals,
-    ...(thinking ? { thinking } : {}),
+    ...thinkingControl(levels, thinking),
     ...(chosenProfile ? { profile: chosenProfile } : {}),
   };
   const validChoice =
