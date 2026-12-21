@@ -39,15 +39,15 @@ const NOTICE_MS = 5000;
 /** What the overlay says, by what lies under the pointer. */
 type Over = "conversation" | "elsewhere";
 
-export function FileDrop({ onOpenDoc }: { onOpenDoc: (path: string) => void }) {
+export function FileDrop({ onOpenDocs }: { onOpenDocs: (paths: readonly string[]) => void }) {
   const { request } = useStore();
   const { open, view } = useNav();
   const [over, setOver] = useState<Over>();
   const [notice, setNotice] = useState<string>();
   /** The message box under the last drop; the paths come back from the shell a moment later. */
   const target = useRef<ComposerTarget | undefined>(undefined);
-  const latest = useRef({ request, open, view, onOpenDoc });
-  latest.current = { request, open, view, onOpenDoc };
+  const latest = useRef({ request, open, view, onOpenDocs });
+  latest.current = { request, open, view, onOpenDocs };
 
   useEffect(() => {
     let noticeTimer: number | undefined;
@@ -57,12 +57,12 @@ export function FileDrop({ onOpenDoc }: { onOpenDoc: (path: string) => void }) {
       noticeTimer = window.setTimeout(() => setNotice(undefined), NOTICE_MS);
     };
     const stop = onDroppedFiles((paths) => {
-      const { request, open, view, onOpenDoc } = latest.current;
+      const { request, open, view, onOpenDocs } = latest.current;
       const box = target.current;
       target.current = undefined;
       const plan = planDrop(paths, box !== undefined);
       if (box && plan.message.length > 0) box.insert(pathsText(plan.message), false);
-      for (const path of plan.docs) onOpenDoc(path);
+      if (plan.docs.length > 0) onOpenDocs(plan.docs);
       const where = view.page === "designs" ? "here" : "right";
       let failed = 0;
       void Promise.all(

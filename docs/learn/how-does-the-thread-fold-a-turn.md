@@ -42,8 +42,8 @@ when its result says it.
 The file chips come from the turn's `checkpoint`. When a turn ends, the harness's `Checkpoints.endTurn`
 compares each file it changed with the copy it kept from before the turn; `lineCounts` counts the lines
 added and removed (common lines at both ends dropped, then the longest common run of the middle), so a chip
-reads `mqtt_link.c +9 −3`. Binary files get no counts. A click on a chip opens the right panel's Changes
-tab on that file (see [how-does-the-right-panel-show-what-a-chat-changed.md](how-does-the-right-panel-show-what-a-chat-changed.md));
+reads `mqtt_link.c +9 −3`. Binary files get no counts. A click on a chip opens the changes in the right
+panel on that file (see [how-does-the-right-panel-show-what-a-chat-changed.md](how-does-the-right-panel-show-what-a-chat-changed.md));
 the undo link puts the files back as before.
 
 ## Thinking while it happens

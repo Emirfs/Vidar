@@ -28,6 +28,7 @@ export function NotesNav({
   onCloseMenu,
   onCollapse,
   collapseCombo,
+  foot,
 }: {
   /** The focused pane's view: the notes app on one of its filters. */
   view: Extract<PaneView, { page: "notebook" | "memory" }>;
@@ -35,6 +36,8 @@ export function NotesNav({
   onCloseMenu: () => void;
   onCollapse: () => void;
   collapseCombo?: string;
+  /** Under the list, as under the conversations: Home's summary. */
+  foot?: ReactNode;
 }) {
   const { workspace, request } = useStore();
   const { go } = useNav();
@@ -147,6 +150,7 @@ export function NotesNav({
         </span>
         <span className="notes-nav-label">{t("Artifacts")}</span>
       </button>
+      {foot}
     </div>
   );
 }

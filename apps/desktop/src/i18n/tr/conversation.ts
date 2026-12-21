@@ -468,7 +468,7 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "nothing changed yet": "henüz hiçbir şey değişmedi",
   "Then build in": "Sonra şu modda yap",
   "{count} step": "{count} adım",
-  // The right panel's Changes tab (ChangesTab.tsx).
+  // The right panel's changes view (ChangesTab.tsx).
   "A command changed this file; there is no diff to show.":
     "Bu dosyayı bir komut değiştirdi; gösterilecek fark yok.",
   "Put every file this conversation changed back as it was? Edits made since are lost.":

@@ -62,7 +62,7 @@ with the release they wait for and how it goes) and Installed here (folded until
 your bots', Vidar's app's and the release pull requests), Still open and This week filter them, each with
 its count. A repository whose releases Vidar does not follow has Merged instead of Installed here.
 
-j/k or the arrows move through the rows and Esc lets go. The selected one is a tab of the right panel: the
+j/k or the arrows move through the rows and Esc lets go. The selected one opens in the right panel: the
 big track with its times, what comes next in one sentence, the checks, the files with their added and
 removed lines, the reviews, and Open on GitHub, Go to the chat (the bot's) and Merge.
 
