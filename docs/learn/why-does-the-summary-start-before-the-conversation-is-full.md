@@ -1,10 +1,11 @@
 # Why does the summary start before the conversation is full?
 
 When a conversation nears the model's context window (75 % of it, `compactThreshold` in `compaction.ts`),
-Vidar's agent replaces the older part with a summary. Writing that summary takes two model calls on the
-whole conversation: a draft, then a check of the draft against the conversation it can still read
-(`summarize` in `packages/harness/src/engine.ts`). Before this change the turn waited for both, right in the
-middle of the work.
+Vidar's agent replaces the older part with a summary. Writing that summary takes one or two model calls on
+the whole conversation: the provider's own compaction, or a draft and, when its terms fail the checks, a
+check of the draft against the conversation it can still read (`summarize` in
+`packages/harness/src/engine.ts`). Before this change the turn waited for them, right in the middle of the
+work.
 
 Now the summary starts earlier and is written beside the work.
 
@@ -28,7 +29,7 @@ the summary started are simply kept word for word after it.
 
 ## Nothing is lost that was kept before
 
-The prepared summary only replaces the two calls. Everything that makes a compaction lossless is done at
+The prepared summary only replaces the summary's calls. Everything that makes a compaction lossless is done at
 the threshold, on the conversation as it is then, exactly as before: the summarised part goes to the
 archive word for word (`ctx:<id>`), the paths and ids the summary missed are listed (`missingTerms`), names
 it made up are flagged (`unsupportedTerms`), the user's own words are quoted, and the plan, the notes and
@@ -43,7 +44,7 @@ cached prefix as the agent's own calls, so the provider's prompt cache serves th
 ## The 80 %
 
 `PREPARE_AT` is a guess for now. The lead it leaves (a fifth of the threshold) must cover the tokens the
-agent adds while the two summary calls run. Step timing (`usage.ms` on the summary calls, the prompt tokens
+agent adds while the summary's calls run. Step timing (`usage.ms` on the summary calls, the prompt tokens
 of the agent's calls in between) measures both. The eval set shows whether the change costs any passes: a
 small window makes its short tasks compact, once with and once without the background summary:
 

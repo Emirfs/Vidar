@@ -41,6 +41,19 @@ export interface ToolCall {
   argumentsError?: string;
 }
 
+/**
+ * The provider's own summary of the conversation before it (remote compaction, `Context.compaction`). It
+ * stands in for the messages it summarises and goes first in every later request. Only the provider and model
+ * that wrote it read it back; for any other it is the readable summary, when there is one.
+ */
+export interface CompactionContent {
+  type: "compaction";
+  /** The summary as text the user and another model can read; empty when the provider encrypts it (OpenAI). */
+  summary: string;
+  /** The block or item exactly as the provider returned it (JSON), sent back unchanged. */
+  signature: string;
+}
+
 export interface Usage {
   input: number;
   output: number;
@@ -70,7 +83,7 @@ export interface UserMessage {
 
 export interface AssistantMessage {
   role: "assistant";
-  content: (TextContent | ThinkingContent | ToolCall)[];
+  content: (TextContent | ThinkingContent | ToolCall | CompactionContent)[];
   /** The wire protocol that produced it, e.g. `anthropic-messages`. */
   api: string;
   provider: string;
@@ -138,6 +151,13 @@ export interface Context {
    * review), so it does not land on the session's cache. Unset: the session id is the key.
    */
   cacheKey?: string;
+  /**
+   * Have the provider summarise `messages` instead of answering (remote compaction): the answer is a single
+   * `compaction` block, or none when the provider wrote no summary. `instructions` replace the provider's own
+   * summary prompt where it takes one (Anthropic). Served where `remoteCompaction` holds; any other call fails
+   * at once, without a request.
+   */
+  compaction?: { instructions?: string };
 }
 
 /** What a call streams while it runs; `done` or `error` comes last and carries the final message. */

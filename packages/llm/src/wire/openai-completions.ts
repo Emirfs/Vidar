@@ -79,7 +79,12 @@ function convertMessages(messages: readonly Message[], request: CompletionsReque
       out.push({ role: "user", content: contentParts(message.content, request) });
       continue;
     }
-    const text = message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+    // Another provider's compaction goes as its summary, when it has readable text.
+    const text = message.content
+      .flatMap((block) =>
+        block.type === "text" ? [block.text] : block.type === "compaction" ? [block.summary] : [],
+      )
+      .join("");
     const calls = message.content.flatMap((block) =>
       block.type === "toolCall"
         ? [

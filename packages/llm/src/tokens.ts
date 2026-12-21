@@ -98,7 +98,13 @@ export function estimateMessageTokens(message: Message): number {
   if (typeof content === "string") return textTokens(content);
   let tokens = 0;
   for (const block of content) {
-    tokens += block.type === "image" ? imageTokens(block) : textTokens(JSON.stringify(block));
+    // A readable compaction summary is what the provider reads; an encrypted one is counted by its size.
+    tokens +=
+      block.type === "image"
+        ? imageTokens(block)
+        : block.type === "compaction"
+          ? textTokens(block.summary || block.signature)
+          : textTokens(JSON.stringify(block));
   }
   return tokens;
 }

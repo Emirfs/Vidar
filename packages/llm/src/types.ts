@@ -184,6 +184,11 @@ export interface Llm {
   refreshModels?(signal?: AbortSignal): Promise<ModelRefresh>;
   call(request: CallRequest): ModelCall;
   /**
+   * Whether `provider/modelId`'s provider summarises a conversation itself (`Context.compaction`); false for an
+   * unknown model. Absent from test doubles that never compact.
+   */
+  remoteCompaction?(model: string): boolean;
+  /**
    * Asks a decision model (OpenRouter's Decisions API, `decide.ts`) typed questions about a state, with the
    * first usable OpenRouter account. Rejects when there is none or the request fails. Absent from scripted
    * test models.

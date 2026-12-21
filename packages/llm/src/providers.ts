@@ -23,7 +23,7 @@ import { openaiLogin } from "./logins/openai.ts";
 import { openrouterLogin } from "./logins/openrouter.ts";
 import { type AssistantMessage, type AssistantMessageEvent, type Context, emptyUsage } from "./messages.ts";
 import type { ProviderInfo } from "./types.ts";
-import { streamAnthropic } from "./wire/anthropic.ts";
+import { anthropicCompacts, streamAnthropic } from "./wire/anthropic.ts";
 import { cacheKeyOf, type WireRequest } from "./wire/common.ts";
 import { streamGemini } from "./wire/google.ts";
 import { streamCompletions } from "./wire/openai-completions.ts";
@@ -55,6 +55,8 @@ export interface Provider {
   listModels?: ModelLister;
   /** Streams one answer; the last event is `done` or `error`. */
   stream(call: ProviderCall): AsyncIterable<AssistantMessageEvent>;
+  /** Whether the provider summarises a conversation itself for this model (`Context.compaction`). */
+  remoteCompaction?(model: ModelSpec): boolean;
 }
 
 export const LOCAL_PROVIDER = "local";
@@ -89,26 +91,48 @@ function warmable(request: WireRequest): boolean {
   return request.model.api === "openai-responses" && openAiCacheControls(request.provider, request.model.id);
 }
 
+/**
+ * Whether the provider's own API summarises a conversation for this model, as its documentation says
+ * (`Context.compaction`): Anthropic's Messages API for the models it lists (an API key or a Claude subscription,
+ * both at api.anthropic.com), OpenAI's Responses API (an API key or a ChatGPT sign-in, both at api.openai.com).
+ * Relays (OpenRouter, Copilot) are not known to pass it on.
+ */
+function compacts(provider: string, model: ModelSpec): boolean {
+  if (provider === "anthropic") return model.api === "anthropic-messages" && anthropicCompacts(model.id);
+  return provider === "openai" && model.api === "openai-responses";
+}
+
+/** A call refused before any request: it ends at once with this error. */
+async function* refused(request: WireRequest, errorMessage: string): AsyncIterable<AssistantMessageEvent> {
+  const message: AssistantMessage = {
+    role: "assistant",
+    content: [],
+    api: request.model.api,
+    provider: request.provider,
+    model: request.model.id,
+    usage: emptyUsage(),
+    stopReason: "error",
+    errorMessage,
+    timestamp: Date.now(),
+  };
+  yield { type: "error" as const, reason: "error" as const, error: message };
+}
+
 function streamWire(
   request: WireRequest,
   options: { claudeCode?: boolean; replayReasoning?: boolean },
 ): AsyncIterable<AssistantMessageEvent> {
   if (request.context.cacheWarm && !warmable(request))
-    return (async function* () {
-      const message: AssistantMessage = {
-        role: "assistant",
-        content: [],
-        api: request.model.api,
-        provider: request.provider,
-        model: request.model.id,
-        usage: emptyUsage(),
-        stopReason: "error",
-        errorMessage:
-          "Keeping the prompt cache warm works with Anthropic's Messages API and OpenAI's GPT-5.6 and later only.",
-        timestamp: Date.now(),
-      };
-      yield { type: "error" as const, reason: "error" as const, error: message };
-    })();
+    return refused(
+      request,
+      "Keeping the prompt cache warm works with Anthropic's Messages API and OpenAI's GPT-5.6 and later only.",
+    );
+  // A provider that ignored the field would answer the conversation instead of summarising it.
+  if (request.context.compaction !== undefined && !compacts(request.provider, request.model))
+    return refused(
+      request,
+      `${request.provider}/${request.model.id} does not summarise a conversation itself.`,
+    );
   switch (request.model.api) {
     case "anthropic-messages":
       return streamAnthropic({ ...request, claudeCode: options.claudeCode });
@@ -130,6 +154,7 @@ function builtin(spec: BuiltinSpec): Provider {
     ...(spec.oauth ? { oauth: spec.oauth } : {}),
     ...(spec.listModels ? { listModels: spec.listModels } : {}),
     models: () => models,
+    remoteCompaction: (model) => compacts(spec.id, model),
     stream(call) {
       const api = call.model.api;
       const request: WireRequest = {

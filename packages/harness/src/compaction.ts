@@ -1,9 +1,28 @@
 /**
  * Context compaction: when a conversation nears the model's context window, its older part is replaced
- * by a structured summary the model writes in one extra call. The cut always falls right before a user
- * or assistant message, so a tool call and its result are never separated.
+ * by a structured summary: the provider's own compaction where it offers one (ADR 0066), else one the model
+ * writes as text. The cut always falls right before a user or assistant message, so a tool call and its
+ * result are never separated.
  */
-import { estimateMessageTokens, type Message, type Usage, type UserMessage } from "@vidar/llm";
+import {
+  type AssistantMessage,
+  estimateMessageTokens,
+  type Message,
+  type Usage,
+  type UserMessage,
+} from "@vidar/llm";
+
+/**
+ * A summary of the older part: the text the model wrote, or the provider's answer to a compaction request,
+ * which holds its `compaction` block alone.
+ */
+export type Summary = string | AssistantMessage;
+
+/** What a summary says in readable text; empty for a compaction the provider encrypts (OpenAI). */
+export function summaryText(summary: Summary): string {
+  if (typeof summary === "string") return summary;
+  return summary.content.flatMap((block) => (block.type === "compaction" ? [block.summary] : [])).join("\n");
+}
 
 /** Used when the model list does not say how large the model's context is. */
 export const DEFAULT_CONTEXT_WINDOW = 128_000;
@@ -91,6 +110,7 @@ export function transcript(messages: readonly Message[], maxChars: number): stri
         return `### Assistant\n${message.content
           .flatMap((block) => {
             if (block.type === "text") return [block.text];
+            if (block.type === "compaction") return block.summary ? [block.summary] : [];
             if (block.type === "toolCall")
               return [`[calls ${block.name} ${clip(JSON.stringify(block.arguments), TOOL_ARGUMENTS_CHARS)}]`];
             return [];
@@ -138,6 +158,15 @@ export const SUMMARY_REVIEW_REQUEST = [
   "Answer with the corrected summary only.",
 ].join("\n");
 
+/**
+ * The summary prompt a provider's own compaction gets in place of its default one (Anthropic's `instructions`),
+ * so the summary has the same sections as one the model writes as text.
+ */
+export const REMOTE_SUMMARY_INSTRUCTIONS = [
+  SUMMARY_SYSTEM_PROMPT,
+  "Do not call tools. Answer with the summary only.",
+].join("\n");
+
 export function summaryRequest(older: string): string {
   return `<transcript>\n${older}\n</transcript>\n\nWrite the summary of this transcript now.`;
 }
@@ -172,9 +201,11 @@ export function prefixSummaryRequest(kept: Message | undefined): string {
 /**
  * The messages that replace the conversation: the summary first, then the kept messages. When the kept
  * part starts with a user message the summary joins it, so user and assistant messages still alternate.
+ * A provider's compaction goes first on its own, as its documentation requires; what keeps the compaction
+ * lossless then follows it in the first user message.
  */
 export function compactedMessages(
-  summary: string,
+  summary: Summary,
   older: readonly Message[],
   kept: readonly Message[],
   plan: string | undefined,
@@ -196,13 +227,20 @@ export function compactedMessages(
     rules?: readonly string[];
   } = {},
 ): Message[] {
-  const lines = [
+  const remote = typeof summary !== "string";
+  const archived =
     lossless.archiveId === undefined
-      ? "[The earlier part of this session was summarised to save context. Summary:]"
-      : `[The earlier part of this session was summarised to save context; it is archived word for word as ctx:${lossless.archiveId}. A summary can leave things out or get a detail wrong: for exact wording (code, commands, errors, numbers, what was decided) search the archive with context_get and a query instead of relying on the summary. Summary:]`,
-    "",
-    summary.trim(),
-  ];
+      ? ""
+      : `; it is archived word for word as ctx:${lossless.archiveId}. A summary can leave things out or get a detail wrong: for exact wording (code, commands, errors, numbers, what was decided) search the archive with context_get and a query instead of relying on the summary`;
+  const lines = remote
+    ? [
+        `[The earlier part of this session was summarised to save context in the summary before this message${archived}.]`,
+      ]
+    : [
+        `[The earlier part of this session was summarised to save context${archived}. Summary:]`,
+        "",
+        summary.trim(),
+      ];
   if (lossless.unsupported && lossless.unsupported.length > 0)
     lines.push(
       "",
@@ -242,13 +280,14 @@ export function compactedMessages(
       lines.push("", "The user's latest message, word for word:", latest);
   }
   const text = lines.join("\n");
+  const head: Message[] = remote ? [summary] : [];
   const [first, ...rest] = kept;
   if (first?.role === "user") {
     const content =
       typeof first.content === "string"
         ? `${text}\n\n${first.content}`
         : [{ type: "text" as const, text }, ...first.content];
-    return [{ ...first, content }, ...rest];
+    return [...head, { ...first, content }, ...rest];
   }
-  return [{ role: "user", content: text, timestamp: Date.now() }, ...kept];
+  return [...head, { role: "user", content: text, timestamp: Date.now() }, ...kept];
 }

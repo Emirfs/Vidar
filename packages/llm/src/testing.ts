@@ -3,6 +3,7 @@ import type { ModelSpec } from "./catalog.ts";
 import {
   type AssistantMessage,
   type AssistantMessageEvent,
+  type CompactionContent,
   emptyUsage,
   type JsonObject,
   type TextContent,
@@ -11,7 +12,7 @@ import {
 } from "./messages.ts";
 import type { OAuthFlow, Provider, ProviderCall } from "./providers.ts";
 
-type Block = TextContent | ThinkingContent | ToolCall;
+type Block = TextContent | ThinkingContent | ToolCall | CompactionContent;
 
 export const textBlock = (text: string): TextContent => ({ type: "text", text });
 
@@ -57,7 +58,8 @@ export function eventsFor(message: AssistantMessage): AssistantMessageEvent[] {
       events.push({ type: "thinking_start", contentIndex, partial });
       events.push({ type: "thinking_delta", contentIndex, delta: block.thinking, partial });
       events.push({ type: "thinking_end", contentIndex, content: block.thinking, partial });
-    } else {
+    } else if (block.type === "toolCall") {
+      // A compaction block streams no events: providers send it whole, the final message carries it.
       events.push({ type: "toolcall_start", contentIndex, partial });
       events.push({ type: "toolcall_delta", contentIndex, delta: JSON.stringify(block.arguments), partial });
       events.push({ type: "toolcall_end", contentIndex, toolCall: block, partial });
@@ -88,6 +90,8 @@ export function scriptedProvider(options: {
   models: readonly string[];
   apiKeyName?: string;
   oauth?: OAuthFlow;
+  /** Its models take `Context.compaction`: the script answers it, e.g. with a `compaction` block. */
+  remoteCompaction?: boolean;
 }): ScriptedProvider {
   const models: ModelSpec[] = options.models.map((id) => ({
     id,
@@ -106,6 +110,7 @@ export function scriptedProvider(options: {
     name: options.name ?? options.id,
     ...(options.apiKeyName ? { apiKeyName: options.apiKeyName } : {}),
     ...(options.oauth ? { oauth: options.oauth } : {}),
+    ...(options.remoteCompaction ? { remoteCompaction: () => true } : {}),
     models: () => models,
     get callCount() {
       return callCount;

@@ -106,6 +106,17 @@ function convertMessages(messages: readonly Message[], request: WireRequest): It
         const item =
           own && block.thinkingSignature?.startsWith("{") ? outputItem(block.thinkingSignature) : undefined;
         if (item) items.push({ type: "reasoning", ...item });
+      } else if (block.type === "compaction") {
+        // The encrypted item goes back as the server wrote it; another model's summary goes as its text.
+        const item = own ? outputItem(block.signature) : undefined;
+        if (item) items.push(item);
+        else if (block.summary)
+          items.push({
+            type: "message",
+            role: "assistant",
+            status: "completed",
+            content: [{ type: "output_text", text: block.summary, annotations: [] }],
+          });
       } else if (block.type === "text") {
         if (!block.text) continue;
         items.push({
@@ -153,10 +164,14 @@ export const OPENAI_CACHE_TTL_MS = 30 * 60_000;
 export function responsesBody(request: WireRequest): Record<string, unknown> {
   const { context, model } = request;
   const thinking = thinkingFields(request.provider, model, context.thinking, model.maxTokens);
-  const forced = forcedTool(context, thinking);
+  // A compaction request is answered with the summary alone; no tool is forced on it.
+  const forced = context.compaction === undefined ? forcedTool(context, thinking) : undefined;
   const controls = openAiCacheControls(request.provider, model.id);
   const system = context.systemPrompt?.trim() ? context.systemPrompt : undefined;
   const input = convertMessages(cleanHistory(context.messages), request);
+  // The explicit trigger, last: the server summarises everything before it into one `compaction` item
+  // (https://developers.openai.com/api/docs/guides/compaction).
+  if (context.compaction !== undefined) input.push({ type: "compaction_trigger" });
   return {
     model: model.id,
     // GPT-5.6 and later: the system prompt is the first developer message, with a breakpoint after it, so the
@@ -316,6 +331,9 @@ export function streamResponses(request: WireRequest): AsyncIterable<AssistantMe
                 const call = out.toolCall(key, str(item.call_id) ?? key, str(item.name) ?? "");
                 call.thoughtSignature = callSignature(item);
                 if (typeof item.arguments === "string") out.setToolArguments(key, item.arguments);
+              } else if (item?.type === "compaction") {
+                // Encrypted: nothing in it is readable, so the summary text stays empty.
+                out.compaction("", JSON.stringify(item));
               }
               out.close(key);
               break;

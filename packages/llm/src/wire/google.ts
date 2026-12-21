@@ -69,6 +69,11 @@ function convertMessage(message: Message, request: WireRequest): Content | undef
   for (const block of message.content) {
     // Thoughts are not sent back; Gemini puts the signatures that matter on function-call and text parts.
     if (block.type === "thinking") continue;
+    // Another provider's compaction: its summary, when it has readable text.
+    if (block.type === "compaction") {
+      if (block.summary) parts.push({ text: block.summary });
+      continue;
+    }
     if (block.type === "text") {
       const signature = own ? block.textSignature : undefined;
       if (block.text || signature)

@@ -1457,3 +1457,156 @@ describe("forced tool", () => {
     expect(responsesBody(reasoning).tool_choice).toEqual({ type: "function", name: "read" });
   });
 });
+
+describe("remote compaction", () => {
+  const instructions = "Summarise with these sections. Do not call tools.";
+  const compacting = (context: Context): Context => ({ ...context, compaction: { instructions } });
+  /** The answer before the user's next message: what the conversation goes on from. */
+  const next = (summary: AssistantMessage): Context => ({
+    ...userContext(),
+    messages: [summary, { role: "user", content: "Go on.", timestamp: 3 }],
+  });
+
+  test("Anthropic: the request asks for a summary under the beta, and the signed block goes back byte for byte", async () => {
+    const block = { type: "compaction", content: "The user wants a.txt read.", signature: "EuYBCkQY" };
+    replies = [
+      {
+        body: sse([
+          ["message_start", { type: "message_start", message: { id: "msg_c", usage: { input_tokens: 0 } } }],
+          ["content_block_start", { type: "content_block_start", index: 0, content_block: block }],
+          ["content_block_stop", { type: "content_block_stop", index: 0 }],
+          [
+            "message_delta",
+            {
+              type: "message_delta",
+              delta: { stop_reason: "compaction" },
+              usage: {
+                input_tokens: 0,
+                output_tokens: 0,
+                iterations: [
+                  {
+                    type: "compaction",
+                    input_tokens: 144,
+                    cache_read_input_tokens: 9000,
+                    output_tokens: 276,
+                  },
+                ],
+              },
+            },
+          ],
+          ["message_stop", { type: "message_stop" }],
+        ]),
+      },
+      { body: "" },
+    ];
+    const subscription = (context: Context) =>
+      streamAnthropic({
+        ...request("anthropic-messages", {
+          provider: "anthropic",
+          context,
+          headers: { authorization: "Bearer t", "anthropic-beta": "claude-code-20250219,oauth-2025-04-20" },
+        }),
+        claudeCode: true,
+      });
+    const { message } = await collect(subscription(compacting({ ...userContext(), toolChoice: "read" })));
+    expect(message.stopReason).toBe("stop");
+    expect(message.content).toEqual([
+      { type: "compaction", summary: block.content, signature: JSON.stringify(block) },
+    ]);
+    // The summary call is reported under `iterations`, the top level is zero.
+    expect(message.usage).toMatchObject({ input: 144, output: 276, cacheRead: 9000 });
+    expect(seen[0]?.headers.get("anthropic-beta")).toBe(
+      "claude-code-20250219,oauth-2025-04-20,compact-2026-09-04",
+    );
+    const asked = sentBody<Record<string, unknown>>(0);
+    expect(asked.compaction).toEqual({ type: "summarize", instructions });
+    // A compaction request refuses a forced tool.
+    expect(asked.tool_choice).toBeUndefined();
+
+    await collect(subscription(next(message)));
+    expect(seen[1]?.headers.get("anthropic-beta")).toBe(
+      "claude-code-20250219,oauth-2025-04-20,compact-2026-09-04",
+    );
+    const later = sentBody<{ messages: { role: string; content: Record<string, unknown>[] }[] }>(1);
+    expect(later).not.toHaveProperty("compaction");
+    expect(later.messages[0]?.role).toBe("assistant");
+    // A breakpoint after the summary is allowed; everything else is the block as it came.
+    const { cache_control: _breakpoint, ...replayed } = later.messages[0]?.content[0] ?? {};
+    expect(JSON.stringify(replayed)).toBe(JSON.stringify(block));
+
+    // Another model cannot read the signed block: it gets the summary as text, and no beta is needed.
+    const other = anthropicBody({
+      ...request("anthropic-messages", { provider: "anthropic", context: next(message) }),
+      model: model("anthropic-messages", { id: "m-2" }),
+    }) as { messages: { content: Record<string, unknown>[] }[] };
+    expect(other.messages[0]?.content[0]).toMatchObject({ type: "text", text: block.content });
+  });
+
+  test("OpenAI: the trigger goes last, and the encrypted item goes back as the server wrote it", async () => {
+    const item = { id: "cmp_1", type: "compaction", encrypted_content: "gAAAA-enc", created_by: "server" };
+    replies = [
+      {
+        body: sse([
+          ["response.created", { type: "response.created", response: { id: "resp_c" } }],
+          ["response.output_item.done", { type: "response.output_item.done", output_index: 0, item }],
+          [
+            "response.completed",
+            {
+              type: "response.completed",
+              response: { id: "resp_c", usage: { input_tokens: 5000, output_tokens: 300 } },
+            },
+          ],
+        ]),
+      },
+      { body: "" },
+    ];
+    const openai = (context: Context) => streamResponses(request("openai-responses", { context }));
+    const { message } = await collect(openai(compacting({ ...userContext(), toolChoice: "read" })));
+    expect(message.content).toEqual([{ type: "compaction", summary: "", signature: JSON.stringify(item) }]);
+    const asked = sentBody<{ input: Record<string, unknown>[]; tool_choice?: unknown }>(0);
+    expect(asked.input.at(-1)).toEqual({ type: "compaction_trigger" });
+    expect(asked.tool_choice).toBeUndefined();
+
+    await collect(openai(next(message)));
+    const later = sentBody<{ input: Record<string, unknown>[] }>(1);
+    expect(JSON.stringify(later.input[0])).toBe(JSON.stringify(item));
+    expect(later.input.some((entry) => entry.type === "compaction_trigger")).toBe(false);
+  });
+
+  test("only the providers' own APIs take it, for the models their documentation lists; others fail without a request", async () => {
+    const providers = builtinProviders();
+    const of = (id: string) => {
+      const provider = providers.find((candidate) => candidate.id === id);
+      if (!provider?.remoteCompaction) throw new Error(`No ${id} provider`);
+      return provider as Required<Pick<typeof provider, "remoteCompaction" | "stream">>;
+    };
+    const anthropic = of("anthropic");
+    const claude = (id: string) => anthropic.remoteCompaction(model("anthropic-messages", { id }));
+    expect(
+      ["claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5"].map(
+        claude,
+      ),
+    ).toEqual([true, true, true, true, true]);
+    expect(["claude-opus-4-5", "claude-sonnet-4-5-20250929", "claude-haiku-4-5"].map(claude)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect(of("openai").remoteCompaction(model("openai-responses", { id: "gpt-6.3-astra" }))).toBe(true);
+    const relay = of("openrouter");
+    const relayed = model("anthropic-messages", { id: "anthropic/claude-opus-4.8" });
+    expect(relay.remoteCompaction(relayed)).toBe(false);
+    const { message } = await collect(
+      relay.stream({
+        model: relayed,
+        context: compacting(userContext()),
+        credential: { type: "api_key", key: "k" },
+        signal: new AbortController().signal,
+        sessionId: "s",
+        maxRetryDelayMs: 0,
+      }),
+    );
+    expect(message.stopReason).toBe("error");
+    expect(seen).toHaveLength(0);
+  });
+});

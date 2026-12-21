@@ -50,6 +50,7 @@ const textOf = (message: Message): string => {
       if (block.type === "text") return block.text;
       if (block.type === "toolCall") return `[calls ${block.name} ${JSON.stringify(block.arguments)}]`;
       if (block.type === "thinking") return "";
+      if (block.type === "compaction") return block.summary;
       return "[image]";
     })
     .filter((text) => text !== "")
