@@ -159,8 +159,9 @@ the real app before the switch:
 - Every pull request title is part of the product's history. A wrong prefix changes the next version, and the
   title check catches the commonest mistake (a protocol bump without `!`).
 - A release is published as soon as it is tagged. Its installer arrives about 20 minutes later. Until then
-  the newest release has no `latest.json`, so the app's check fails quietly (the Overview says so) and the
-  next one finds it.
+  the release before it stays marked latest, so the app's check finds nothing new instead of failing on a
+  missing `latest.json` (the status bar said "update failed" during that wait); the release becomes latest
+  once its installer is attached. A build that fails leaves the previous release latest.
 - Several merges between two releases arrive as one update with one changelog.
 - The owner's checkout of `main` moves forward when the service updates. That is what the shortcut did too.
   Work in progress belongs in worktrees.

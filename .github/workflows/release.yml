@@ -1,7 +1,8 @@
 # Releases (ADR 0044). On every push to main, release-please keeps one release pull request up to date: the
 # next version (patch for `feat:`/`fix:`, minor for `!`, which a protocol bump is) and the changelog from the
 # merged pull requests' titles. Merging that pull request tags the release; then the Windows installer is
-# built, signed for the updater, and attached with `latest.json`, which the installed app reads.
+# built, signed for the updater, and attached with `latest.json`, which the installed app reads. The app reads
+# it from the release marked latest, so the previous release keeps that mark until the installer is attached.
 #
 # Started by hand with a tag, it only builds that release's installer again (a build that failed).
 name: release
@@ -37,6 +38,15 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+      # A new release is marked latest at once, before it has a `latest.json`; the app's check would fail
+      # until the installer arrives. The release before it keeps the mark meanwhile.
+      - if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 2 --json tagName --jq '.[1].tagName')
+          if [ -n "$previous" ]; then gh release edit "$previous" --repo "$GITHUB_REPOSITORY" --latest; fi
 
   installer:
     name: installer
@@ -76,3 +86,12 @@ jobs:
           releaseName: Vidar ${{ env.TAG }}
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
+      # The installer and `latest.json` are attached: the release becomes the one the app updates to, unless
+      # this run rebuilt an older release.
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 1 --json tagName --jq '.[0].tagName')
+          if [ "$newest" = "$TAG" ]; then gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --latest; fi
