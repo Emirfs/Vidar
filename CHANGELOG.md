@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.16.1](https://github.com/Emirfs/Vidar/compare/v0.16.0...v0.16.1) (2026-12-21)
+
+
+### Features
+
+* keep the thinking level on top and pick it per message with auto (protocol 123) ([#163](https://github.com/Emirfs/Vidar/issues/163)) ([e78352e](https://github.com/Emirfs/Vidar/commit/e78352e51b2125026cbf79172411063e1ff9083f))
+
+
+### Fixes
+
+* **service:** wait for a locked database instead of stopping ([#166](https://github.com/Emirfs/Vidar/issues/166)) ([1599905](https://github.com/Emirfs/Vidar/commit/15999051cda99558fa296625c14318ab2a6cf72e))
+
+
+### Faster
+
+* **harness:** compact with the provider's own summary, and skip the summary's check when its terms pass ([#164](https://github.com/Emirfs/Vidar/issues/164)) ([e7e30e8](https://github.com/Emirfs/Vidar/commit/e7e30e8eb0ac103b09474e7ed2b13e7def22bf17))
+* **harness:** helpers and the completion review read a cached prefix ([#161](https://github.com/Emirfs/Vidar/issues/161)) ([2686813](https://github.com/Emirfs/Vidar/commit/2686813d3e893967fd6dd4ee970c3d38c0080e53))
+* **harness:** mount seldom used core tools as a group and slim the tool catalog ([#162](https://github.com/Emirfs/Vidar/issues/162)) ([da580c8](https://github.com/Emirfs/Vidar/commit/da580c882c951b048c2b37ce71f40b8caa9b576a))
+* **harness:** start leading reads from the stream, eager tool input on Anthropic ([#160](https://github.com/Emirfs/Vidar/issues/160)) ([88d2c47](https://github.com/Emirfs/Vidar/commit/88d2c476c6dbadc8ef8495828e9e416bb00d8b41))
+
 ## [0.16.0](https://github.com/Emirfs/Vidar/compare/v0.15.0...v0.16.0) (2026-12-21)
 
 
