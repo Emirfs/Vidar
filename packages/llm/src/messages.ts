@@ -133,6 +133,11 @@ export interface Context {
    * summary's draft and check). `none`: nothing is written, for a prompt sent once.
    */
   cacheLifetime?: "long" | "short" | "none";
+  /**
+   * The prompt-cache key for a call whose prompt shares nothing with the rest of its session (a helper, a
+   * review), so it does not land on the session's cache. Unset: the session id is the key.
+   */
+  cacheKey?: string;
 }
 
 /** What a call streams while it runs; `done` or `error` comes last and carries the final message. */
