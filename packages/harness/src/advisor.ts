@@ -100,6 +100,7 @@ function describe(message: Message): string {
         if (block.type === "text") return block.text.trim() === "" ? [] : [clip(block.text, MESSAGE_CHARS)];
         if (block.type === "toolCall")
           return [`(call ${block.name} ${clip(JSON.stringify(block.arguments), TOOL_OUTPUT_CHARS)})`];
+        if (block.type === "compaction" && block.summary !== "") return [clip(block.summary, MESSAGE_CHARS)];
         return [];
       });
       return `[agent] ${lines.join("\n") || "(no text)"}`;

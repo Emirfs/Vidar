@@ -7,6 +7,7 @@ import { costOf } from "../catalog.ts";
 import {
   type AssistantMessage,
   type AssistantMessageEvent,
+  type CompactionContent,
   emptyUsage,
   type JsonObject,
   type StopReason,
@@ -119,6 +120,13 @@ export class Assembler {
   setToolArguments(key: string, json: string): void {
     const open = this.#open.get(key);
     if (open?.kind === "toolCall") open.json = json;
+  }
+
+  /** Adds a compaction block, which providers send whole: it streams no deltas, the final message carries it. */
+  compaction(summary: string, signature: string): CompactionContent {
+    const block: CompactionContent = { type: "compaction", summary, signature };
+    this.message.content.push(block);
+    return block;
   }
 
   isOpen(key: string): boolean {

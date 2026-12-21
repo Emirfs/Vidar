@@ -741,6 +741,13 @@ export function createLlm(deps: LlmDeps): Llm {
       return quota;
     },
 
+    remoteCompaction(ref) {
+      const provider = catalog.get(providerOf(ref) ?? "");
+      const id = ref.slice(ref.indexOf("/") + 1);
+      const spec = provider && modelsOf(provider).find((m) => m.id === id);
+      return spec !== undefined && provider?.remoteCompaction?.(spec) === true;
+    },
+
     call(request): ModelCall {
       const out = new EventChannel();
       let used: Account | undefined;

@@ -2,7 +2,7 @@
  * Anthropic's Messages API (`POST /v1/messages`, streamed). Also spoken by OpenRouter and GitHub Copilot for
  * Claude models. Docs: https://docs.anthropic.com/en/api/messages-streaming
  */
-import type { AssistantMessageEvent, Message, Tool } from "../messages.ts";
+import type { AssistantMessageEvent, CompactionContent, Message, Tool } from "../messages.ts";
 import { effortControls, takesEffortChanges, thinkingFields } from "../thinking.ts";
 import {
   cleanHistory,
@@ -30,6 +30,12 @@ export interface AnthropicRequest extends WireRequest {
 }
 
 export const ANTHROPIC_VERSION = "2023-06-01";
+/**
+ * On-demand compaction (https://platform.claude.com/docs/en/build-with-claude/compaction-on-demand): a request
+ * with `compaction` answers with one signed `compaction` block instead of a reply. That request and every later
+ * one that carries the block need this beta.
+ */
+export const COMPACTION_BETA = "compact-2026-09-04";
 const CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude.";
 const CLAUDE_CODE_TOOLS = [
   "Bash",
@@ -93,6 +99,47 @@ function userBlocks(content: Parameters<typeof visibleContent>[0], request: Anth
   });
 }
 
+/**
+ * Whether Anthropic's own API summarises a conversation for this model (`Context.compaction`): the models its
+ * compaction documentation lists, Claude Opus and Sonnet 4.6 and later, Haiku 5.5 and later, Fable and Mythos.
+ */
+export function anthropicCompacts(modelId: string): boolean {
+  const named = /^claude-(opus|sonnet|haiku|fable|mythos)-(\d+|preview)(?:[-.](\d{1,2}))?(?=[-.]|$)/.exec(
+    modelId,
+  );
+  if (!named) return false;
+  const [, family, major, minor] = named;
+  if (family === "fable" || family === "mythos") return true;
+  const version = Number(major) + Number(minor ?? 0) / 10;
+  return family === "haiku" ? version >= 5.5 : version >= 4.6;
+}
+
+/** A compaction block as Anthropic returned it, to send back unchanged; undefined when it does not parse. */
+function returnedBlock(block: CompactionContent): Block | undefined {
+  try {
+    return record(JSON.parse(block.signature));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The request's `anthropic-beta`, with the compaction beta added when it asks for a compaction or carries a
+ * compaction block of this model's, which only the beta lets through.
+ */
+/** Whether the request asks for a compaction or sends one back: both need `COMPACTION_BETA`. */
+function needsCompactionBeta(request: AnthropicRequest): boolean {
+  return (
+    request.context.compaction !== undefined ||
+    request.context.messages.some(
+      (message) =>
+        message.role === "assistant" &&
+        sameSource(message, request) &&
+        message.content.some((block) => block.type === "compaction"),
+    )
+  );
+}
+
 function convertMessage(message: Message, request: AnthropicRequest): Turn | undefined {
   const claudeCode = request.claudeCode === true;
   if (message.role === "user") {
@@ -126,6 +173,11 @@ function convertMessage(message: Message, request: AnthropicRequest): Turn | und
       );
     } else if (block.type === "text") {
       if (block.text.trim()) content.push({ type: "text", text: block.text });
+    } else if (block.type === "compaction") {
+      // Back exactly as returned to the model that wrote it; any other model reads the summary as text.
+      const returned = own ? returnedBlock(block) : undefined;
+      if (returned) content.push(returned);
+      else if (block.summary.trim()) content.push({ type: "text", text: block.summary });
     } else {
       content.push({
         type: "tool_use",
@@ -221,7 +273,9 @@ export function anthropicBody(request: AnthropicRequest): Record<string, unknown
 
   const maxTokens = outputBudget(model, context);
   const thinking = thinkingFields(request.provider, model, context.thinking, maxTokens);
-  const forced = forcedTool(context, thinking);
+  const { compaction } = context;
+  // A compaction request refuses a forced tool.
+  const forced = compaction === undefined ? forcedTool(context, thinking) : undefined;
   return {
     model: model.id,
     max_tokens: maxTokens,
@@ -233,6 +287,35 @@ export function anthropicBody(request: AnthropicRequest): Record<string, unknown
     ...(forced === undefined
       ? {}
       : { tool_choice: { type: "tool", name: wireToolName(forced, request.claudeCode === true) } }),
+    ...(compaction === undefined
+      ? {}
+      : {
+          compaction: {
+            type: "summarize",
+            ...(compaction.instructions?.trim() ? { instructions: compaction.instructions } : {}),
+          },
+        }),
+  };
+}
+
+/**
+ * Token counts from a `usage` object. A compaction answer reports its call under `iterations` and zero at the
+ * top level, so the iterations are summed when there are any.
+ */
+function usageCounts(usage: Record<string, unknown>): Record<string, unknown> {
+  const iterations = Array.isArray(usage.iterations)
+    ? usage.iterations.flatMap((entry) => {
+        const counted = record(entry);
+        return counted ? [counted] : [];
+      })
+    : [];
+  if (iterations.length === 0) return usage;
+  const sum = (field: string) => iterations.reduce((total, entry) => total + num(entry[field]), 0);
+  return {
+    input_tokens: sum("input_tokens"),
+    output_tokens: sum("output_tokens"),
+    cache_read_input_tokens: sum("cache_read_input_tokens"),
+    cache_creation_input_tokens: sum("cache_creation_input_tokens"),
   };
 }
 
@@ -243,10 +326,16 @@ function wireHeaders(request: AnthropicRequest, accept: string): Record<string, 
     "anthropic-version": ANTHROPIC_VERSION,
     ...request.headers,
   };
-  if (!takesEffortChanges(request.provider, request.model)) return headers;
-  const beta = request.claudeCode ? CLAUDE_CODE_EFFORT_BETA : EFFORT_BETA;
-  const betas = headers["anthropic-beta"];
-  return { ...headers, "anthropic-beta": betas ? `${betas},${beta}` : beta };
+  const betas = [
+    headers["anthropic-beta"],
+    takesEffortChanges(request.provider, request.model)
+      ? request.claudeCode
+        ? CLAUDE_CODE_EFFORT_BETA
+        : EFFORT_BETA
+      : undefined,
+    needsCompactionBeta(request) ? COMPACTION_BETA : undefined,
+  ].filter((beta) => beta !== undefined && beta !== "");
+  return betas.length === 0 ? headers : { ...headers, "anthropic-beta": betas.join(",") };
 }
 
 const STOP_REASONS: Record<string, "stop" | "length" | "toolUse"> = {
@@ -254,6 +343,7 @@ const STOP_REASONS: Record<string, "stop" | "length" | "toolUse"> = {
   stop_sequence: "stop",
   pause_turn: "stop",
   tool_use: "toolUse",
+  compaction: "stop",
   max_tokens: "length",
   model_context_window_exceeded: "length",
 };
@@ -295,8 +385,9 @@ export function streamAnthropic(request: AnthropicRequest): AsyncIterable<Assist
     (out): StreamHandler => {
       const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0 };
       let stopReason: string | undefined;
-      const readUsage = (usage: Record<string, unknown> | undefined) => {
-        if (!usage) return;
+      const readUsage = (reported: Record<string, unknown> | undefined) => {
+        if (!reported) return;
+        const usage = usageCounts(reported);
         if (usage.input_tokens != null) tokens.input = num(usage.input_tokens);
         if (usage.output_tokens != null) tokens.output = num(usage.output_tokens);
         if (usage.cache_read_input_tokens != null) tokens.cacheRead = num(usage.cache_read_input_tokens);
@@ -331,6 +422,9 @@ export function streamAnthropic(request: AnthropicRequest): AsyncIterable<Assist
                 const thinking = out.thinking(key, "");
                 thinking.redacted = true;
                 thinking.thinkingSignature = str(block.data) ?? "";
+              } else if (block?.type === "compaction") {
+                // It arrives whole in this one event; kept as returned, to go back byte for byte.
+                out.compaction(str(block.content) ?? "", JSON.stringify(block));
               } else if (block?.type === "tool_use") {
                 out.toolCall(
                   key,

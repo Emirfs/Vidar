@@ -56,9 +56,12 @@ import {
   PREPARE_AT,
   prefixSummaryRequest,
   promptTokens,
+  REMOTE_SUMMARY_INSTRUCTIONS,
   SUMMARY_REVIEW_REQUEST,
   SUMMARY_SYSTEM_PROMPT,
+  type Summary,
   summaryRequest,
+  summaryText,
   transcript,
 } from "./compaction.ts";
 import { CONSULT_TOOLS, PEER_RULES, type PeerAccess, peerTools } from "./consult.ts";
@@ -490,8 +493,8 @@ interface PreparedSummary {
   older: readonly Message[];
   /** The first message kept word for word. */
   kept: Message;
-  /** The summary's text; undefined when it failed or came back empty. */
-  summary: Promise<string | undefined>;
+  /** The summary; undefined when it failed or came back empty. */
+  summary: Promise<Summary | undefined>;
 }
 
 /** Whether two file keys (absolute, case-folded where the file system ignores case) are one file or nested. */
@@ -1155,7 +1158,11 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   const requestOf = (agent: Agent): Context => {
     // A helper's own thinking (its parent turn's level when it started), else the conversation's (ADR 0065).
     const thinking =
-      agent.name === undefined ? thinkingOf(agent) : agent.thinking === undefined ? {} : { thinking: agent.thinking };
+      agent.name === undefined
+        ? thinkingOf(agent)
+        : agent.thinking === undefined
+          ? {}
+          : { thinking: agent.thinking };
     return {
       systemPrompt: agent.system,
       messages: [...agent.messages],
@@ -1434,11 +1441,14 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   /**
-   * The summary of `agent.messages` before `cut`. First as the conversation's own next message, so the
-   * provider reads the conversation from its prompt cache (same system prompt, tools, model and thinking as
-   * the agent's calls), then checked once more against the conversation it can still read: the model
-   * corrects what its draft got wrong or left out. When the first answer has no text, from a transcript on a
-   * fresh prompt, as before; at once when the conversation `overflowed` the window (the cached prefix would too).
+   * The summary of `agent.messages` before `cut`. First the provider's own compaction where its route offers
+   * one on the conversation's model (ADR 0066): one call on the older part, which it reads from its prompt
+   * cache, answered with a compaction block. Otherwise, or when that brings no block, as the conversation's own
+   * next message, so the provider reads the conversation from its prompt cache (same system prompt, tools,
+   * model and thinking as the agent's calls), then, when the draft fails the term checks (`missingTerms`,
+   * `unsupportedTerms`), checked once more against the conversation it can still read: the model corrects
+   * what its draft got wrong or left out. When the first answer has no text, from a transcript on a fresh
+   * prompt, as before; at once when the conversation `overflowed` the window (the cached prefix would too).
    */
   const summarize = async (
     agent: Agent,
@@ -1446,26 +1456,51 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     window: number,
     overflowed: boolean,
     quiet = false,
-  ): Promise<string | undefined> => {
+  ): Promise<Summary | undefined> => {
+    const onPrefix = (messages: Message[], compaction?: Context["compaction"]) =>
+      callModel(
+        agent,
+        // The draft and its check read the agent's cached prefix; what they add only the check reads again.
+        {
+          ...requestOf(agent),
+          messages,
+          cacheLifetime: "short",
+          ...(compaction === undefined ? {} : { compaction }),
+        },
+        false,
+        undefined,
+        // A failed compaction request is not reported: the summary is written as text instead.
+        quiet || compaction !== undefined,
+      );
+    // Not on a profile's summarizer model: only the model that wrote a compaction block reads it back.
+    if (
+      controls?.profile?.summarizer === undefined &&
+      llm.remoteCompaction?.(agent.model ?? turnModel ?? model) === true
+    ) {
+      // Only the older part goes: the server summarises all it is sent, and the kept part follows the block.
+      const answer = await onPrefix(agent.messages.slice(0, cut), {
+        instructions: REMOTE_SUMMARY_INSTRUCTIONS,
+      });
+      if (halted()) return undefined;
+      const block = answer?.content.find((candidate) => candidate.type === "compaction");
+      if (answer !== undefined && block !== undefined) return { ...answer, content: [block] };
+    }
     const asked: Message[] = [
       ...agent.messages,
       { role: "user", content: prefixSummaryRequest(agent.messages[cut]), timestamp: Date.now() },
     ];
-    const onPrefix = (messages: Message[]) =>
-      callModel(
-        agent,
-        // The draft and its check read the agent's cached prefix; what they add only the check reads again.
-        { ...requestOf(agent), messages, cacheLifetime: "short" },
-        false,
-        undefined,
-        quiet,
-      );
     const draft = overflowed ? undefined : await onPrefix(asked);
     if (halted()) return undefined;
     const text = draft === undefined ? "" : textOf(draft);
     if (draft !== undefined && text !== "") {
       // A draft that also called a tool cannot be answered without running it: it stands as it is.
       if (draft.content.some((block) => block.type === "toolCall")) return text;
+      // A draft that names every term the older part named, and none it did not, stands without a check.
+      if (
+        missingTerms(withoutReminders(agent.messages.slice(0, cut)), text).length === 0 &&
+        unsupportedTerms(agent.messages, text).length === 0
+      )
+        return text;
       const review = await onPrefix([
         ...asked,
         draft,
@@ -1520,7 +1555,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   /** The background summary of the agent's conversation, once ready, while it still fits; else undefined. */
-  const preparedSummary = async (agent: Agent): Promise<{ cut: number; summary: string } | undefined> => {
+  const preparedSummary = async (agent: Agent): Promise<{ cut: number; summary: Summary } | undefined> => {
     const { prepared } = agent;
     agent.prepared = undefined;
     if (prepared === undefined || !stillFits(prepared, agent.messages)) return undefined;
@@ -1608,6 +1643,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const surrounding = agent.name === undefined ? surroundings({ all: true }) : undefined;
     // The user's words without the loop's reminders: the summary quotes what they wrote.
     const said = withoutReminders(older);
+    // An encrypted compaction has no text: every term the older part named is then listed after it.
+    const readable = summaryText(summary);
     agent.measured = undefined;
     // The new head is sent anyway: the thinking level in force becomes the conversation's (ADR 0065).
     const level = effortInForce(agent.messages);
@@ -1619,8 +1656,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         ...(pinned === undefined ? {} : { pinned }),
         ...(surrounding?.text === undefined ? {} : { reminder: surrounding.text }),
         archiveId,
-        terms: missingTerms(said, summary),
-        unsupported: unsupportedTerms(agent.messages, summary),
+        terms: missingTerms(said, readable),
+        unsupported: unsupportedTerms(agent.messages, readable),
         userWords: userWords(said),
       }),
       level,

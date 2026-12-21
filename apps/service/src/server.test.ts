@@ -871,14 +871,14 @@ test("a chat compacts and clears its agent's context on request, and its message
   expect(await client.request({ type: "chat_compact", chatId })).toMatchObject({ ok: true });
   const compacted = await client.next("chat_message", (m) => m.message.event?.kind === "compacted");
   expect(compacted.message.event).toMatchObject({ messages: 2, requested: true });
-  // The summary and its check against the conversation are two calls.
-  await idleAfter(4);
+  // The summary names nothing the checks question, so it stands without a second call.
+  await idleAfter(3);
   await client.request({ type: "chat_send", chatId, text: "three" });
   // The model read the summary joined to "two", its answer, and "three".
   expect(
     (await client.next("chat_message", (m) => m.message.text.startsWith("echo: three"))).message.text,
   ).toBe("echo: three (3)");
-  await idleAfter(5);
+  await idleAfter(4);
 
   expect(await client.request({ type: "chat_clear", chatId })).toMatchObject({ ok: true });
   const cleared = await client.next("chat_message", (m) => m.message.event?.kind === "compacted");
@@ -887,7 +887,7 @@ test("a chat compacts and clears its agent's context on request, and its message
   expect(
     (await client.next("chat_message", (m) => m.message.text.startsWith("echo: four"))).message.text,
   ).toBe("echo: four (1)");
-  await idleAfter(6);
+  await idleAfter(5);
 
   // The user's plan becomes the agent's: the chat shows it as a todo event.
   expect(

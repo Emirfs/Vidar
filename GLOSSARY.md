@@ -570,6 +570,10 @@ Replacing older messages of a long run with a summary so it fits the model's con
 The summary of a long conversation's older part, written in the background once the conversation passes 80 % of the compaction threshold, and put in place at the threshold if the conversation still begins the same way; otherwise the summary is written at the threshold as before.
 _Avoid_: pre-compaction, async compaction
 
+**Provider compaction**:
+A compaction whose summary the model's provider writes itself, in one call on the older part of the conversation, answered with a signed or encrypted compaction block that goes first in every later request and goes back to the model that wrote it unchanged. Used where the provider's own API offers it (Anthropic's for the models it lists, OpenAI's Responses API); the summary Vidar asks for as text stays the fallback.
+_Avoid_: remote summary, server-side compaction (OpenAI's name for its automatic kind, which Vidar does not use)
+
 **Clear context**:
 Dropping everything a chat's agent remembers (conversation, plan, notes) while the messages stay visible; the next message starts fresh in the same folder with the same model. The Clear button of a chat or Vidar run, or `/clear`.
 _Avoid_: delete chat (deleting removes the chat and its messages)

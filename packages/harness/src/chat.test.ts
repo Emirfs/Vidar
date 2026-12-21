@@ -408,8 +408,7 @@ test("a note survives a compaction and a restart, outside the cached system prom
     scriptedAnswer(toolCallBlock("notes", { action: "write", text: "Goal: ship F10." }, { id: "n1" })),
     // A prompt this large fills the default window past the threshold: the next call compacts first.
     scriptedAnswer("Noted.", { usage: { ...emptyUsage(), input: 100_000 } }),
-    scriptedAnswer("## Goal\nShip F10."),
-    // The model checks its draft against the conversation and returns the summary as it stands.
+    // The draft names no term the conversation lacks and misses none: it stands without a check.
     scriptedAnswer("## Goal\nShip F10."),
     scriptedAnswer("Still on it."),
   ]);
@@ -418,10 +417,7 @@ test("a note survives a compaction and a restart, outside the cached system prom
   first.handle.send("Next step?");
   await first.store.idle(3);
 
-  const [, noted, summary, review, after] = first.requests;
-  expect(userText(review?.context.messages.at(-1))).toContain("Check the summary you just wrote");
-  // The review reads the draft exchange on the same cached prefix.
-  expect(review?.context.messages.slice(0, -2)).toEqual(summary?.context.messages ?? []);
+  const [, noted, summary, after] = first.requests;
   // The summary is asked as the conversation's next message, on its cached prefix (ADR 0028).
   expect(summary?.context.systemPrompt).toBe(noted?.context.systemPrompt as string);
   expect(summary?.context.tools).toEqual(noted?.context.tools);
@@ -446,7 +442,6 @@ test("a profile's summarizer model writes the summary; the conversation goes on 
     scriptedAnswer("First answer."),
     scriptedAnswer("Second answer."),
     scriptedAnswer("## Goal\nTwo questions."),
-    scriptedAnswer("## Goal\nTwo questions."),
     scriptedAnswer("Third answer."),
   ]);
   const controls = { approvals: "yolo" as const, profile: profile({ summarizer: "faux/summary-1" }) };
@@ -461,17 +456,15 @@ test("a profile's summarizer model writes the summary; the conversation goes on 
     "faux/faux-1",
     "faux/faux-1",
     "faux/summary-1",
-    "faux/summary-1",
     "faux/faux-1",
   ]);
-  expect(userText(requests[4]?.context.messages[0])).toContain("## Goal\nTwo questions.");
+  expect(userText(requests[3]?.context.messages[0])).toContain("## Goal\nTwo questions.");
 });
 
 test("compact on request summarises everything before the latest message, and replay starts from it", async () => {
   const { handle, store, requests } = openChat([
     scriptedAnswer("First answer."),
     scriptedAnswer("Second answer."),
-    scriptedAnswer("## Goal\nTwo questions."),
     scriptedAnswer("## Goal\nTwo questions."),
     scriptedAnswer("Third answer."),
   ]);
@@ -494,7 +487,7 @@ test("compact on request summarises everything before the latest message, and re
   });
   handle.send("Third question?");
   await store.idle(7);
-  const after = requests[4]?.context.messages ?? [];
+  const after = requests[3]?.context.messages ?? [];
   // The summary joined the kept user message; the latest exchange stays word for word.
   expect(userText(after[0])).toContain("summarised");
   expect(userText(after[0])).toContain("Second question?");
@@ -1162,7 +1155,6 @@ test("a large waiting conversation is compacted on its cached prefix before the 
     const { handle, store, requests } = openChat([
       scriptedAnswer("Long answer.", { usage: { ...cacheUsage(0, 250_000), input: 10 } }),
       scriptedAnswer("## Goal\nA long talk."),
-      scriptedAnswer("## Goal\nA long talk."),
     ]);
     handle.send("Tell me everything");
     await store.idle(2);
@@ -1174,7 +1166,7 @@ test("a large waiting conversation is compacted on its cached prefix before the 
     await store.idle(3);
     // Compacted once: nothing else is planned for a conversation that changed.
     jest.advanceTimersByTime(60 * 60_000);
-    expect(requests).toHaveLength(3);
+    expect(requests).toHaveLength(2);
   } finally {
     jest.useRealTimers();
   }
@@ -1208,8 +1200,7 @@ test("the fixed memory block comes back after a clear and after a compaction", a
       scriptedAnswer("Bir."),
       scriptedAnswer("İki."),
       scriptedAnswer("Üç."),
-      // The summary and its check.
-      scriptedAnswer("## Goal\nTalk."),
+      // The summary; its terms pass the checks, so no second call checks it.
       scriptedAnswer("## Goal\nTalk."),
       scriptedAnswer("Dört."),
     ],
@@ -1232,7 +1223,7 @@ test("the fixed memory block comes back after a clear and after a compaction", a
   handle.send("Four");
   await store.idle(6);
   // The summary replaced the first message; the block is back with it.
-  const after = userText(requests[5]?.context.messages[0]);
+  const after = userText(requests[4]?.context.messages[0]);
   expect(after).toContain("summarised");
   expect(after).toContain(block);
 });

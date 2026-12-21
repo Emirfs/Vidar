@@ -1294,7 +1294,8 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
         },
       }),
-      scriptedAnswer("## Goal\nChange beta in note.txt."),
+      // The draft names a file the conversation never did, so it is checked once more.
+      scriptedAnswer("## Goal\nChange beta as beta-plan.md says."),
       scriptedAnswer("## Goal\nChange beta in note.txt."),
       scriptedAnswer("Done."),
     ]);
@@ -1323,6 +1324,97 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     expect(compacted).toMatchObject({ messages: 1 });
     expect(compacted?.kind === "compacted" && compacted.tokens).toBeGreaterThan(100_000);
     expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Done." });
+  });
+
+  /** A first call that counted past the 96k threshold of the default 128k window, on a `read` of the folder. */
+  const overThreshold = () =>
+    scriptedAnswer(toolCallBlock("read", { path: "." }, { id: "l1" }), {
+      usage: { ...scriptedAnswer("").usage, input: 100_000, totalTokens: 100_000 },
+    });
+
+  test("a draft that passes the term checks stands without a self-check: one call per compaction", async () => {
+    await setup();
+    const { rec, requests } = startRun([
+      overThreshold(),
+      // It names no term the conversation lacks, and the older part named none it leaves out.
+      scriptedAnswer("## Goal\nChange beta."),
+      scriptedAnswer("Done."),
+    ]);
+    await rec.next(isStatus("idle"));
+    expect(requests).toHaveLength(3);
+    expect(String(requests[1]?.context.messages.at(-1)?.content)).toContain("Context maintenance");
+    expect(requests.some((request) => JSON.stringify(request).includes("Check the summary"))).toBe(false);
+    expect(String(requests[2]?.context.messages[0]?.content)).toContain("## Goal\nChange beta.");
+    expect(rec.events.find(isKind("compacted"))).toMatchObject({ messages: 1 });
+  });
+
+  test("where the provider compacts itself, one call answers with its block, which goes first with the lossless additions after it", async () => {
+    await setup();
+    const signature = JSON.stringify({
+      type: "compaction",
+      content: "## Goal\nChange beta.",
+      signature: "sig",
+    });
+    const block = { type: "compaction" as const, summary: "## Goal\nChange beta.", signature };
+    const { llm, requests } = fakeLlm([
+      overThreshold(),
+      scriptedAnswer([], { content: [block], provider: "faux", model: "faux-1" }),
+      scriptedAnswer("Done."),
+    ]);
+    llm.remoteCompaction = (ref) => ref === "faux/faux-1";
+    const rec = recorder();
+    handles.push(
+      createVidarEngine(llm, () => ({ gates: () => NO_GATES })).start(
+        { runId: "run-1", cwd: project, prompt: "Change beta", model: "faux/faux-1" },
+        rec.sink,
+      ),
+    );
+    await rec.next(isStatus("idle"));
+
+    // One call writes the summary, instead of a draft and its check.
+    expect(requests).toHaveLength(3);
+    const asked = requests[1]?.context;
+    expect(asked?.compaction?.instructions).toContain(SUMMARY_SYSTEM_PROMPT);
+    // It is sent the older part only, on the conversation's own prompt and tools, so the cache serves it.
+    expect(asked?.messages).toEqual(requests[0]?.context.messages ?? []);
+    expect(asked?.systemPrompt).toBe(requests[0]?.context.systemPrompt as string);
+    expect(asked?.tools).toEqual(requests[0]?.context.tools);
+
+    const messages = requests[2]?.context.messages ?? [];
+    expect(messages.map((message) => message.role)).toEqual(["assistant", "user", "assistant", "toolResult"]);
+    expect(messages[0]).toMatchObject({ role: "assistant", content: [block] });
+    // What keeps the compaction lossless follows the block: the archive, the user's words, the reminder.
+    const after = String(messages[1]?.content);
+    expect(after).toContain("summarised to save context in the summary before this message");
+    expect(after).toContain("archived word for word as ctx:");
+    expect(after).toContain("The user's messages in that part, word for word:\n> Change beta");
+    expect(after).toContain("<system-reminder>");
+    expect(rec.events.find(isKind("compacted"))).toMatchObject({ messages: 1 });
+    expect(rec.events.some(isKind("error"))).toBe(false);
+  });
+
+  test("a provider compaction that brings no block falls back to the summary written as text, unreported", async () => {
+    await setup();
+    const { llm, requests } = fakeLlm([
+      overThreshold(),
+      scriptedAnswer("", { stopReason: "error", errorMessage: "400 compaction_nothing_to_summarize" }),
+      scriptedAnswer("## Goal\nChange beta."),
+      scriptedAnswer("Done."),
+    ]);
+    llm.remoteCompaction = () => true;
+    const rec = recorder();
+    handles.push(
+      createVidarEngine(llm, () => ({ gates: () => NO_GATES })).start(
+        { runId: "run-1", cwd: project, prompt: "Change beta", model: "faux/faux-1" },
+        rec.sink,
+      ),
+    );
+    await rec.next(isStatus("idle"));
+    expect(requests).toHaveLength(4);
+    expect(requests[1]?.context.compaction).toBeDefined();
+    expect(requests[2]?.context.compaction).toBeUndefined();
+    expect(String(requests[3]?.context.messages[0]?.content)).toContain("## Goal\nChange beta.");
+    expect(rec.events.some(isKind("error"))).toBe(false);
   });
 
   test("a read superseded by a newer read becomes a stub before the next call, and the estimate drops with it", async () => {
@@ -1407,7 +1499,10 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
       if (isMaintenance(request)) {
         summaries.push(request);
         const review = String(request.context.messages.at(-1)?.content).includes("Check the summary");
-        return scriptedAnswer(review ? "## Goal\nChecked in the background." : "## Goal\nDraft.");
+        // The draft names a file the conversation never did, so it is checked once more.
+        return scriptedAnswer(
+          review ? "## Goal\nChecked in the background." : "## Goal\nDraft of beta-plan.md.",
+        );
       }
       const next = work.shift();
       if (next === undefined) throw new Error("no work left");
@@ -1459,7 +1554,9 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
         if (failures-- > 0)
           return scriptedAnswer("", { stopReason: "error", errorMessage: "529 overloaded" });
         const review = String(request.context.messages.at(-1)?.content).includes("Check the summary");
-        return scriptedAnswer(review ? "## Goal\nWritten at the threshold." : "## Goal\nDraft.");
+        return scriptedAnswer(
+          review ? "## Goal\nWritten at the threshold." : "## Goal\nDraft of beta-plan.md.",
+        );
       }
       const next = work.shift();
       if (next === undefined) throw new Error("no work left");
