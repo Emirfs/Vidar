@@ -41,7 +41,7 @@ export type BuildMode = z.infer<typeof BuildMode>;
 
 /**
  * Applies to one submitted turn, never to gateway, voice or scheduled follow-ups. Without `thinking` the
- * model's default level applies (`ModelInfo.defaultThinking`).
+ * message is worked at a level picked from it, as with `auto`.
  */
 export const ChatControls = z.object({
   approvals: ApprovalMode,

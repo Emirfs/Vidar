@@ -15,8 +15,11 @@ message where it was made (ADR 0065).
 - a level you picked (Low, Medium, High) stays as it is;
 - **Auto** asks `autoEffort`, a local rule with no model call: "thanks" is low, "Why does the retry loop give
   up?" is medium, a stack trace or a pasted code block is high;
-- nothing picked (a Telegram message, a schedule) gets the model's default, `ModelInfo.defaultThinking`:
-  medium, or the model's highest where it has no medium.
+- nothing picked (a Telegram message, a schedule) goes through the same rule, so a short "ok" from Telegram
+  thinks at low.
+
+Auto's pick keeps to the levels the model has (`nearestLevel`): Gemini 3 has only low and high, so a medium
+pick becomes high there.
 
 If the level differs from the one in force, it is written on your message: `{ role: "user", content: …,
 thinking: "low" }`.

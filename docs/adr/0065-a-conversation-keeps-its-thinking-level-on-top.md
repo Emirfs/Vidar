@@ -66,21 +66,21 @@ the highest). A judge call would cost a request on every message to save thinkin
 and wrong picks cost little because a change no longer rewrites the cache.
 
 The composer's and the new-run dialog's "Auto" sends `auto` for a model with levels. A run on a second PC gets
-no `auto`, since the worker may not know it: it works at its model's default there.
+no `auto`, since the worker may not know it: there it is a message with no choice (§6).
 
-### 6. A message with no choice gets the model's default
+### 6. A message with no choice is picked for like Auto
 
-`ModelInfo.defaultThinking` (`defaultThinking`): medium where the model has it, else its highest (Gemini 3's
-own default is high; DeepSeek and the `-pro` models have only high). Gateways, calls and schedules now think
-at that level instead of not at all on Claude.
+Gateways, calls and schedules send no thinking choice. They get the same rule, within the model's levels
+(`messageEffort`), so a short message thinks at low instead of paying a fixed level, and on adaptive Claude
+they think at all, which they did not before. A listed model without levels gets none.
 
 ## Consequences
 
 - A level change mid-conversation costs nothing in the cache on the models listed in §2, and on others it
   waits for the next compaction or clear instead of rewriting the conversation.
 - With Auto, a short reply thinks at low: fewer thinking (output) tokens on trivial messages.
-- Messages without controls think at the model's default level, which costs output tokens they did not spend
-  before on Claude.
+- Messages without controls now think on Claude, at the rule's level, which costs output tokens they did not
+  spend before; short ones at low.
 - Conversations stored before this change get their first recorded level at their next message; if that
   differs from what they sent before, that request writes the cache once.
 - A model switch to one without the conversation's level sends no thinking until a compaction or a clear, as

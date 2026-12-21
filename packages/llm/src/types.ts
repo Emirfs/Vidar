@@ -55,8 +55,6 @@ export interface ModelInfo {
   contextWindow?: number;
   reasoning?: boolean;
   thinkingLevels?: ThinkingEffort[];
-  /** The level used when the user picked none (`defaultThinking`). */
-  defaultThinking?: ThinkingEffort;
   /** A change of level mid-conversation keeps the request's head (`takesEffortChanges`, ADR 0065). */
   effortChanges?: boolean;
 }

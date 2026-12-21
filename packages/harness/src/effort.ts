@@ -1,6 +1,6 @@
 /**
- * The thinking level of each message (ADR 0065): `auto` picked from the message by a local rule, a level the
- * user picked, or the model's default; and the conversation's level, recorded on its user messages so the
+ * The thinking level of each message (ADR 0065): a level the user picked, else one picked from the message by
+ * a local rule (`auto`, or nothing picked); and the conversation's level, recorded on its user messages so the
  * request's head stays the same when the level changes and a restored chat sends the same bytes.
  */
 import {
@@ -37,8 +37,9 @@ export function autoEffort(text: string, attachments = 0): ThinkingEffort {
 }
 
 /**
- * The level a message is worked at: `auto`'s pick, a picked level, or, with nothing picked, the model's
- * default. `auto` and the default keep to the levels the model has; undefined when it has none to send.
+ * The level a message is worked at: a picked level as it is; with `auto` or nothing picked (gateways, calls,
+ * schedules), `autoEffort`'s pick within the model's levels. Undefined for a listed model without levels; a
+ * model the list does not have gets the pick unclamped, and the wire drops what it does not take.
  */
 export function messageEffort(
   choice: ThinkingChoice | undefined,
@@ -46,11 +47,10 @@ export function messageEffort(
   text: string,
   attachments = 0,
 ): ThinkingEffort | undefined {
-  if (choice === undefined) return model?.defaultThinking;
-  if (choice !== "auto") return choice;
-  const level = autoEffort(text, attachments);
-  const levels = model?.thinkingLevels;
-  return levels === undefined ? level : nearestLevel(level, levels);
+  if (choice !== undefined && choice !== "auto") return choice;
+  if (model === undefined) return autoEffort(text, attachments);
+  const levels = model.thinkingLevels;
+  return levels === undefined ? undefined : nearestLevel(autoEffort(text, attachments), levels);
 }
 
 const recorded = (message: Message): message is UserMessage & { thinking: ThinkingEffort } =>

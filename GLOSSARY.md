@@ -234,12 +234,12 @@ Where a chat's or run's agent is working: its folder at first, until the agent m
 _Avoid_: sandbox, project root (as a limit)
 
 **Thinking**:
-How hard a reasoning model thinks in one chat turn: Auto or an effort the model accepts (low, medium, high). With nothing picked (gateways, calls, schedules) the model's default level applies: medium, or the model's highest where it has no medium.
+How hard a reasoning model thinks in one chat turn: Auto or an effort the model accepts (low, medium, high). With nothing picked (gateways, calls, schedules) the level is chosen as for Auto.
 _Avoid_: reasoning budget (as the setting's name)
 
 **Auto thinking**:
 The thinking choice that picks low, medium or high for each message from the message itself, by a local rule without a model call: low for a short reply, medium for a question, reasoning words or an attachment, high for code, an error or a long request (`autoEffort`, ADR 0065).
-_Avoid_: the model's default (which is a fixed level)
+_Avoid_: the model's default (no fixed level applies)
 
 **Conversation's thinking level**:
 The first thinking level a conversation was worked at, sent at the top of every request so the prompt cache holds. A later level is a *thinking change* recorded on its user message: it goes as a per-message control where the model takes one (Claude Opus 5+, Sonnet and Haiku 5.5, Fable and Mythos 5.1+ on Anthropic's API; OpenAI's GPT-6), and elsewhere the first level stays until a compaction or a clear (ADR 0065).

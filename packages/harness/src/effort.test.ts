@@ -17,21 +17,25 @@ test("auto picks low for a short reply, medium for a question, high for code or 
   expect(autoEffort("word ".repeat(400))).toBe("high");
 });
 
-test("a message's level: auto within the model's levels, a picked level as it is, else the model's default", () => {
+test("a message's level: a picked level as it is, else auto's pick within the model's levels", () => {
   const gemini: ModelInfo = {
     ref: "google/gemini-3-pro",
     provider: "google",
     id: "gemini-3-pro",
     name: "Gemini 3 Pro",
     thinkingLevels: ["low", "high"],
-    defaultThinking: "high",
   };
+  const plain: ModelInfo = { ref: "local/llama", provider: "local", id: "llama", name: "llama" };
   // Auto's medium is not one of Gemini 3's levels: the next one up.
   expect(messageEffort("auto", gemini, "Which file?")).toBe("high");
   expect(messageEffort("auto", gemini, "ok")).toBe("low");
   expect(messageEffort("low", gemini, "Which file?")).toBe("low");
+  // Nothing picked (a gateway, a schedule): the same rule, so a short message thinks at low.
+  expect(messageEffort(undefined, gemini, "ok")).toBe("low");
   expect(messageEffort(undefined, gemini, "Which file?")).toBe("high");
-  expect(messageEffort(undefined, undefined, "Which file?")).toBeUndefined();
+  expect(messageEffort(undefined, plain, "Which file?")).toBeUndefined();
+  expect(messageEffort("auto", plain, "ok")).toBeUndefined();
+  expect(messageEffort(undefined, undefined, "Which file?")).toBe("medium");
   expect(messageEffort("auto", undefined, "ok")).toBe("low");
 });
 

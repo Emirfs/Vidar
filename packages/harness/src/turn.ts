@@ -12,10 +12,10 @@ export interface AgentProfile extends AgentProfileView {
   instructions: string;
 }
 
-/** One turn's controls. A message without them runs as `always-ask` with the model's default thinking. */
+/** One turn's controls. A message without them runs as `always-ask` with `auto` thinking. */
 export interface TurnControls {
   approvals: ApprovalMode;
-  /** `auto` picks a level for each message (`messageEffort`); without it, the model's default level. */
+  /** `auto`, or nothing, picks a level for each message (`messageEffort`). */
   thinking?: ThinkingChoice;
   /**
    * Applied for this turn: its instructions join the system prompt, `model` replaces the session's model,

@@ -26,15 +26,6 @@ export function thinkingLevels(provider: string, model: ModelSpec): ThinkingEffo
   }
 }
 
-/**
- * The level a model thinks at when the user picked none: medium where it has one, else its highest (Gemini 3's
- * own default is high; a model with one level has only that). Undefined for a model without levels.
- */
-export function defaultThinking(provider: string, model: ModelSpec): ThinkingEffort | undefined {
-  const levels = thinkingLevels(provider, model);
-  return levels?.includes("medium") ? "medium" : levels?.at(-1);
-}
-
 /** The level of `levels` nearest to `level`: itself, else the next one up, else the highest. */
 export function nearestLevel(
   level: ThinkingEffort,

@@ -324,7 +324,8 @@ test("yolo runs a shell command unasked; a message without controls still asks",
   ]);
   plain.handle.send("Write beta");
   expect(await plain.store.next("approval")).toMatchObject({ approvalId: "w2" });
-  expect(plain.requests[0]?.context.thinking).toBeUndefined();
+  // No thinking picked: the level comes from the message, as with auto.
+  expect(plain.requests[0]?.context.thinking).toBe("low");
 });
 
 test("the stored history, tool calls included, replays to the model in the next session", async () => {
