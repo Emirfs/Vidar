@@ -37,7 +37,9 @@ repeats the previous one's bytes and adds after them:
   5.1 and later, on Anthropic's own API): an empty `system` turn with `output_config: { effort }` before the
   message, with the `mid-conversation-output-config-2026-07-01` beta (`per-turn-control-2026-07-01`, Claude
   Code's name for it, on a subscription) on every request of such a model;
-- OpenAI GPT-6 (not `-pro`): a `configuration_update` input item before the message.
+- OpenAI GPT-6 (not `-pro`): a `configuration_update` input item before the message. With an API key only: a
+  ChatGPT sign-in answers the item with 400 `subscription_sharing_unsupported_capability`, so there the
+  conversation keeps its level, as on models without per-message changes.
 
 Elsewhere the wire leaves the recorded levels out and the conversation's level stays until a summary
 compaction or a clear. The service log says so (`[thinking] …, but high stays until the conversation is

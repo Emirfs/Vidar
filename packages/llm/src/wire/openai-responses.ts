@@ -69,10 +69,14 @@ function inputContent(content: Parameters<typeof visibleContent>[0], request: Wi
   );
 }
 
-function convertMessages(messages: readonly Message[], request: WireRequest): Item[] {
+function convertMessages(messages: readonly Message[], request: ResponsesRequest): Item[] {
   const items: Item[] = [];
   // `reasoning.effort` stays the conversation's; a later level goes as an item before its message (GPT-6).
-  const control = effortControls(request.provider, request.model, request.context.thinking);
+  // A ChatGPT sign-in refuses the item (400 `subscription_sharing_unsupported_capability`), so there the
+  // conversation's level stays.
+  const control = request.chatGpt
+    ? undefined
+    : effortControls(request.provider, request.model, request.context.thinking);
   for (const message of messages) {
     const effort = control?.(message);
     if (effort !== undefined) items.push({ type: "configuration_update", reasoning: { effort } });

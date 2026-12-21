@@ -41,8 +41,8 @@ export function nearestLevel(
  * Whether a model takes a change of thinking level in the middle of a conversation without a new request head
  * (ADR 0065): Anthropic's per-message `output_config` (Claude Opus 5 and later, Sonnet 5.5 and later, Haiku
  * 5.5, Fable and Mythos 5.1 and later, on Anthropic's own API) and OpenAI's `configuration_update` input item
- * (GPT-6, not `-pro`). Elsewhere a change of `thinking` rewrites the request's head, and with it the
- * provider's whole cached prompt.
+ * (GPT-6, not `-pro`, with an API key: a ChatGPT sign-in refuses the item). Elsewhere a change of `thinking`
+ * rewrites the request's head, and with it the provider's whole cached prompt.
  */
 export function takesEffortChanges(provider: string, model: ModelSpec): boolean {
   if (!thinkingLevels(provider, model)) return false;
