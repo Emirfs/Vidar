@@ -196,6 +196,16 @@ export function composerIn(element: Element): ComposerTarget | undefined {
   return box ? byBox.get(box) : undefined;
 }
 
+/** Text waiting for a conversation's message box to appear (`composeIn`). */
+const meantFor = new Map<string, string>();
+
+/** Puts `text` into the message box of `conversation` (`chat:<id>`), now or as soon as it is on screen. */
+export function composeIn(conversation: string, text: string): void {
+  const target = byConversation.get(conversation);
+  if (target) target.insert(text, false);
+  else meantFor.set(conversation, text);
+}
+
 /** A quick action asked for while no composer was on screen; the next one to appear takes it. */
 let waiting: { text: string; send: boolean } | undefined;
 
@@ -518,6 +528,12 @@ export function Composer({
     if (conversation === undefined) return;
     const self = target.current;
     byConversation.set(conversation, self);
+    // Text meant for this conversation's box before it was on screen (a fork from your own message).
+    const meant = meantFor.get(conversation);
+    if (meant !== undefined) {
+      meantFor.delete(conversation);
+      self.insert(meant, false);
+    }
     return () => {
       if (byConversation.get(conversation) === self) byConversation.delete(conversation);
     };

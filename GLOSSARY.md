@@ -542,6 +542,10 @@ _Avoid_: pre-compaction, async compaction
 Dropping everything a chat's agent remembers (conversation, plan, notes) while the messages stay visible; the next message starts fresh in the same folder with the same model. The Clear button of a chat or Vidar run, or `/clear`.
 _Avoid_: delete chat (deleting removes the chat and its messages)
 
+**Fork (of a chat)**:
+A new chat that starts with another chat's messages up to one of them (an answer: up to and including it; your message: before it, its text in the new box to change and send), linked to the chat it came from, which stays as it is. The action under a message (ADR 0056).
+_Avoid_: branch, copy, clone (a working copy is a bot's checkout)
+
 **Anchor**:
 A line number plus a short hash of the line (`12#a3f`) that `read` shows and `edit` uses, so an edit never lands on a line that changed.
 

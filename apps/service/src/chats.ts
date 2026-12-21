@@ -86,10 +86,14 @@ export type ChatExtras = Pick<
   noHandover?: boolean;
 };
 
-/** Handover links between chats (ADR 0028): the chat each went on in, and the chat each came from. */
+/**
+ * Handover links between chats (ADR 0028): the chat each went on in, and the chat each came from; and the
+ * chat and message each fork came from.
+ */
 interface ChatLinks {
   continuedIn: Map<string, string>;
   continuedFrom: Map<string, string>;
+  forkedFrom: Map<string, { chatId: string; seq: number }>;
 }
 
 /**
@@ -635,6 +639,7 @@ export class ChatManager {
     return {
       continuedIn: new Map(links.map(({ from, to }) => [from, to])),
       continuedFrom: new Map(links.map(({ from, to }) => [to, from])),
+      forkedFrom: new Map(this.db.chatForks().map(({ chat, from, seq }) => [chat, { chatId: from, seq }])),
     };
   }
 
@@ -643,7 +648,7 @@ export class ChatManager {
     return this.#answeredBy.get(chatId);
   }
 
-  #summary(stored: ChatRow, { continuedIn, continuedFrom }: ChatLinks): ChatSummary {
+  #summary(stored: ChatRow, { continuedIn, continuedFrom, forkedFrom }: ChatLinks): ChatSummary {
     const session = this.#sessions.get(stored.id);
     const row = session?.row ?? stored;
     const contextTokens = this.#contextTokens.get(stored.id);
@@ -652,6 +657,7 @@ export class ChatManager {
     const imported = this.importedOf(stored.id);
     const after = continuedIn.get(stored.id);
     const before = continuedFrom.get(stored.id);
+    const fork = forkedFrom.get(stored.id);
     const turn = this.#turns.turn(stored.id);
     const lastAnswer = this.#turns.lastAnswer(stored.id, () =>
       this.db
@@ -666,6 +672,7 @@ export class ChatManager {
       ...(imported ? { imported } : {}),
       ...(after === undefined ? {} : { continuedIn: after }),
       ...(before === undefined ? {} : { continuedFrom: before }),
+      ...(fork === undefined ? {} : { forkedFrom: fork }),
       cwd: row.cwd ?? this.homeDir,
       status: chatStatus(session?.status),
       pendingApprovals: session ? [...session.pending.values()] : [],
@@ -709,6 +716,44 @@ export class ChatManager {
     });
     this.note(chatId, `Context full: the work goes on in a new chat (${next}).`);
     return next;
+  }
+
+  /**
+   * Forks the chat at its message `seq` (`chat_fork`): a new chat of `ownerUserId`, in the same folder with
+   * the same model, account and topic, starts with the stored rows before that message when it is the user's
+   * (the client puts its text in the new chat's box) or up to and including it when it is an answer. The
+   * rows are copied whole, the model's own messages included, so the new chat's agent goes on from exactly
+   * there; its plan, notes and checkpoints start from what those rows hold. The chat forked from stays as it
+   * is, working or not. Returns the new chat's id.
+   */
+  fork(chatId: string, seq: number, ownerUserId: string): string {
+    const row = this.#row(chatId);
+    const stored = this.db.listChatMessages(chatId);
+    const at = stored.find((message) => message.seq === seq);
+    if (at === undefined || (at.role !== "user" && at.role !== "assistant"))
+      throw new RequestError("A chat can be forked only at one of its messages.");
+    const kept = stored.filter((message) => (at.role === "user" ? message.seq < seq : message.seq <= seq));
+    const now = new Date().toISOString();
+    const fork: ChatRow = {
+      id: crypto.randomUUID(),
+      title: `${row.title.replace(/ \(fork\)$/, "")} (fork)`,
+      ownerUserId,
+      model: row.model,
+      ...(row.accountId ? { accountId: row.accountId } : {}),
+      cwd: row.cwd ?? resolveFolder(this.homeDir),
+      createdAt: now,
+      updatedAt: now,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+      costIsEstimate: false,
+      forward: this.forwardByDefault(),
+      ...(row.keepWarmMinutes ? { keepWarmMinutes: row.keepWarmMinutes } : {}),
+      ...(row.topic ? { topic: row.topic } : {}),
+    };
+    this.db.forkChat(fork, kept, chatId, seq, now);
+    this.listener.changed();
+    return fork.id;
   }
 
   /** Whether the chat is still there (not deleted). */

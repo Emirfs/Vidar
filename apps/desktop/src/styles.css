@@ -1996,6 +1996,7 @@ h1 {
 }
 
 .chat-msg-assistant:hover .chat-msg-meta,
+.chat-msg-user:hover .chat-msg-meta,
 .chat-msg-meta:focus-within {
   opacity: 1;
 }
@@ -2003,6 +2004,12 @@ h1 {
 .chat-msg-meta .link-button {
   margin: 0;
   font-size: inherit;
+}
+
+/* Your message with its actions (a chat's fork) under the bubble, on the right. */
+.chat-msg-user:has(> .chat-msg-meta) {
+  flex-direction: column;
+  align-items: flex-end;
 }
 
 .chat-draft > :last-child::after {

@@ -3204,6 +3204,9 @@ export function startService({
       case "chat_undo":
         await chats.undo(request.chatId, request.checkpointId);
         return undefined;
+      case "chat_fork":
+        // The fork is the caller's own chat; team.ts lets members fork only chats of theirs.
+        return chats.fork(request.chatId, request.seq, actor.userId);
       case "chat_compact":
         await chats.compact(request.chatId);
         return undefined;
