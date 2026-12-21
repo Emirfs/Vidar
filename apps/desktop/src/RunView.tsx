@@ -20,6 +20,7 @@ import { clockTime, WAKE_LABEL } from "./botWork.ts";
 import { ChatDrawing, DesignCard } from "./CadPanel.tsx";
 import { Composer, composerFor, rememberedApprovals } from "./Composer.tsx";
 import { useConversationPanel } from "./ConversationPanel.tsx";
+import { openConversationView } from "./conversationViews.ts";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
 import { msg, plural, t } from "./i18n.tsx";
 import { ChevronIcon, ImageIcon, NoteIcon } from "./icons.tsx";
@@ -332,7 +333,8 @@ export function PlanEditor({
 /**
  * The agent's latest plan, right above the composer and outside the thread's scroll: closed it is one line
  * with the step in progress, open the whole list. It takes room of its own, so it never covers the
- * conversation. With `chatId` the user can edit it (`PlanEditor`), or write one while there is none.
+ * conversation. This is the plan's one place: with `chatId` the user can edit it (`PlanEditor`), or write one
+ * while there is none. `onFlow` opens the tool calls made under each step beside the chat (the Flow panel).
  */
 /** A step's words with its note, for the hover of a one-line step. */
 function stepTitle(item: TodoItem): string {
@@ -350,12 +352,14 @@ export function Plan({
   chatId,
   defaultOpen = false,
   compact = false,
+  onFlow,
 }: {
   items: readonly TodoItem[];
   chatId?: string;
   defaultOpen?: boolean;
   /** Above the composer: one line a step, the finished steps folded into one row, details on hover. */
   compact?: boolean;
+  onFlow?: () => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [editing, setEditing] = useState(false);
@@ -400,6 +404,20 @@ export function Plan({
             }}
           >
             {items.length === 0 ? t("Write one") : t("Edit")}
+          </button>
+        )}
+        {onFlow && items.length > 0 && !editing && (
+          <button
+            type="button"
+            className="link-button plan-edit"
+            title={t("Show the tool calls made under each step, beside the chat")}
+            onClick={(event) => {
+              // In the summary, like Edit: it opens the flow, not the fold.
+              event.preventDefault();
+              onFlow();
+            }}
+          >
+            {t("Flow")}
           </button>
         )}
         {items.length > 0 && (
@@ -1110,15 +1128,20 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
   }
 }
 
-/** The user's words as typed, in a bubble on the right, under who sent them and when, with what they attached. */
+/**
+ * The user's words as typed, in a bubble on the right, under who sent them and when, with what they attached.
+ * `actions` (a chat's fork) sit under the bubble, quiet until the message is under the pointer.
+ */
 export function UserMessage({
   text,
   at,
   attachments,
+  actions,
 }: {
   text: string;
   at?: string | undefined;
   attachments?: readonly AttachmentRef[] | undefined;
+  actions?: ReactNode;
 }) {
   return (
     <li className="chat-msg chat-msg-user turn turn-user">
@@ -1142,6 +1165,7 @@ export function UserMessage({
           ))}
         </ul>
       )}
+      {actions && <div className="chat-msg-meta">{actions}</div>}
     </li>
   );
 }
@@ -1152,12 +1176,15 @@ export function AgentMessage({
   text,
   model,
   speaker,
+  actions,
 }: {
   /** Tells this answer apart for the speaker. */
   id: string;
   text: string;
   model?: string | undefined;
   speaker: Speaker;
+  /** More actions after the answer's own (a chat's fork). */
+  actions?: ReactNode;
 }) {
   const answer = useRef<HTMLLIElement>(null);
   return (
@@ -1197,6 +1224,7 @@ export function AgentMessage({
         >
           {t("Save as PDF")}
         </button>
+        {actions}
       </div>
     </li>
   );
@@ -1594,7 +1622,7 @@ export function RunView({
   const runEvents = events.get(runId);
   const plan = runEvents?.findLast((stored) => stored.event.kind === "todo")?.event;
   const speaker = useSpeaker();
-  // The plan is the composer's top line; the right panel's Plan tab has it with its steps' calls.
+  // The plan is the composer's top line: its one place. Its Flow button shows each step's calls beside the chat.
   const planShown = plan?.kind === "todo" && plan.items.length > 0;
   const plainEvents = useMemo(() => (runEvents ?? []).map(({ event }) => event), [runEvents]);
   const index = useMemo(() => indexEvents(plainEvents), [plainEvents]);
@@ -1678,7 +1706,17 @@ export function RunView({
                   key={run.id}
                   conversation={`run:${run.id}`}
                   // The plan is the composer's top line (ADR 0043).
-                  {...(planShown ? { plan: <Plan items={plan.items} compact /> } : {})}
+                  {...(planShown
+                    ? {
+                        plan: (
+                          <Plan
+                            items={plan.items}
+                            compact
+                            onFlow={() => openConversationView(`run:${run.id}`, "flow")}
+                          />
+                        ),
+                      }
+                    : {})}
                   cwd={run.cwd}
                   // Only Vidar's own agent takes pictures and files.
                   attach={run.engine === "vidar"}

@@ -767,6 +767,14 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
      WHERE (title LIKE '🤖 %' OR title LIKE '📟 %')
        AND (id IN (SELECT chat_id FROM bots WHERE chat_id IS NOT NULL)
          OR id IN (SELECT chat_id FROM esp_devices WHERE chat_id IS NOT NULL))`,
+  // 67: a chat forked from another at one of its messages (`chat_fork`); the link goes with either chat.
+  `CREATE TABLE IF NOT EXISTS chat_forks (
+     chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+     from_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+     from_seq INTEGER NOT NULL,
+     created_at TEXT NOT NULL
+   ) WITHOUT ROWID;
+   CREATE INDEX IF NOT EXISTS chat_forks_from ON chat_forks (from_id);`,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -1165,6 +1173,10 @@ export interface ServiceDatabase {
   linkChats(from: string, to: string, at: string): void;
   /** Every handover link, oldest first. */
   chatLinks(): { from: string; to: string }[];
+  /** Records that chat `chat` was forked from chat `from` at its message `seq`. */
+  forkChat(chat: ChatRow, messages: readonly ChatMessageRow[], from: string, seq: number, at: string): void;
+  /** Every fork link. */
+  chatForks(): { chat: string; from: string; seq: number }[];
   /** Logs one memory change (ADR 0028, M3); `before`/`after` are the card as JSON. */
   addMemoryChange(change: StoredMemoryChange): void;
   /** The user's latest changes, newest first. */
@@ -1645,6 +1657,23 @@ export function openDatabase(path: string): ServiceDatabase {
   const chatLinks = db.query<{ from: string; to: string }, []>(
     'SELECT from_id AS "from", to_id AS "to" FROM chat_links ORDER BY created_at',
   );
+  const forkChat = db.query(
+    "INSERT OR REPLACE INTO chat_forks (chat_id, from_id, from_seq, created_at) VALUES ($chat, $from, $seq, $at)",
+  );
+  const chatForks = db.query<{ chat: string; from: string; seq: number }, []>(
+    'SELECT chat_id AS "chat", from_id AS "from", from_seq AS "seq" FROM chat_forks',
+  );
+  const chatMessageParams = (chatId: string, { payload, ...message }: ChatMessageRow) => ({
+    chatId,
+    seq: message.seq,
+    at: message.at,
+    role: message.role,
+    text: message.text,
+    model: message.model ?? null,
+    payload: payload === undefined ? null : JSON.stringify(payload),
+    event: message.event === undefined ? null : JSON.stringify(message.event),
+    attachments: message.attachments === undefined ? null : JSON.stringify(message.attachments),
+  });
   const addMemoryChange = db.query(
     "INSERT INTO memory_changes (id, user_id, at, action, memory_id, before, after) VALUES ($id, $userId, $at, $action, $memoryId, $before, $after)",
   );
@@ -2670,6 +2699,13 @@ export function openDatabase(path: string): ServiceDatabase {
     getArchive: (id) => getArchive.get(id)?.messages,
     linkChats: (from, to, at) => linkChats.run({ from, to, at }),
     chatLinks: () => chatLinks.all(),
+    forkChat: (chat, messages, from, seq, at) =>
+      db.transaction(() => {
+        insertChat.run({ ...chatParams(chat), workspace: PERSONAL_WORKSPACE });
+        for (const message of messages) appendChatMessage.run(chatMessageParams(chat.id, message));
+        forkChat.run({ chat: chat.id, from, seq, at });
+      })(),
+    chatForks: () => chatForks.all(),
     addMemoryChange: (change) =>
       addMemoryChange.run({
         id: change.id,
@@ -2697,18 +2733,7 @@ export function openDatabase(path: string): ServiceDatabase {
     clearMemoryChanges: (userId) => {
       clearMemoryChanges.run(userId);
     },
-    appendChatMessage: (chatId, { payload, ...message }) =>
-      appendChatMessage.run({
-        chatId,
-        seq: message.seq,
-        at: message.at,
-        role: message.role,
-        text: message.text,
-        model: message.model ?? null,
-        payload: payload === undefined ? null : JSON.stringify(payload),
-        event: message.event === undefined ? null : JSON.stringify(message.event),
-        attachments: message.attachments === undefined ? null : JSON.stringify(message.attachments),
-      }),
+    appendChatMessage: (chatId, message) => appendChatMessage.run(chatMessageParams(chatId, message)),
     setChatMessagePayload: (chatId, seq, payload) =>
       setChatMessagePayload.run({ chatId, seq, payload: JSON.stringify(payload) }),
     listChatMessages: (chatId) => listChatMessages.all(chatId).flatMap(chatMessageOf),

@@ -17,6 +17,7 @@ import type {
   TesterAccess,
   UiAccess,
 } from "@vidar/harness";
+import { setSnapshotRoot } from "@vidar/harness";
 import type { Llm, SecretStore } from "@vidar/llm";
 import {
   type Ack,
@@ -74,6 +75,7 @@ import { ChatImports } from "./chat-imports.ts";
 import { ChatManager } from "./chats.ts";
 import { ClaudeCodeMemory } from "./claude-code-memory.ts";
 import { ClaudeCodeSync } from "./claude-code-sync.ts";
+import { CommandRules } from "./command-rules.ts";
 import { Consultations } from "./consultations.ts";
 import type { ServiceDatabase } from "./db.ts";
 import { Designs, fixMessage } from "./designs.ts";
@@ -193,6 +195,8 @@ export interface ServiceOptions {
   secrets: SecretStore;
   /** Vidar's data folder: WhatsApp's session and voice's programs and models live inside. */
   dataDir: string;
+  /** Checkpoints of Vidar's agent go to `<dataDir>/snapshots` and survive a restart (ADR 0055); on unless false. */
+  snapshots?: boolean;
   /** Downloads shared by every service on the computer (SolidCraft); inside `dataDir` when not given (tests). */
   cacheDir?: string;
   /** Where each ESP device's home folder goes (ADR 0035); inside `dataDir` when not given (tests). */
@@ -325,9 +329,12 @@ export function startService({
   checkout,
   retroWatch = false,
   piSessions,
+  snapshots = true,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   const memorySelector = new MemorySelector(db, ledger);
+  // Checkpoints of Vidar's agent are written here, so a turn can be undone after a restart.
+  setSnapshotRoot(snapshots ? join(dataDir, "snapshots") : undefined);
   const roomRevisions = new Map<string, number>();
   const invalidateRooms = (users: Iterable<string>) => {
     for (const user of new Set(users)) roomRevisions.set(user, (roomRevisions.get(user) ?? 0) + 1);
@@ -589,6 +596,7 @@ export function startService({
         ? {
             planReminders: planReminders.get(),
             gates: gates.get(),
+            commandRules: commandRules.get(),
             mcpServers: mcpServers.views(),
             tester: tester.view(),
             findings: findings.views(),
@@ -1203,6 +1211,7 @@ export function startService({
   const statusWidget = new StatusWidget({ db, cwd: homeDir, changed: publishState });
   const planReminders = new PlanReminders(db);
   const gates = new Gates(db);
+  const commandRules = new CommandRules(db);
   // The owner's MCP servers and those projects propose (ADR 0051): each a tool group of the owner's agents.
   const mcpServers = new McpServers({ db, secrets, onChange: publishState });
   const machines = new Machines(db, publishState, consultations, machinesOptions);
@@ -3204,6 +3213,9 @@ export function startService({
       case "chat_undo":
         await chats.undo(request.chatId, request.checkpointId);
         return undefined;
+      case "chat_fork":
+        // The fork is the caller's own chat; team.ts lets members fork only chats of theirs.
+        return chats.fork(request.chatId, request.seq, actor.userId);
       case "chat_compact":
         await chats.compact(request.chatId);
         return undefined;
@@ -3269,6 +3281,10 @@ export function startService({
         return undefined;
       case "gates_set":
         gates.set(request);
+        publishState();
+        return undefined;
+      case "command_rules_set":
+        commandRules.set(request.rules);
         publishState();
         return undefined;
       case "mcp_server_set": {
@@ -4259,6 +4275,9 @@ export function startService({
       };
     },
     stop: async () => {
+      // The snapshot folder is this service's: agents started after it stops keep checkpoints in memory.
+      setSnapshotRoot(undefined);
+      commandRules.close();
       repositoryScanner.stop();
       memorySelector.stop();
       // Frames held back for their turn are not sent: the database closes after this.

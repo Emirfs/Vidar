@@ -726,6 +726,16 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Tur bitmeden planı mesajlarınızla karşılaştır",
   "One more model call compares your words with the finished plan. What is missing becomes an open step, at most twice per message.":
     "Bir model çağrısı daha sözlerinizi biten planla karşılaştırır. Eksik kalan şey açık adım olur; mesaj başına en fazla iki kez.",
+  // Command rules (protocol 120).
+  "Command rules": "Komut kuralları",
+  "Commands that only read (git status, ls, Get-Content) run without asking in every mode. Risky ones (recursive delete, force push, registry, deploy) ask even in YOLO. Your rules come first: Never run refuses in every mode, Always ask asks, Run without asking lets it through. * stands for any text: git push * also matches git push.":
+    "Yalnızca okuyan komutlar (git status, ls, Get-Content) her kipte sorulmadan çalışır. Riskli olanlar (özyinelemeli silme, zorla push, kayıt defteri, yayına alma) YOLO'da bile sorar. Sizin kurallarınız önce gelir: Asla çalıştırma her kipte reddeder, Her zaman sor sorar, Sormadan çalıştır geçirir. * herhangi bir metin demektir: git push * git push'u da kapsar.",
+  "Run without asking": "Sormadan çalıştır",
+  "Never run": "Asla çalıştırma",
+  "No rules yet.": "Henüz kural yok.",
+  Everywhere: "Her yerde",
+  "What happens": "Ne olacak",
+  "Add rule": "Kural ekle",
   // MCP servers (ADR 0051).
   "MCP servers": "MCP sunucuları",
   "{ready} of {total} ready": "{total} sunucudan {ready} hazır",

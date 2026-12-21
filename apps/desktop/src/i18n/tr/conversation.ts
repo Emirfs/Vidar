@@ -237,6 +237,11 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
     "Ajan bu yanıtlanmadan yeniden başlatıldı, artık yanıt beklemiyor. Devam etmek için bir mesaj gönderin.",
   running: "çalışıyor",
   "No output yet.": "Henüz çıktı yok.",
+  "Only reads: ran without asking": "Yalnızca okuyor: sorulmadan çalıştı",
+  "Your command rule let it run without asking": "Komut kuralınız sorulmadan çalıştırdı",
+  "Your command rule made it ask first": "Komut kuralınız önce sordurdu",
+  "Risky: asked first in every mode": "Riskli: her kipte önce soruldu",
+  "Your command rule refused it": "Komut kuralınız reddetti",
   Expired: "Süresi doldu",
   Approval: "Onay",
   "Allow this?": "Buna izin verilsin mi?",
@@ -405,6 +410,14 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "{count} agents": "{count} ajan",
   // Self handover and the context breakdown (ADR 0028).
   "Continues an earlier chat whose context was full.": "Bağlamı dolan önceki bir sohbetin devamı.",
+  "Forked from another chat: the messages below came from there, and that chat stays as it was.":
+    "Başka bir sohbetten dallanmış: aşağıdaki mesajlar oradan geldi, o sohbet olduğu gibi kalıyor.",
+  "Fork from here": "Buradan dallan",
+  "Edit in a new chat": "Yeni sohbette düzenle",
+  "A new chat that goes on from this answer; this one stays as it is":
+    "Bu yanıttan devam eden yeni bir sohbet; bu sohbet olduğu gibi kalır",
+  "A new chat with everything before this message, which waits in its box to change and send":
+    "Bu mesajdan öncesini taşıyan yeni bir sohbet; mesaj değiştirip göndermeniz için kutusunda bekler",
   "The work went on in a new chat.": "İş yeni bir sohbette sürdü.",
   "Open it": "Aç",
   Instructions: "Talimatlar",
@@ -468,7 +481,7 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "nothing changed yet": "henüz hiçbir şey değişmedi",
   "Then build in": "Sonra şu modda yap",
   "{count} step": "{count} adım",
-  // The right panel's Changes tab (ChangesTab.tsx).
+  // The right panel's changes view (ChangesTab.tsx).
   "A command changed this file; there is no diff to show.":
     "Bu dosyayı bir komut değiştirdi; gösterilecek fark yok.",
   "Put every file this conversation changed back as it was? Edits made since are lost.":

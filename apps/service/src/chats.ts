@@ -5,6 +5,7 @@ import {
   type CompactOutcome,
   type ConversationChange,
   type GateSettings,
+  keptCheckpoints,
   type PlanReminderSettings,
   startChat,
   TOPIC_CHARS,
@@ -86,10 +87,14 @@ export type ChatExtras = Pick<
   noHandover?: boolean;
 };
 
-/** Handover links between chats (ADR 0028): the chat each went on in, and the chat each came from. */
+/**
+ * Handover links between chats (ADR 0028): the chat each went on in, and the chat each came from; and the
+ * chat and message each fork came from.
+ */
 interface ChatLinks {
   continuedIn: Map<string, string>;
   continuedFrom: Map<string, string>;
+  forkedFrom: Map<string, { chatId: string; seq: number }>;
 }
 
 /**
@@ -326,16 +331,21 @@ export class ChatManager {
     session.handle.reply(questionId, answer);
   }
 
+  /**
+   * Puts back the files a checkpoint recorded. Its snapshots are on disk (`keptCheckpoints`), so a chat whose
+   * agent is not running (after a restart) starts it first.
+   */
   async undo(chatId: string, checkpointId: string): Promise<void> {
-    const session = this.#sessions.get(chatId);
-    if (!session?.undoable.has(checkpointId)) {
+    const live = this.#sessions.get(chatId);
+    if (!(live?.undoable.has(checkpointId) ?? keptCheckpoints(chatId).includes(checkpointId))) {
       throw new RequestError(
         "These changes were already undone, or the chat's agent restarted since and no longer holds them.",
       );
     }
-    if (session.status !== "idle") {
+    if (live !== undefined && live.status !== "idle") {
       throw new RequestError("Changes can be undone only once the agent has finished its turn.");
     }
+    const session = live ?? this.#idleSession(chatId, "undone");
     try {
       await session.handle.undo(checkpointId);
     } catch (error) {
@@ -630,6 +640,7 @@ export class ChatManager {
     return {
       continuedIn: new Map(links.map(({ from, to }) => [from, to])),
       continuedFrom: new Map(links.map(({ from, to }) => [to, from])),
+      forkedFrom: new Map(this.db.chatForks().map(({ chat, from, seq }) => [chat, { chatId: from, seq }])),
     };
   }
 
@@ -638,7 +649,7 @@ export class ChatManager {
     return this.#answeredBy.get(chatId);
   }
 
-  #summary(stored: ChatRow, { continuedIn, continuedFrom }: ChatLinks): ChatSummary {
+  #summary(stored: ChatRow, { continuedIn, continuedFrom, forkedFrom }: ChatLinks): ChatSummary {
     const session = this.#sessions.get(stored.id);
     const row = session?.row ?? stored;
     const contextTokens = this.#contextTokens.get(stored.id);
@@ -647,6 +658,7 @@ export class ChatManager {
     const imported = this.importedOf(stored.id);
     const after = continuedIn.get(stored.id);
     const before = continuedFrom.get(stored.id);
+    const fork = forkedFrom.get(stored.id);
     const turn = this.#turns.turn(stored.id);
     const lastAnswer = this.#turns.lastAnswer(stored.id, () =>
       this.db
@@ -661,11 +673,12 @@ export class ChatManager {
       ...(imported ? { imported } : {}),
       ...(after === undefined ? {} : { continuedIn: after }),
       ...(before === undefined ? {} : { continuedFrom: before }),
+      ...(fork === undefined ? {} : { forkedFrom: fork }),
       cwd: row.cwd ?? this.homeDir,
       status: chatStatus(session?.status),
       pendingApprovals: session ? [...session.pending.values()] : [],
       pendingQuestions: session ? [...session.questions.values()] : [],
-      undoable: session ? [...session.undoable] : [],
+      undoable: session ? [...session.undoable] : keptCheckpoints(row.id),
       helpers: session ? session.helpers.list() : [],
       queued: session
         ? session.queue.map(({ id, text, mode, attachments }) => ({
@@ -704,6 +717,44 @@ export class ChatManager {
     });
     this.note(chatId, `Context full: the work goes on in a new chat (${next}).`);
     return next;
+  }
+
+  /**
+   * Forks the chat at its message `seq` (`chat_fork`): a new chat of `ownerUserId`, in the same folder with
+   * the same model, account and topic, starts with the stored rows before that message when it is the user's
+   * (the client puts its text in the new chat's box) or up to and including it when it is an answer. The
+   * rows are copied whole, the model's own messages included, so the new chat's agent goes on from exactly
+   * there; its plan, notes and checkpoints start from what those rows hold. The chat forked from stays as it
+   * is, working or not. Returns the new chat's id.
+   */
+  fork(chatId: string, seq: number, ownerUserId: string): string {
+    const row = this.#row(chatId);
+    const stored = this.db.listChatMessages(chatId);
+    const at = stored.find((message) => message.seq === seq);
+    if (at === undefined || (at.role !== "user" && at.role !== "assistant"))
+      throw new RequestError("A chat can be forked only at one of its messages.");
+    const kept = stored.filter((message) => (at.role === "user" ? message.seq < seq : message.seq <= seq));
+    const now = new Date().toISOString();
+    const fork: ChatRow = {
+      id: crypto.randomUUID(),
+      title: `${row.title.replace(/ \(fork\)$/, "")} (fork)`,
+      ownerUserId,
+      model: row.model,
+      ...(row.accountId ? { accountId: row.accountId } : {}),
+      cwd: row.cwd ?? resolveFolder(this.homeDir),
+      createdAt: now,
+      updatedAt: now,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+      costIsEstimate: false,
+      forward: this.forwardByDefault(),
+      ...(row.keepWarmMinutes ? { keepWarmMinutes: row.keepWarmMinutes } : {}),
+      ...(row.topic ? { topic: row.topic } : {}),
+    };
+    this.db.forkChat(fork, kept, chatId, seq, now);
+    this.listener.changed();
+    return fork.id;
   }
 
   /** Whether the chat is still there (not deleted). */
@@ -756,7 +807,8 @@ export class ChatManager {
       draft: "",
       pending: new Map(),
       questions: new Map(),
-      undoable: new Set(),
+      // What earlier runs of this chat's agent left undoable on disk; the new agent reads the same.
+      undoable: new Set(keptCheckpoints(row.id)),
       helpers: new HelperTracker(() => this.listener.changed()),
       queue: [],
     };

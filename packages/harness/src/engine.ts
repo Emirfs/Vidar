@@ -40,6 +40,7 @@ import { BOT_RULES, type BotAccess, botTools } from "./bots.ts";
 import { contextBreakdown } from "./breakdown.ts";
 import { CAD_RULES, type CadAccess, cadTools } from "./cad.ts";
 import { Checkpoints } from "./checkpoints.ts";
+import { codeTool } from "./code-mode.ts";
 import {
   compactedMessages,
   compactionCut,
@@ -561,7 +562,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   const notices: string[] = [];
   /** The working directory: where the session started, until the `cd` tool moves it. */
   let cwd = session.cwd;
-  const checkpoints = new Checkpoints(session.cwd);
+  // Written to disk under the session's id when the service set a snapshot folder (`setSnapshotRoot`).
+  const checkpoints = new Checkpoints(session.cwd, session.sessionId);
   const toolContext: ToolContext = {
     get root() {
       return cwd;
@@ -739,6 +741,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const prepared = await tool.prepare(args, context);
       const tier = prepared.tier ?? tool.tier;
       const name = tool.definition.name;
+      // The decision on a shell command goes with its result, whatever the result is (`command-rules.ts`).
+      const decided = (outcome: ToolOutcome): ToolOutcome =>
+        prepared.permission === undefined ? outcome : { ...outcome, permission: prepared.permission };
+      if (prepared.refusal !== undefined) return decided({ ok: false, output: prepared.refusal });
       if (planning() && tier !== "read") return { ok: false, output: PLAN_MODE_REFUSAL };
       // The owner's rules before the call (`hooks.ts`): a deny refuses it, an ask makes it wait for approval.
       const rules = beforeCall(hookRules, name, args);
@@ -783,13 +789,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         shadow.approval(id, decision.allow);
         if (!decision.allow) {
           const reason = decision.message?.trim();
-          return {
+          return decided({
             ok: false,
             output:
               reason === undefined || reason === ""
                 ? "The user denied this action."
                 : `The user denied this action and said: ${reason}`,
-          };
+          });
         }
       }
       if (abort.signal.aborted) return { ok: false, output: stoppedOutput() };
@@ -815,9 +821,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           `${ruleNote(rule)}\n(It applies to ${rule.paths.join(", ")} for the rest of this conversation.)`,
         );
       }
-      return notes.length === 0
-        ? outcome
-        : { ...outcome, output: `${outcome.output}\n\n${notes.join("\n\n")}` };
+      return decided(
+        notes.length === 0 ? outcome : { ...outcome, output: `${outcome.output}\n\n${notes.join("\n\n")}` },
+      );
     } catch (error) {
       // Unexpected failures (I/O, validation) go back to the model too: it can often recover.
       return {
@@ -827,13 +833,16 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     }
   };
 
-  /** `refused`: the loop's reason not to run this call at all, returned to the model as its error. */
-  const executeToolCall = async (
+  /**
+   * One call with its `tool_call` and `tool_result` events; `refused`: the loop's reason not to run it at
+   * all. The model's calls and a program's calls (code mode) both come through here.
+   */
+  const performCall = async (
     agent: Agent,
     call: ToolCall,
     blocker: string | undefined,
     refused: string | undefined,
-  ): Promise<ToolResultMessage> => {
+  ): Promise<ToolOutcome> => {
     // Helpers' calls get their name in front: two helpers' providers may hand out the same call ids.
     const id = agent.name === undefined ? call.id : `${agent.name}:${call.id}`;
     const step = todo.items().find((item) => item.status === "in_progress")?.text;
@@ -863,6 +872,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       ok: outcome.ok,
       output: truncate(outcome.output, EVENT_OUTPUT_CHARS),
       ...(ms === undefined ? {} : { ms }),
+      ...(outcome.permission === undefined ? {} : { permission: outcome.permission }),
     });
     if (shadow.on) {
       const args = (call.arguments ?? {}) as Record<string, unknown>;
@@ -876,6 +886,17 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           prewalk,
         });
     }
+    return outcome;
+  };
+
+  /** `refused`: the loop's reason not to run this call at all, returned to the model as its error. */
+  const executeToolCall = async (
+    agent: Agent,
+    call: ToolCall,
+    blocker: string | undefined,
+    refused: string | undefined,
+  ): Promise<ToolResultMessage> => {
+    const outcome = await performCall(agent, call, blocker, refused);
     // The same read returning the same text again points at the earlier result (ADR 0028).
     const repeated = outcome.ok
       ? agent.reads.check(call.name, call.arguments, cwd, outcome.output, call.id)
@@ -898,6 +919,26 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       isError: !outcome.ok,
       timestamp: Date.now(),
     };
+  };
+
+  /**
+   * A call a code-mode program makes (ADR 0058): the main agent's tools, declared or mounted, with the same
+   * advisor, checks, approvals and timeline events as a call the model makes itself. Its output goes back to
+   * the program only, never into the conversation.
+   */
+  const scriptCall = async (
+    id: string,
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<ToolOutcome> => {
+    if (halted()) return { ok: false, output: stoppedOutput() };
+    const agent = main;
+    const call: ToolCall = { type: "toolCall", id, name, arguments: args as ToolCall["arguments"] };
+    const blockers = await consultAdvisor(agent, [call]);
+    const outcome = await performCall(agent, call, blockers.get(call.id), undefined);
+    const tier = toolOf(agent, name)?.tier;
+    planGuard.onToolResult(name, outcome.ok && tier !== undefined && tier !== "read");
+    return outcome;
   };
 
   /**
@@ -2018,6 +2059,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         }),
         askTool(askQuestion),
         taskTool(runHelper, emit),
+        codeTool({ call: scriptCall }),
         loadSkill,
         notesTool(notebook),
         contextGetTool(archive),
@@ -2247,6 +2289,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         keep(main, { role: "user", content: userContent(content, next.attachments), timestamp: Date.now() });
         main.compactStuck = undefined;
         try {
+          // The folder's picture as the turn starts: its checkpoint then sees the shell's changes too.
+          await checkpoints.beginTurn(cwd);
           await runTurn(main);
           // The plan as this message left it, with proof or reason per step: the turn's report (ADR 0041 §4).
           // In plan mode the plan is a proposal the owner approves (ADR 0041 §3).

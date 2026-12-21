@@ -39,6 +39,8 @@ import {
   ThinkingEffort,
 } from "./chats.ts";
 import {
+  CommandRule,
+  CommandRulesSet,
   GatesSet,
   GatesView,
   HelperView,
@@ -304,7 +306,7 @@ export * from "./updates.ts";
  *   becomes required or changes shape, a new value in an enum an older client parses (its whole message
  *   would then fail to parse there).
  */
-export const PROTOCOL_VERSION = 119;
+export const PROTOCOL_VERSION = 121;
 
 /**
  * The oldest client protocol the service still serves: a `hello` from `MIN_CLIENT_PROTOCOL` up to
@@ -312,7 +314,9 @@ export const PROTOCOL_VERSION = 119;
  * rebuilt. 114 (`run_remove`, `RunSummary.scheduleId`, `MainRunStart.unattended`), 115 (`health`,
  * `health_dismiss`, `schedule_check`), 116 (`Look.crisp`, `Look.places`), 117 (step timing: `ms` and
  * `firstMs` on `usage`, `ms` on `tool_result`), 118 (model slots `helpers`, `summarizer` and
- * `reviewer` on the agent profile) and 119 (`mcpServers`, `mcp_server_*`) only add.
+ * `reviewer` on the agent profile), 119 (`chat_fork`, `ChatSummary.forkedFrom`), 120
+ * (`command_rules_set`, `WorkspaceState.commandRules`, `tool_result.permission`) and 121
+ * (`mcpServers`, `mcp_server_*`) only add.
  */
 export const MIN_CLIENT_PROTOCOL = 113;
 
@@ -634,6 +638,13 @@ export const ChatReplyQuestion = request("chat_reply_question", {
  * the chat is idle, and only for checkpoints in its `undoable` list.
  */
 export const ChatUndo = request("chat_undo", { chatId: z.string(), checkpointId: z.string() });
+/**
+ * Forks a chat at one of its messages (protocol 119): a new chat of the caller, in the same folder with the
+ * same model, starts with the messages before `seq` when it is the user's message (the client then puts that
+ * message's text in the new chat's box, to change and send), or up to and including `seq` when it is an
+ * answer. The ack's `createdId` is the new chat. The chat it came from stays as it is.
+ */
+export const ChatFork = request("chat_fork", { chatId: z.string(), seq: z.number().int().nonnegative() });
 /**
  * Compacts a chat's conversation now: what came before the latest message becomes a summary the model
  * writes, shown as a `compacted` event with `requested`. Only while the chat is idle; the ack comes when
@@ -1228,6 +1239,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ChatAnswer,
   ChatReplyQuestion,
   ChatUndo,
+  ChatFork,
   ChatCompact,
   ChatClear,
   ChatPlanSet,
@@ -1392,6 +1404,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   StatusWidgetSet,
   PlanRemindersSet,
   GatesSet,
+  CommandRulesSet,
   McpServerSet,
   McpServerApprove,
   McpServerDelete,
@@ -1788,6 +1801,8 @@ export const WorkspaceState = z.object({
   planReminders: PlanRemindersView.optional(),
   /** The owner's gate settings (ADR 0041); absent for everyone else. */
   gates: GatesView.optional(),
+  /** The owner's command rules (protocol 120); absent for everyone else. */
+  commandRules: z.array(CommandRule).optional(),
   /** The owner's MCP servers and those projects propose (ADR 0051); absent for everyone else. */
   mcpServers: z.array(McpServerView).optional(),
   /** The tester bot's test Vidar and settings (ADR 0042); absent for everyone else. */

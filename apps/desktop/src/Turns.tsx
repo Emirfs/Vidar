@@ -2,18 +2,18 @@
  * An agent's turn as the thread shows it (`foldTurn` in `turnFold.ts`): one fold for its thoughts with how long
  * it thought, one fold for its tool calls with a verb, an input and a time per step (edits as a card with a
  * short diff), what it answered, a line for each write to Jira with its way back, and chips for the files it
- * changed (a click opens the file's diff in the right panel's Changes tab). The same in a chat's thread and a
+ * changed (a click opens the file's diff in the right panel's changes view). The same in a chat's thread and a
  * run's. Styled in `styles/thread.css` and `styles/jira-writes.css`.
  */
 import { type RunEvent, toolInputLine } from "@vidar/protocol";
 import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import { relativeTo } from "./changes.ts";
+import { openConversationView } from "./conversationViews.ts";
 import { chatFace, Face } from "./Face.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { ChevronIcon, DocIcon } from "./icons.tsx";
 import { JIRA_WRITE_TOOLS } from "./jira.tsx";
 import { MarkdownText } from "./markdown.tsx";
-import { openConversationTab } from "./panelTabs.ts";
 import { atRest, type CardHost, type EventIndex, summaryOf } from "./RunView.tsx";
 import { useStore, useStream } from "./store.tsx";
 import { failureReason } from "./threadNoise.ts";
@@ -86,10 +86,10 @@ const VERB: Record<ToolKind, string | undefined> = {
 /** The most diff lines an edit card shows; the rest is in the file. */
 const DIFF_ROWS = 8;
 
-/** Opens a file the turn changed in the conversation's Changes tab. */
+/** Opens a file the turn changed in the conversation's changes, beside the chat. */
 function openChange(host: CardHost, path: string): void {
   const conversation = host.kind === "run" ? `run:${host.run.id}` : `chat:${host.chat.id}`;
-  openConversationTab(conversation, "changes", relativeTo(summaryOf(host).cwd, path));
+  openConversationView(conversation, "changes", relativeTo(summaryOf(host).cwd, path));
 }
 
 const baseName = (path: string): string => path.split(/[\\/]/).pop() || path;
@@ -157,6 +157,15 @@ function stepState(step: Extract<TurnStep<unknown>, { kind: "call" }>, live: boo
   return live ? "running" : "stopped";
 }
 
+/** How the engine decided a shell command needed the owner (`tool_result.permission`), when a rule or a class did. */
+const PERMISSION: Readonly<Record<string, string>> = {
+  read: msg("Only reads: ran without asking"),
+  allow: msg("Your command rule let it run without asking"),
+  ask: msg("Your command rule made it ask first"),
+  risky: msg("Risky: asked first in every mode"),
+  deny: msg("Your command rule refused it"),
+};
+
 /** One tool call as a row of the fold: verb, input, time; it opens to the call's output. */
 function ToolStep({ step, live }: { step: Extract<TurnStep<unknown>, { kind: "call" }>; live: boolean }) {
   const { call, result } = step;
@@ -176,6 +185,11 @@ function ToolStep({ step, live }: { step: Extract<TurnStep<unknown>, { kind: "ca
           <code className="turn-step-input">{input}</code>
           <StepEnd state={state} ms={step.ms} />
         </summary>
+        {result?.permission && PERMISSION[result.permission.verdict] && (
+          <p className="turn-step-permission" title={result.permission.reason}>
+            {t(PERMISSION[result.permission.verdict] as string)}
+          </p>
+        )}
         <pre className="turn-step-output">{result?.output || t("No output yet.")}</pre>
       </details>
       {reason && (

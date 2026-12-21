@@ -1,4 +1,5 @@
 import type { CompactOutcome, Engine, RunHandle, RunResume, TranscriptMessage } from "@vidar/engines";
+import { keptCheckpoints } from "@vidar/harness";
 import {
   type ApprovalDecision,
   ApprovalMode,
@@ -441,12 +442,17 @@ export class RunManager {
     loaded.handle.reply(questionId, answer);
   }
 
-  /** Puts back the files a checkpoint recorded; the engine keeps the snapshots, so only while it is loaded. */
+  /**
+   * Puts back the files a checkpoint recorded. Vidar's own agent keeps its snapshots on disk
+   * (`keptCheckpoints`): a released run's agent is started again at rest for it.
+   */
   async undo(runId: string, checkpointId: string): Promise<void> {
-    const loaded = this.#loaded.get(runId);
+    let loaded = this.#loaded.get(runId);
     if (loaded !== undefined && isBusy(loaded.row.status)) {
       throw new RequestError("Changes can be undone only once the agent has finished its turn.");
     }
+    if (!loaded?.undoable.has(checkpointId) && keptCheckpoints(runId).includes(checkpointId))
+      loaded = this.#atRest(runId, "undone");
     const undo = loaded?.handle.undo;
     if (loaded !== undefined && undo === undefined)
       throw new RequestError("This engine keeps no checkpoints.");
@@ -616,7 +622,7 @@ export class RunManager {
         ...(projectId === undefined ? {} : { projectId }),
         pendingApprovals: loaded ? [...loaded.pending.values()] : [],
         pendingQuestions: loaded ? [...loaded.questions.values()] : [],
-        undoable: loaded ? [...loaded.undoable] : [],
+        undoable: loaded ? [...loaded.undoable] : switchable ? keptCheckpoints(row.id) : [],
         helpers: loaded ? loaded.helpers.list() : [],
         queued: loaded
           ? loaded.queue.map(({ id, text, mode, attachments }) => ({
@@ -802,7 +808,8 @@ export class RunManager {
       seq,
       pending: new Map(),
       questions: new Map(),
-      undoable: new Set(),
+      // Vidar's own agent finds its earlier checkpoints on disk again.
+      undoable: new Set(row.engine === "vidar" && row.machineId === undefined ? keptCheckpoints(row.id) : []),
       helpers: new HelperTracker(() => this.listener.changed()),
       retries,
       queue: [],

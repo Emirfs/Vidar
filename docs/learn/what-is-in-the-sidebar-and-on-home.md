@@ -1,8 +1,8 @@
 # What is in the sidebar, and what does Home show?
 
 The sidebar answers "where can I go, and which conversations are there?", Home answers "what needs me?"
-(ADR 0045 and its amendment). The sidebar lives in `App.tsx` and `Conversations.tsx`, Home in `Home.tsx` and
-`RightPanel.tsx`; their styles in `styles/shell.css`.
+(ADR 0045 and its amendments). The sidebar lives in `App.tsx` and `Conversations.tsx`, Home in `Home.tsx`
+and `SideHome.tsx`; their styles in `styles/shell.css`.
 
 ## The sidebar: a rail and a list
 
@@ -72,8 +72,9 @@ own, one chat per tab. Ctrl or ⌘ opens a new tab and Shift a pane to the right
 
 `waitingFor(workspace, update)` collects what waits for you, loudest first: approvals and questions of the
 runs and chats you may answer, bots whose goal is in review, held agent conversations, stopped bots, open
-incidents, boxes with faults, budgets past 80 %, a downloaded update. The rail's badge, the right panel's
-toggle, the status bar and the window title count that list (`useWaitingCount`).
+incidents, boxes with faults, budgets past 80 %, a downloaded update. The rail's badge, the Home summary at
+the list's foot, the status bar and the window title count that list (`useWaitingCount`); so does the tab
+strip's sidebar button while the list is out of sight.
 
 Home draws it as cards in three lanes (`HomeCards`): **Waiting for you** (a conversation's asks gathered on
 one card, then the other kinds, each with its own buttons, which send the same requests the conversation
@@ -84,18 +85,29 @@ agent does is in [how-does-home-know-what-an-agent-is-doing.md](how-does-home-kn
 
 The **Home page** (`{page: "home"}`) is the board: three columns of full cards, every card in view, with
 the owner's day in one line (`dayLine` in `DayFlow.tsx`) and "Today's flow" folded under it. The rail's
-Home, the right panel's ⤢, the status bar's count and a notification about what waits open it through
-`openFromSidebar` (`openHome` in `App.tsx`); Ctrl+K opens it in the focused pane, like any place.
+Home, the Home summary at the list's foot, the status bar's count and a notification about what waits open
+it through `openFromSidebar` (`openHome` in `App.tsx`); Ctrl+K opens it in the focused pane, like any
+place.
 
-Home is also the first tab of the **right panel** (`RightPanel.tsx`), beside the panes of every window: the
-compact cards with the usage bars at their foot. Whether the panel is open and which tab it shows are kept
-per window in localStorage (`useRightPanel`); Ctrl+. and its ✕ close it. While the Home page is on screen
-the panel leaves its Home tab out (`homeShown`), so the cards never show twice; with no other tab the
-panel stays away, its open flag kept, and the strip's toggle shows the waiting count until the page goes.
-On a phone the panel is a sheet over the chat. More tabs join Home in the panel through
-`publishPanelTabs`: the focused conversation's Changes, Document and Plan (see
+Home is not in the **right panel** (`RightPanel.tsx`) any more. The panel is a viewer with no tabs: it is
+on screen only while something is open in it, such as a conversation's changes, document or flow (see
 [how-does-the-right-panel-show-what-a-chat-changed.md](how-does-the-right-panel-show-what-a-chat-changed.md)).
+Its ✕ closes what it shows, Ctrl+. hides it and brings it back, and nothing about it is kept across
+restarts. On a phone it is a sheet over the chat. The usage bars that stood at the foot of the panel's
+Home are on the Home board, the Usage page and the status bar's plan line.
 
 A stored layout that names a removed page (Overview, Runs, Inbox, Today, Field overview) opens Home there:
-`PaneView` maps them before it checks the view. A fresh workspace starts on a new chat, with Home in the
-panel beside it (`defaultLayout`).
+`PaneView` maps them before it checks the view. A fresh workspace starts on a new chat (`defaultLayout`),
+with Home's summary at the foot of the sidebar's list.
+
+## The Home summary at the list's foot
+
+`SideHome.tsx` puts Home at the foot of the list: under the conversations, under the notes list, and in
+the phone's drawer. While nothing needs you it is one quiet row: "Home" with "3 working" or "Nothing
+waits". While something does, it grows by itself into a short list of notices, up to three and then "and N
+more", each with who and what on two lines. It shrinks again once they are answered. A click opens the
+Home page, and while the Home board is on screen the summary stays small.
+
+`sideNotices.ts` decides what a notice is: everything `waitingFor` lists, one line per conversation, plus
+every Health item, errors before warnings. Agents at work and finished answers never make it grow. More in
+[why-does-home-grow-at-the-foot-of-the-sidebar.md](why-does-home-grow-at-the-foot-of-the-sidebar.md).

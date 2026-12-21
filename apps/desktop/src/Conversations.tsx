@@ -13,9 +13,10 @@ import { ChatAgents } from "./AgentFollow.tsx";
 import { clockTime } from "./botWork.ts";
 import { ChatDrawing } from "./CadPanel.tsx";
 import { CallView } from "./CallView.tsx";
-import { Composer, LAST_CHAT_MODEL_KEY, rememberedControls } from "./Composer.tsx";
+import { Composer, composeIn, LAST_CHAT_MODEL_KEY, rememberedControls } from "./Composer.tsx";
 import { useConversationPanel } from "./ConversationPanel.tsx";
 import { CallClient } from "./call.ts";
+import { openConversationView } from "./conversationViews.ts";
 import { chatFace, Face } from "./Face.tsx";
 import { FolderPicker } from "./FolderInput.tsx";
 import { locale, msg, t } from "./i18n.tsx";
@@ -1125,6 +1126,50 @@ function ImportedNote({ chat }: { chat: ChatSummary }) {
   );
 }
 
+/**
+ * Forks the chat at a message: a new chat with everything before it opens. At your own message its text waits
+ * in the new chat's box to change and send; at an answer the new chat goes on from that answer.
+ */
+function ForkAction({ chatId, seq, text }: { chatId: string; seq: number; text?: string }) {
+  const { request } = useStore();
+  const { open } = useNav();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  return (
+    <>
+      <button
+        type="button"
+        className="link-button"
+        disabled={busy}
+        title={
+          text === undefined
+            ? t("A new chat that goes on from this answer; this one stays as it is")
+            : t("A new chat with everything before this message, which waits in its box to change and send")
+        }
+        onClick={async () => {
+          setBusy(true);
+          setError(undefined);
+          const ack = await request({ type: "chat_fork", chatId, seq });
+          setBusy(false);
+          if (!ack.ok || !ack.createdId) {
+            setError(ack.error ?? t("The request failed."));
+            return;
+          }
+          if (text !== undefined) composeIn(`chat:${ack.createdId}`, text);
+          open({ page: "chat", chatId: ack.createdId });
+        }}
+      >
+        {text === undefined ? t("Fork from here") : t("Edit in a new chat")}
+      </button>
+      {error && (
+        <span className="inline-error" role="alert">
+          {error}
+        </span>
+      )}
+    </>
+  );
+}
+
 /** One row of a chat's thread; it redraws only when its own message or what its card reads changes. */
 const MessageView = memo(function MessageView({
   message,
@@ -1142,12 +1187,29 @@ const MessageView = memo(function MessageView({
 }) {
   switch (message.role) {
     case "user":
-      return <UserMessage text={message.text} at={message.at} attachments={message.attachments} />;
+      return (
+        <UserMessage
+          text={message.text}
+          at={message.at}
+          attachments={message.attachments}
+          actions={
+            host.kind === "chat" ? (
+              <ForkAction chatId={host.chat.id} seq={message.seq} text={message.text} />
+            ) : undefined
+          }
+        />
+      );
     case "assistant":
       // An answer that only called tools has no text: its tool cards follow.
       if (message.text === "") return null;
       return (
-        <AgentMessage id={String(message.seq)} text={message.text} model={message.model} speaker={speaker} />
+        <AgentMessage
+          id={String(message.seq)}
+          text={message.text}
+          model={message.model}
+          speaker={speaker}
+          actions={host.kind === "chat" ? <ForkAction chatId={host.chat.id} seq={message.seq} /> : undefined}
+        />
       );
     case "event":
       return message.event && CARD_EVENTS[message.event.kind] ? (
@@ -1285,7 +1347,7 @@ function Conversation({
   const continueAt = chat.status === "idle" && lastWord?.role === "error" ? lastWord.seq : undefined;
   const continueTurn = () =>
     void request({ type: "chat_send", chatId: chat.id, text: t("Continue"), controls: rememberedControls() });
-  // The plan shows above the thread, in the workflow panel, or in the device pane's header: the `todo` tool's
+  // The plan shows above the composer, or in the device pane's header: the `todo` tool's
   // rows would only repeat it as JSON.
   const planShown = plan?.kind === "todo" && plan.items.length > 0;
   // The rows the thread shows, with each run of a device's USB or online/offline notes folded into one.
@@ -1367,6 +1429,22 @@ function Conversation({
               busy={chat.status !== "idle"}
             >
               <ol className="chat-thread">
+                {chat.forkedFrom && (
+                  <li className="timeline-note chat-handover-link">
+                    {t(
+                      "Forked from another chat: the messages below came from there, and that chat stays as it was.",
+                    )}{" "}
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={(event) =>
+                        open({ page: "chat", chatId: chat.forkedFrom?.chatId as string }, event)
+                      }
+                    >
+                      {t("Open it")}
+                    </button>
+                  </li>
+                )}
                 {chat.continuedFrom && (
                   <li className="timeline-note chat-handover-link">
                     {t("Continues an earlier chat whose context was full.")}{" "}
@@ -1427,7 +1505,16 @@ function Conversation({
                 conversation={`chat:${chat.id}`}
                 // The plan is the composer's top line, folded until opened (ADR 0043).
                 {...(showPlan && plan?.kind === "todo" && plan.items.length > 0
-                  ? { plan: <Plan items={plan.items} chatId={chat.id} compact /> }
+                  ? {
+                      plan: (
+                        <Plan
+                          items={plan.items}
+                          chatId={chat.id}
+                          compact
+                          onFlow={() => openConversationView(`chat:${chat.id}`, "flow")}
+                        />
+                      ),
+                    }
                   : {})}
                 cwd={folder.trim() || "~"}
                 initialModel={chat.model}

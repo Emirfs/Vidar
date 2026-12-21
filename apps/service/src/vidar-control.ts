@@ -153,6 +153,10 @@ const NEVER: ReadonlyMap<string, string> = new Map([
     "gates_set",
     "The checks the agent has to pass are the user's to change in the app (Settings › Workspace › Gates); an agent never loosens them for itself.",
   ] as const,
+  [
+    "command_rules_set",
+    "Which shell commands run unasked, ask or are denied is the user's to change in the app (Settings › Agent › Behaviour › Command rules); an agent never changes them for itself.",
+  ] as const,
   ...[
     "raw_watch",
     "call_start",

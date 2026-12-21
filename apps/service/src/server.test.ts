@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -636,6 +637,33 @@ test("the owner's gates are in the state, change from the app, and hold the next
   client.close();
 });
 
+test("the owner's command rules are in the state, change from the app, and deny the next chat's command", async () => {
+  const client = await connect();
+  client.send(hello);
+  expect((await client.next("state")).state.commandRules).toEqual([]);
+  const rules = [
+    { pattern: "echo *", effect: "deny" },
+    { pattern: "echo *", effect: "deny" },
+  ];
+  expect(await client.request({ type: "command_rules_set", rules })).toMatchObject({ ok: true });
+  const changed = await client.next("state", (s) => (s.state.commandRules?.length ?? 0) > 0);
+  // The same rule twice is kept once.
+  expect(changed.state.commandRules).toEqual([{ pattern: "echo *", effect: "deny" }]);
+  expect(db.getUiValue("command_rules")).toEqual([{ pattern: "echo *", effect: "deny" }]);
+  script.push(scriptedAnswer(toolCallBlock("shell", { command: "echo hi" })), scriptedAnswer("Refused."));
+  await client.request({
+    type: "chat_create",
+    model: "fake/echo-1",
+    text: "Say hi.",
+    controls: { approvals: "yolo" },
+  });
+  await client.next("chat_message", (m) => m.message.role === "assistant");
+  const refused = calls.at(-1)?.context.messages.at(-1);
+  expect(JSON.stringify(refused)).toContain("Your rule denies `echo *`");
+  expect(await client.request({ type: "command_rules_set", rules: [] })).toMatchObject({ ok: true });
+  client.close();
+});
+
 test("approving a chat's proposed plan sends the app's words in the mode picked", async () => {
   const client = await connect();
   client.send(hello);
@@ -1176,6 +1204,126 @@ test("a chat's agent reads freely, writes after approval, undoes the turn, and r
   expect(replayed[6]?.content).toContain("undid");
   expect(calls.at(-1)?.context.systemPrompt).toContain(realpathSync.native(folder));
   later.close();
+});
+
+test("a chat's checkpoint is still undoable after a restart, and the shell's changes are in it", async () => {
+  const folder = join(dir, "kept");
+  mkdirSync(folder);
+  writeFileSync(join(folder, "note.txt"), "alpha\n");
+  const shell =
+    process.platform === "win32" ? "Set-Content -Path made.txt -Value made" : "echo made > made.txt";
+  script.push(
+    scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "alpha\n" }, { id: "w1" })),
+    scriptedAnswer("Wrote out.txt."),
+    scriptedAnswer(toolCallBlock("shell", { command: shell }, { id: "s1" })),
+    scriptedAnswer("Made it."),
+  );
+  // This test's service writes checkpoints to disk; the others keep them in memory.
+  const withSnapshots = () => startTestService(db, dir, { calls, script }, { snapshots: true }).service;
+  await service.stop();
+  service = withSnapshots();
+  const client = await connect();
+  client.send(hello);
+  const created = await client.request({
+    type: "chat_create",
+    model: "fake/echo-1",
+    cwd: folder,
+    text: "Copy note.txt to out.txt",
+    controls: { approvals: "yolo" },
+  });
+  const chatId = created.createdId as string;
+  const first = await client.next(
+    "state",
+    (s) => (s.state.chats.find((c) => c.id === chatId)?.undoable.length ?? 0) > 0,
+  );
+  const [written] = first.state.chats.find((c) => c.id === chatId)?.undoable ?? [];
+  // The folder's first picture is taken in the background; the next turn's checkpoint sees the shell.
+  const repos = join(dir, "data", "snapshots", "repos");
+  const pictured = () =>
+    existsSync(repos) && readdirSync(repos).some((repo) => existsSync(join(repos, repo, "index")));
+  for (let tries = 0; !pictured(); tries++) {
+    if (tries > 400) throw new Error("the folder was never pictured");
+    await Bun.sleep(25);
+  }
+  await Bun.sleep(100);
+  await client.request({ type: "chat_send", chatId, text: "Make made.txt", controls: { approvals: "yolo" } });
+  const second = await client.next(
+    "state",
+    (s) => (s.state.chats.find((c) => c.id === chatId)?.undoable.length ?? 0) > 1,
+  );
+  const [, made] = second.state.chats.find((c) => c.id === chatId)?.undoable ?? [];
+  expect(existsSync(join(folder, "made.txt"))).toBe(true);
+  client.close();
+
+  await service.stop();
+  service = withSnapshots();
+  const later = await connect();
+  later.send(hello);
+  // No agent runs for the chat yet; its checkpoints come from disk.
+  expect((await later.next("state")).state.chats.find((c) => c.id === chatId)?.undoable).toEqual([
+    written as string,
+    made as string,
+  ]);
+  expect(await later.request({ type: "chat_undo", chatId, checkpointId: written as string })).toMatchObject({
+    ok: true,
+  });
+  expect(existsSync(join(folder, "made.txt"))).toBe(false);
+  expect(existsSync(join(folder, "out.txt"))).toBe(false);
+  expect(readFileSync(join(folder, "note.txt"), "utf8")).toBe("alpha\n");
+  later.close();
+}, 30_000);
+
+test("a chat forks at an answer or before a message of yours, and the fork's agent goes on from there", async () => {
+  script.push(
+    scriptedAnswer("First answer."),
+    scriptedAnswer("Second answer."),
+    scriptedAnswer("Fork answer."),
+  );
+  const client = await connect();
+  client.send(hello);
+  const created = await client.request({ type: "chat_create", model: "fake/echo-1", text: "First question" });
+  const chatId = created.createdId as string;
+  await client.next("chat_message", (m) => m.message.text === "First answer.");
+  await client.request({ type: "chat_send", chatId, text: "Second question" });
+  await client.next("chat_message", (m) => m.message.text === "Second answer.");
+  client.send({ type: "chat_open", chatId, id: "h" });
+  const history = (await client.next("chat_history")).messages;
+  const firstAnswer = history.find((m) => m.text === "First answer.")?.seq as number;
+  const second = history.find((m) => m.text === "Second question")?.seq as number;
+
+  // At your own message: everything before it; the client puts the message itself in the new box.
+  const before = await client.request({ type: "chat_fork", chatId, seq: second });
+  expect(before).toMatchObject({ ok: true });
+  const beforeId = before.createdId as string;
+  client.send({ type: "chat_open", chatId: beforeId, id: "h2" });
+  const copied = (await client.next("chat_history", (h) => h.chatId === beforeId)).messages;
+  expect(copied.filter((m) => m.role !== "event").map((m) => m.text)).toEqual([
+    "First question",
+    "First answer.",
+  ]);
+
+  // At an answer: up to and including it; the fork's agent hears the conversation up to there.
+  const atAnswer = await client.request({ type: "chat_fork", chatId, seq: firstAnswer });
+  const forkId = atAnswer.createdId as string;
+  const state = await client.next("state", (s) => s.state.chats.some((c) => c.id === forkId));
+  expect(state.state.chats.find((c) => c.id === forkId)).toMatchObject({
+    forkedFrom: { chatId, seq: firstAnswer },
+    title: expect.stringContaining("(fork)"),
+  });
+  await client.request({ type: "chat_send", chatId: forkId, text: "Another way" });
+  await client.next("chat_message", (m) => m.chatId === forkId && m.message.text === "Fork answer.");
+  const seen =
+    calls.at(-1)?.context.messages.map((m) => (typeof m.content === "string" ? m.content : "")) ?? [];
+  expect(seen.join("\n")).toContain("First question");
+  expect(seen.join("\n")).not.toContain("Second question");
+
+  // The chat forked from is untouched, and only a message can be a fork's point.
+  client.send({ type: "chat_open", chatId, id: "h3" });
+  expect((await client.next("chat_history", (h) => h.chatId === chatId)).messages).toHaveLength(
+    history.length,
+  );
+  expect(await client.request({ type: "chat_fork", chatId, seq: 9_999 })).toMatchObject({ ok: false });
+  client.close();
 });
 
 test("the tab and pane layout is shared with every window, kept across restarts, and refused when malformed", async () => {

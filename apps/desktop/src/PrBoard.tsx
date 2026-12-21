@@ -28,6 +28,7 @@ import {
 } from "./icons.tsx";
 import { PaneFocusContext, useNav } from "./nav.tsx";
 import { PageBack } from "./PageBack.tsx";
+import { publishPanelViews, showPanelView } from "./panelViews.ts";
 import {
   botOf,
   ciSpan,
@@ -44,7 +45,6 @@ import {
   stepOf,
   waitingPulls,
 } from "./prSteps.ts";
-import { publishPanelTabs, showPanelTab } from "./RightPanel.tsx";
 import { useStore } from "./store.tsx";
 import { useRestartToUpdate } from "./UpdatePrompt.tsx";
 import { timeAgo, useNow } from "./ui.tsx";
@@ -92,7 +92,7 @@ const OPEN_ORDER: Record<Step, number> = {
   done: 8,
 };
 
-const TAB_ID = "pr";
+const TAB_ID = "github/pull";
 const OWNER = "github";
 
 const keyOf = (pull: MyPull) => `${pull.repo}#${pull.number}`;
@@ -696,17 +696,17 @@ export function PrBoard({ onSettings }: { onSettings: () => void }) {
   const select = useCallback((key: string | undefined) => {
     setSelected(key);
     if (key === undefined) return;
-    showPanelTab(TAB_ID);
+    showPanelView(TAB_ID);
     requestAnimationFrame(() =>
       list.current?.querySelector(`[data-pr="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest" }),
     );
   }, []);
 
-  // The selected pull request is a tab of the right panel while the board is on screen.
+  // The selected pull request shows in the right panel while the board is on screen.
   const noteText = note && note.key === current?.key ? note.text : undefined;
   useEffect(() => {
     if (!current) return;
-    return publishPanelTabs(OWNER, [
+    return publishPanelViews(OWNER, [
       {
         id: TAB_ID,
         label: `#${current.pull.number}`,

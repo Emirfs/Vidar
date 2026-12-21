@@ -5,6 +5,7 @@
  */
 
 import { AppearancePage } from "./AppearancePage.tsx";
+import { CommandRulesSettings } from "./CommandRulesSettings.tsx";
 import { FreshStartSettings } from "./FreshStartSettings.tsx";
 import { GatesSettings } from "./GatesSettings.tsx";
 import { t } from "./i18n.tsx";
@@ -20,7 +21,7 @@ import { QuickActionsSettings } from "./QuickActionsSettings.tsx";
 import { StatusWidgetSettings } from "./StatusWidgetSettings.tsx";
 import { useStore } from "./store.tsx";
 
-/** How agents work for you: plan reminders, gates, profiles, keep-warm, memory and saved prompts. */
+/** How agents work for you: plan reminders, gates, command rules, profiles, keep-warm, memory and saved prompts. */
 export function WorkspaceSettings() {
   const { workspace } = useStore();
   const role = workspace?.team.me.role ?? "owner";
@@ -36,6 +37,8 @@ export function WorkspaceSettings() {
       {owner && <PlanRemindersSettings />}
       {/* The checks every turn of the agent has to pass (ADR 0041): the owner's to choose. */}
       {owner && <GatesSettings />}
+      {/* Which shell commands run unasked, ask or are refused: the owner's to choose. */}
+      {owner && <CommandRulesSettings />}
       {/* Servers whose tools the agent may load (ADR 0051): they run on this computer, so the owner's. */}
       {owner && <McpSettings />}
       {/* Listing profiles is for those who start chats and runs; viewers do neither. */}

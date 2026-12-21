@@ -210,6 +210,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   chat_answer: "member",
   chat_reply_question: "member",
   chat_undo: "member",
+  chat_fork: "member",
   chat_compact: "member",
   chat_clear: "member",
   chat_plan_set: "member",
@@ -422,6 +423,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   plan_reminders_set: "owner",
   // The checks every conversation's agent has to pass (ADR 0041).
   gates_set: "owner",
+  command_rules_set: "owner",
   // MCP servers run commands on this computer and reach services with the owner's secrets (ADR 0051).
   mcp_server_set: "owner",
   mcp_server_approve: "owner",
@@ -632,6 +634,7 @@ export class Team {
       case "chat_answer":
       case "chat_reply_question":
       case "chat_undo":
+      case "chat_fork":
       case "chat_compact":
       case "chat_clear":
       case "chat_plan_set":

@@ -82,7 +82,7 @@ stopped server starts again within the hour).
 
 The owner's chats (not bots') and runs get the servers. `mcp_server_set`, `_approve` and `_delete` are the
 owner's, from the computer's own app only; `mcp_server_check` is the owner's. Agents never send any of them
-through the app's requests (`vidar-control.ts`). Protocol 119.
+through the app's requests (`vidar-control.ts`). Protocol 121.
 
 ## Consequences
 

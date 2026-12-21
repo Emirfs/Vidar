@@ -245,10 +245,10 @@ test("a write waits for the user's approval and happens only after allow", async
   expect(await stat(join(folder, "out.txt")).catch(() => undefined)).toBeUndefined();
 });
 
-test("write mode changes files unasked but asks before a shell command", async () => {
+test("write mode changes files unasked but asks before a shell command that does not only read", async () => {
   const { handle, store, requests } = openChat([
     scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "beta\n" }, { id: "w1" })),
-    scriptedAnswer(toolCallBlock("shell", { command: "echo hi" }, { id: "s1" })),
+    scriptedAnswer(toolCallBlock("shell", { command: "node -e 1" }, { id: "s1" })),
     scriptedAnswer("Done."),
   ]);
   handle.send("Write and run", { approvals: "write", thinking: "high" });
@@ -939,6 +939,34 @@ test("keep-warm sends the latest request again with no answer just before its ca
     handle.keepWarm(0);
     jest.advanceTimersByTime(30 * 60_000);
     expect(requests).toHaveLength(3);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("a provider's documented lifetime sets when keep-warm refreshes (OpenAI GPT-5.6+: 30 minutes)", async () => {
+  jest.useFakeTimers();
+  try {
+    const thirty = (read: number, write: number) => ({ ...cacheUsage(read, write), cacheTtlMs: 30 * 60_000 });
+    const { handle, store, requests } = openChat(
+      [
+        scriptedAnswer("Hi.", { usage: thirty(0, 5000) }),
+        scriptedAnswer("", { usage: thirty(5000, 0), stopReason: "length" }),
+      ],
+      [],
+      { keepWarmMs: 2 * 60 * 60_000 },
+    );
+    handle.send("Hello");
+    await store.idle(2);
+    // A 5-minute entry would have been refreshed long before; this one waits for 90 % of 30 minutes.
+    jest.advanceTimersByTime(26 * 60_000);
+    expect(requests).toHaveLength(1);
+    jest.advanceTimersByTime(60_000);
+    await store.until(() => store.events.some((event) => event.kind === "usage" && event.cacheWarm === true));
+    const warm = store.events.find((event) => event.kind === "usage" && event.cacheWarm === true);
+    // The refresh read the whole conversation from the cache instead of writing it again.
+    expect(warm).toMatchObject({ cacheReadTokens: 5000, cacheWriteTokens: 0 });
+    handle.keepWarm(0);
   } finally {
     jest.useRealTimers();
   }

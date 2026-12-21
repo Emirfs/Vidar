@@ -42,6 +42,7 @@ The turn's `helper_batch` events are drawn with the same `HelperGraph` as in the
 plain list with their time.
 
 ## 5. Opening it and finding a call
-The panel is the right panel's Plan tab: the focused conversation publishes it while its agent keeps a
-plan (`ConversationPanel.tsx`). Clicking a call scrolls the thread to its card (each card's `<li>` has
-`data-seq`) and outlines it for a moment.
+The panel is a view of the right panel, opened on demand: the Flow button on the plan line above the
+message box opens it (`openConversationView` in `conversationViews.ts`). A conversation offers it while
+its agent keeps a plan (`ConversationPanel.tsx`). Clicking a call scrolls the thread to its card (each
+card's `<li>` has `data-seq`) and outlines it for a moment.
