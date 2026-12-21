@@ -28,11 +28,12 @@ OpenAI keeps a cache entry on one machine. `prompt_cache_key` (and, for a ChatGP
 header with the same value, set in `packages/llm/src/providers.ts`) tells it which calls belong together, so
 they land where their conversation is.
 
-A chat's key is its id. A call whose prompt has nothing in common with the chat gets a key of its own
-through `Context.cacheKey`: each helper `<chat>:helper-<n>` (`runHelper` in
-`packages/harness/src/engine.ts`), the completion review `<chat>:review` (`review.ts`) and the advisor
-`<chat>:advisor` (`advisor.ts`). On the chat's key they would only crowd its machine. A summary written on
-the conversation itself keeps the conversation's key, because it reads that cache.
+A chat's key is its id. Calls whose prompt has nothing in common with the chat get a key of their own
+through `Context.cacheKey`: the chat's helpers share `<chat>:helpers` (`runHelper` in
+`packages/harness/src/engine.ts`; their prompts match each other, ADR 0063) and the advisor uses
+`<chat>:advisor` (`advisor.ts`). On the chat's key they would only crowd its machine. A summary and the
+completion review are written on the conversation itself, so they keep the conversation's key and read
+that cache.
 
 ## 3. Checking it
 `packages/llm/src/wire/wire.test.ts` ("each call's input is the last call's input plus what came since")

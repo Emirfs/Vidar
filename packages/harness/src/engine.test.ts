@@ -3,8 +3,16 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunHandle } from "@vidar/engines";
-import type { Account, AssistantMessage, CallRequest, Llm, Message, ToolResultMessage } from "@vidar/llm";
-import { eventsFor, scriptedAnswer, textBlock, toolCallBlock } from "@vidar/llm/testing";
+import type {
+  Account,
+  AssistantMessage,
+  CallRequest,
+  Llm,
+  Message,
+  ModelSpec,
+  ToolResultMessage,
+} from "@vidar/llm";
+import { anthropicBody, eventsFor, scriptedAnswer, textBlock, toolCallBlock } from "@vidar/llm/testing";
 import type { RunEvent } from "@vidar/protocol";
 import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
 import { type ChatHistoryItem, toldFrom, toModelMessages } from "./conversation.ts";
@@ -26,7 +34,8 @@ import type { JiraAccess } from "./jira.ts";
 import type { McpAccess } from "./mcp.ts";
 import { STEER_TO_PLAN } from "./plan-reminders.ts";
 import type { ToldContext } from "./prompt.ts";
-import { REVIEW_SYSTEM_PROMPT } from "./review.ts";
+import { REVIEW_INSTRUCTIONS } from "./review.ts";
+import { HELPER_BUDGET_SPENT, HELPER_CALLS, HELPERS_AT_ONCE, notAssigned } from "./subagents.ts";
 import type { TopicAccess } from "./topic.ts";
 import type { AgentProfile, TurnControls } from "./turn.ts";
 
@@ -103,6 +112,9 @@ function recorder() {
   };
 }
 
+/** The completion review: the conversation's request with the review asked for at its end. */
+const isReview = (request: CallRequest) =>
+  String(request.context.messages.at(-1)?.content).startsWith(REVIEW_INSTRUCTIONS);
 const isStatus = (status: string) => (event: RunEvent) => event.kind === "status" && event.status === status;
 const isKind = (kind: RunEvent["kind"]) => (event: RunEvent) => event.kind === kind;
 const statuses = (events: RunEvent[]) =>
@@ -585,11 +597,13 @@ describe("Vidar engine", () => {
       { gates: DEFAULT_GATES, controls: { approvals: "yolo", profile } },
     );
     await rec.next(isStatus("idle"));
-    const review = requests.find((request) => request.context.systemPrompt === REVIEW_SYSTEM_PROMPT);
+    const review = requests.find(isReview);
     expect(review?.model).toBe("faux/review-1");
-    expect(
-      requests.filter((request) => request.context.systemPrompt !== REVIEW_SYSTEM_PROMPT).map((r) => r.model),
-    ).toEqual(["faux/faux-1", "faux/faux-1", "faux/faux-1"]);
+    expect(requests.filter((request) => !isReview(request)).map((r) => r.model)).toEqual([
+      "faux/faux-1",
+      "faux/faux-1",
+      "faux/faux-1",
+    ]);
   });
 
   test("the completion review turns a gap into an open step, the turn goes on, and the plan is reported", async () => {
@@ -610,9 +624,22 @@ describe("Vidar engine", () => {
     );
     await rec.next(isStatus("idle"));
     const review = requests[3];
-    expect(review?.context.systemPrompt).toBe(REVIEW_SYSTEM_PROMPT);
-    expect(review?.context.messages[0]?.content).toContain("## The owner's messages\n\n### 1\nChange beta");
-    expect(review?.context.messages[0]?.content).toContain("1. [done] Change beta");
+    const asked = String(review?.context.messages.at(-1)?.content);
+    expect(asked).toStartWith(REVIEW_INSTRUCTIONS);
+    expect(asked).toContain("## The owner's messages\n\n### 1\nChange beta");
+    expect(asked).toContain("1. [done] Change beta");
+    // A side turn on the cached prefix: the chat's previous request, its answer, then the review.
+    const previous = requests[2];
+    expect(review?.context.systemPrompt).toBe(previous?.context.systemPrompt as string);
+    expect(JSON.stringify(review?.context.tools)).toBe(JSON.stringify(previous?.context.tools));
+    expect(review?.context.thinking).toBe(previous?.context.thinking);
+    expect(review?.context.cacheLifetime).toBe(previous?.context.cacheLifetime);
+    expect(review?.context.cacheKey).toBe(previous?.context.cacheKey);
+    const sent = (previous?.context.messages ?? []).map((message) => JSON.stringify(message));
+    const reviewed = (review?.context.messages ?? []).map((message) => JSON.stringify(message));
+    expect(reviewed.slice(0, sent.length)).toEqual(sent);
+    expect(reviewed).toHaveLength(sent.length + 2);
+    expect(review?.context.messages.at(-2)).toMatchObject({ role: "assistant" });
     // The gap went back to the agent as a reminder and became step 2.
     expect(requests[4]?.context.messages.at(-1)?.content).toContain("- Change gamma too");
     expect(rec.events.filter(isKind("review"))).toEqual([
@@ -1555,7 +1582,7 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     expect(requests).toHaveLength(3);
     expect(requests[0]?.context.toolChoice).toBeUndefined();
     expect(String(requests[0]?.context.messages[0]?.content)).toEndWith("</system-reminder>\n\nChange beta");
-    expect(requests.some((request) => request.context.systemPrompt === REVIEW_SYSTEM_PROMPT)).toBe(false);
+    expect(requests.some(isReview)).toBe(false);
     expect(rec.events.some(isKind("review"))).toBe(false);
   });
 
@@ -1601,7 +1628,7 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     expect(names).not.toContain("write");
   });
 
-  test("delegation sends just the requested tools and refuses a read-only helper's shell request", async () => {
+  test("a helper is sent the whole read set, its task's tools limit what runs, and a read-only helper's shell is refused", async () => {
     await setup();
     const { rec, requests } = startRun([
       scriptedAnswer(
@@ -1612,12 +1639,22 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
           ],
         }),
       ),
+      scriptedAnswer(toolCallBlock("grep", { pattern: "beta" }, { id: "g1" })),
       scriptedAnswer("Found the note.", { usage: { ...scriptedAnswer("").usage, input: 43, output: 7 } }),
       scriptedAnswer("The process was not started."),
     ]);
     await rec.next(isStatus("idle"));
-    expect(requests[1]?.context.tools?.map((tool) => tool.name)).toEqual(["read"]);
-    const report = lastToolResult(requests[2]?.context.messages ?? []);
+    const sent = requests[1]?.context.tools?.map((tool) => tool.name) ?? [];
+    expect(sent).toContain("read");
+    expect(sent).toContain("grep");
+    expect(String(requests[1]?.context.messages[0]?.content)).toContain(
+      "Your task allows only these tools: read, context_get.",
+    );
+    // The call outside the task's list comes back refused; the helper goes on.
+    const refused = lastToolResult(requests[2]?.context.messages ?? []);
+    expect(refused).toMatchObject({ toolCallId: "g1", isError: true });
+    expect(resultText(refused)).toBe(notAssigned("grep", new Set(["read", "context_get"])));
+    const report = lastToolResult(requests[3]?.context.messages ?? []);
     expect(report.isError).toBe(true);
     expect(resultText(report)).toContain("Unavailable helper tool");
     const batch = rec.events.find((event) => event.kind === "helper_batch");
@@ -1645,7 +1682,8 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     const arrived: string[] = [];
     const bothArrived = Promise.withResolvers<void>();
     const helper = async (request: CallRequest): Promise<AssistantMessage> => {
-      const prompt = String(request.context.messages[0]?.content);
+      // The task follows the helper's reminder.
+      const prompt = String(request.context.messages[0]?.content).split("\n\n").at(-1) ?? "";
       if (request.context.messages.length === 1) {
         // Each helper's first call waits for the other's: sequential helpers would never get past this.
         arrived.push(prompt);
@@ -1692,6 +1730,132 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     expect(
       rec.events.filter(isKind("message")).map((event) => event.kind === "message" && event.text),
     ).toEqual(["Both helpers answered."]);
+  });
+});
+
+describe("helpers share a cached prefix (ADR 0063)", () => {
+  const claude: ModelSpec = {
+    id: "claude-opus-4-6",
+    name: "Claude Opus 4.6",
+    api: "anthropic-messages",
+    contextWindow: 200_000,
+    maxTokens: 32_000,
+    reasoning: true,
+    images: true,
+    prices: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+  };
+  /** What Anthropic would get for `request`: the bytes its prompt cache compares. */
+  const claudeBody = (request: CallRequest | undefined) =>
+    anthropicBody({
+      provider: "anthropic",
+      model: claude,
+      baseUrl: "https://api.anthropic.com",
+      headers: {},
+      context: request?.context ?? { messages: [] },
+      signal: new AbortController().signal,
+      sessionId: request?.sessionId ?? "",
+      maxRetryDelayMs: 0,
+    }) as {
+      system: { text: string; cache_control?: unknown }[];
+      tools: { name: string; cache_control?: unknown }[];
+      messages: unknown[];
+      output_config?: unknown;
+    };
+
+  test("sibling helpers' first requests are the same bytes up to the system prompt's breakpoint, on one key and account", async () => {
+    await setup();
+    const { rec, requests } = startRun(
+      [
+        scriptedAnswer(
+          toolCallBlock("task", {
+            tasks: [
+              { name: "alpha", prompt: "Find alpha", tools: ["read"] },
+              { name: "beta", prompt: "Find beta", tools: ["grep", "glob"] },
+            ],
+          }),
+        ),
+        scriptedAnswer("One answer."),
+        scriptedAnswer("Another answer."),
+        scriptedAnswer("Both answered."),
+      ],
+      { controls: { approvals: "yolo", thinking: "medium" } },
+    );
+    await rec.next(isStatus("idle"));
+    const helpers = requests.slice(1, 3);
+    const named = (name: string) =>
+      helpers.find((r) => String(r.context.messages[0]?.content).includes(`You are the helper "${name}".`));
+    const [alpha, beta] = [claudeBody(named("alpha")), claudeBody(named("beta"))];
+    // The head: tools, then the system prompt, whose breakpoint is the last before the messages.
+    expect(alpha.tools.at(-1)?.cache_control).toBeDefined();
+    expect(alpha.system.at(-1)?.cache_control).toBeDefined();
+    expect(JSON.stringify(alpha.tools)).toBe(JSON.stringify(beta.tools));
+    expect(JSON.stringify(alpha.system)).toBe(JSON.stringify(beta.system));
+    expect(alpha.output_config).toEqual(beta.output_config);
+    // Only the first message, after that breakpoint, is the helper's own.
+    expect(JSON.stringify(alpha.messages)).not.toBe(JSON.stringify(beta.messages));
+    expect(alpha.system.at(-1)?.text).not.toContain("alpha");
+    for (const request of helpers) {
+      expect(request.context.cacheKey).toBe("run-1:helpers");
+      // The parent turn's account and thinking: the same cache, never harder thinking.
+      expect(request.accountId).toBe("acc-1");
+      expect(request.context.thinking).toBe("medium");
+    }
+  });
+
+  test(`no more than ${HELPERS_AT_ONCE} helpers run at once; the others wait, and all answer`, async () => {
+    await setup();
+    let active = 0;
+    let most = 0;
+    let started = 0;
+    const full = Promise.withResolvers<void>();
+    const helper = async (): Promise<AssistantMessage> => {
+      active++;
+      most = Math.max(most, active);
+      // The first ones wait until the cap is reached: uncapped, every helper would be in here at once.
+      if (++started === HELPERS_AT_ONCE) full.resolve();
+      await full.promise;
+      active--;
+      return scriptedAnswer(`Answer ${started}`);
+    };
+    const names = ["a", "b", "c", "d", "e", "f"];
+    const { rec, requests } = startRun([
+      scriptedAnswer(
+        toolCallBlock("task", {
+          tasks: names.map((name) => ({ name, prompt: `Look at ${name}` })),
+        }),
+      ),
+      ...names.map(() => helper),
+      scriptedAnswer("All answered."),
+    ]);
+    await rec.next(isStatus("idle"));
+    expect(most).toBe(HELPERS_AT_ONCE);
+    const report = lastToolResult(requests.at(-1)?.context.messages ?? []);
+    expect(report.isError).toBe(false);
+    for (const name of names) expect(resultText(report)).toContain(`## ${name}\nAnswer`);
+  });
+
+  test("a helper past its call budget has its calls refused, then fails if it still does not answer", async () => {
+    await setup();
+    let call = 0;
+    const reading = (): AssistantMessage =>
+      scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: `r${++call}` }));
+    const { rec, requests } = startRun([
+      scriptedAnswer(toolCallBlock("task", { tasks: [{ name: "loop", prompt: "Read forever" }] })),
+      ...Array.from({ length: HELPER_CALLS + 1 }, () => reading),
+      scriptedAnswer("The helper gave up."),
+    ]);
+    await rec.next(isStatus("idle"));
+    expect(requests).toHaveLength(HELPER_CALLS + 3);
+    // Call 60's read ran no more: call 61 gets the refusal, and its own read ends the helper.
+    expect(resultText(lastToolResult(requests[HELPER_CALLS]?.context.messages ?? []))).not.toBe(
+      HELPER_BUDGET_SPENT,
+    );
+    expect(resultText(lastToolResult(requests[HELPER_CALLS + 1]?.context.messages ?? []))).toBe(
+      HELPER_BUDGET_SPENT,
+    );
+    const report = lastToolResult(requests.at(-1)?.context.messages ?? []);
+    expect(report.isError).toBe(true);
+    expect(resultText(report)).toContain(`made its ${HELPER_CALLS} model calls and still did not answer`);
   });
 });
 

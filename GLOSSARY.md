@@ -510,8 +510,12 @@ The approval mode (Plan first in the message box) in which Vidar's agent only re
 _Avoid_: dry run, read-only mode, preview mode
 
 **Completion review**:
-The model call at the end of a turn that compares the owner's messages with the plan and its proofs and turns what is missing into new open steps.
+The model call at the end of a turn that compares the owner's messages with the plan and its proofs and turns what is missing into new open steps. A side turn on the conversation (ADR 0063).
 _Avoid_: self-check, critique, advisor (the advisor judges calls before they run)
+
+**Side turn**:
+A model call that is a conversation's next request with one more user message asking for something else (a summary, the completion review), so it reads the conversation from the prompt cache. Its answer does not join the conversation.
+_Avoid_: fork (a chat fork is a new chat), sub-call
 
 **Artifact**:
 Something the agent made for the user to look at beside the conversation, as in Claude: a page, an SVG image, a Markdown document, a Mermaid diagram or a code file, made with its `artifact` tool. Calling it again with the same id makes the next version. Pages preview in a sandboxed document the service hosts.
@@ -544,7 +548,7 @@ A git object store of Vidar's own under the service's data folder, one per worki
 _Avoid_: backup repo, hidden repo, snapshot repo
 
 **Helper agent**:
-A short-lived agent the run's agent starts with the `task` tool for one self-contained job; read-only unless allowed to write.
+A short-lived agent the run's agent starts with the `task` tool for one self-contained job; read-only unless allowed to write. Helpers with the same access share one system prompt and tool set, so they share a cached prefix; a task's `tools` list limits what it may call (ADR 0063).
 _Avoid_: subagent (in UI text), worker
 
 **Compaction**:

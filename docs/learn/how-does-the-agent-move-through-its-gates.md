@@ -61,8 +61,10 @@ reminders let the turn end, but it never reads as done (see "Why did the agent m
 ## 4. Completion review: the plan against the owner's words
 
 The agent may finish its turn with every step closed. If the plan changed during this message, the loop
-first makes one more model call: `reviewCompletion` in `review.ts`. The call uses the profile's advisor
-model, or the turn's own model when the profile has none. It reads:
+first makes one more model call: `reviewCompletion` in `review.ts`. The call uses the profile's reviewer or
+advisor model, or the turn's own model when the profile has none. It is the conversation's next request
+with the review asked for in one more message, so the conversation before it is read from the prompt cache
+(ADR 0063). That message holds:
 
 - the owner's message and anything they sent while the agent worked, word for word;
 - the final plan with surfaces, checks, proofs and reasons;
