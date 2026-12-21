@@ -2,10 +2,11 @@
  * Wire-format tests: each protocol client talks to a local server that replays recorded streams, and the tests
  * check the events, the final message and the request the client sent. No real network.
  */
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { ModelSpec, WireApi } from "../catalog.ts";
 import { classifyFailure } from "../failures.ts";
-import type { AssistantMessage, AssistantMessageEvent, Context } from "../messages.ts";
+import type { AssistantMessage, AssistantMessageEvent, Context, Message } from "../messages.ts";
+import { builtinProviders } from "../providers.ts";
 import { anthropicBody, streamAnthropic } from "./anthropic.ts";
 import type { WireRequest } from "./common.ts";
 import { geminiBody, streamGemini } from "./google.ts";
@@ -322,6 +323,161 @@ describe("Anthropic Messages", () => {
     };
     expect(body.system.at(-1)?.cache_control).toEqual({ type: "ephemeral" });
     expect(body.tools?.at(-1)?.cache_control ?? { type: "ephemeral" }).toEqual({ type: "ephemeral" });
+  });
+
+  describe("prompt-cache layout", () => {
+    type WireBlock = { type: string; cache_control?: unknown };
+    type Body = { system?: WireBlock[]; tools?: WireBlock[]; messages: { content: WireBlock[] }[] };
+    const subscription = (context: Context): Body =>
+      anthropicBody({
+        ...request("anthropic-messages", { provider: "anthropic", context }),
+        claudeCode: true,
+      }) as unknown as Body;
+    /** Every block of the body that may carry a breakpoint, in prefix order: tools, system, then messages. */
+    const blocks = (body: Body): WireBlock[] => [
+      ...(body.tools ?? []),
+      ...(body.system ?? []),
+      ...body.messages.flatMap((turn) => turn.content),
+    ];
+    const marks = (body: Body) => blocks(body).filter((block) => block.cache_control !== undefined);
+    /** Positions of the message blocks that carry a breakpoint, counted over all turns' blocks. */
+    const messageMarks = (body: Body) =>
+      body.messages
+        .flatMap((turn) => turn.content)
+        .flatMap((block, index) => (block.cache_control === undefined ? [] : [index]));
+    const unmarked = (body: Body) =>
+      JSON.stringify(body.messages, (key, value) => (key === "cache_control" ? undefined : value));
+
+    const answer = (content: AssistantMessage["content"]): AssistantMessage => ({
+      role: "assistant",
+      content,
+      api: "anthropic-messages",
+      provider: "anthropic",
+      model: "m-1",
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "toolUse",
+      timestamp: 1,
+    });
+    const thought = (text: string) => ({
+      type: "thinking" as const,
+      thinking: text,
+      thinkingSignature: "sig",
+    });
+    const call = (id: string) => ({ type: "toolCall" as const, id, name: "read", arguments: { path: id } });
+    const result = (id: string): Message => ({
+      role: "toolResult",
+      toolCallId: id,
+      toolName: "read",
+      content: [{ type: "text", text: `contents of ${id}` }],
+      isError: false,
+      timestamp: 1,
+    });
+    /** One step of a tool loop: the model's answer with `calls` parallel tool calls, then their results. */
+    const step = (name: string, calls: number): Message[] => {
+      const ids = Array.from({ length: calls }, (_, index) => `${name}_${index}`);
+      return [answer([thought(`Plan ${name}.`), ...ids.map(call)]), ...ids.map(result)];
+    };
+
+    test("a one-off call writes no cache entry, and a short one no hour-long entry", () => {
+      const once = subscription({ ...userContext(), cacheLifetime: "none" });
+      expect(marks(once)).toEqual([]);
+      expect(JSON.stringify(once)).not.toContain("cache_control");
+
+      const loop = { ...userContext(), messages: [...userContext().messages, ...step("a", 2)] };
+      const short = subscription({ ...loop, cacheLifetime: "short" });
+      expect(marks(short).length).toBeGreaterThan(0);
+      for (const block of marks(short)) expect(block.cache_control).toEqual({ type: "ephemeral" });
+      expect(JSON.stringify(short)).not.toContain('"ttl"');
+    });
+
+    test("the main loop keeps the hour-long entry on every breakpoint", () => {
+      const loop = { ...userContext(), messages: [...userContext().messages, ...step("a", 2)] };
+      for (const body of [subscription(loop), subscription({ ...loop, cacheLifetime: "long" })]) {
+        expect(marks(body)).toHaveLength(4);
+        for (const block of marks(body))
+          expect(block.cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+      }
+    });
+
+    test("a step of 25 new blocks still reads the previous call's newest entry", () => {
+      const before = { ...userContext(), messages: [...userContext().messages, ...step("a", 1)] };
+      // The model's answer: its thinking and 24 parallel calls (25 blocks), then 24 results.
+      const after = { ...before, messages: [...before.messages, ...step("b", 24)] };
+      const first = subscription(before);
+      const second = subscription(after);
+
+      // The earlier conversation is a byte-identical prefix of the later one.
+      const earlier = unmarked(first);
+      expect(unmarked(second).startsWith(earlier.slice(0, -1))).toBe(true);
+
+      const previous = messageMarks(first).at(-1) as number;
+      const now = messageMarks(second);
+      expect(now.at(-1) as number).toBeGreaterThan(previous + 20);
+      // Anthropic looks about 20 blocks back from a breakpoint: one sits within that of the previous entry.
+      expect(now.some((at) => at > previous && at - previous <= 20)).toBe(true);
+
+      // And the step after it reads this call's newest entry the same way.
+      const third = subscription({ ...after, messages: [...after.messages, ...step("c", 3)] });
+      const latest = now.at(-1) as number;
+      expect(messageMarks(third).some((at) => at > latest && at - latest <= 20)).toBe(true);
+    });
+
+    test("never more than four breakpoints", () => {
+      const conversations: Context[] = [
+        userContext(),
+        { ...userContext(), messages: [...userContext().messages, ...step("a", 1)] },
+        {
+          ...userContext(),
+          messages: [...userContext().messages, ...step("a", 3), ...step("b", 30), ...step("c", 2)],
+        },
+      ];
+      for (const context of conversations) {
+        expect(marks(subscription(context)).length).toBeLessThanOrEqual(4);
+        expect(
+          marks(anthropicBody({ ...request("anthropic-messages"), context }) as unknown as Body).length,
+        ).toBeLessThanOrEqual(4);
+      }
+    });
+
+    test("thinking blocks are never marked", () => {
+      // Interleaved thinking puts a thinking block where the second breakpoint would go (16 blocks in).
+      const ids = Array.from({ length: 24 }, (_, index) => `t_${index}`);
+      const messages: Message[] = [
+        ...userContext().messages,
+        ...step("a", 1),
+        answer([
+          thought("First."),
+          ...ids.slice(0, 14).map(call),
+          thought("Then."),
+          ...ids.slice(14).map(call),
+        ]),
+        ...ids.map(result),
+      ];
+      const body = subscription({ ...userContext(), messages });
+      const answerTurn = body.messages.at(-2)?.content ?? [];
+      expect(answerTurn[15]?.type).toBe("thinking");
+      expect(answerTurn[14]?.cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+      for (const block of blocks(body)) {
+        if (block.type === "thinking" || block.type === "redacted_thinking")
+          expect(block.cache_control).toBeUndefined();
+      }
+      // A newest turn that is the model's answer ending in thinking is marked on the block before it.
+      const trailing = subscription({
+        ...userContext(),
+        messages: [...userContext().messages, answer([{ type: "text", text: "Done." }, thought("Hm.")])],
+      });
+      expect(trailing.messages.at(-1)?.content.map((block) => block.cache_control)).toEqual([
+        { type: "ephemeral", ttl: "1h" },
+        undefined,
+      ]);
+    });
   });
 
   test("replays its own signed thinking and pairs tool results; reasoning of other models is dropped", async () => {
@@ -697,18 +853,30 @@ describe("OpenAI Responses", () => {
     expect(message.usage).toMatchObject({ input: 300, cacheRead: 600, output: 70, reasoning: 30 });
     const [thinking, text, call] = message.content;
     expect(thinking).toMatchObject({ type: "thinking", thinking: "Plan." });
-    expect(JSON.parse((thinking as { thinkingSignature: string }).thinkingSignature)).toEqual({
+    // Each block keeps its whole output item, less the text and arguments the block itself holds.
+    const kept = (signature: string | undefined): unknown => JSON.parse(signature ?? "null");
+    expect(kept(thinking?.type === "thinking" ? thinking.thinkingSignature : undefined)).toEqual({
+      type: "reasoning",
       id: "rs_1",
       summary: [{ type: "summary_text", text: "Plan." }],
       encrypted_content: "enc-xyz",
     });
-    expect(text).toEqual({ type: "text", text: "Reading.", textSignature: "msg_1" });
-    expect(call).toEqual({
+    expect(text).toMatchObject({ type: "text", text: "Reading." });
+    expect(kept(text?.type === "text" ? text.textSignature : undefined)).toEqual({
+      type: "message",
+      id: "msg_1",
+    });
+    expect(call).toMatchObject({
       type: "toolCall",
       id: "call_9",
       name: "read",
       arguments: { path: "a.txt" },
-      thoughtSignature: "fc_1",
+    });
+    expect(kept(call?.type === "toolCall" ? call.thoughtSignature : undefined)).toEqual({
+      type: "function_call",
+      id: "fc_1",
+      call_id: "call_9",
+      name: "read",
     });
 
     const body = sentBody<Record<string, unknown>>(0);
@@ -847,6 +1015,209 @@ describe("OpenAI Responses", () => {
     expect(input[1]).toMatchObject({ id: "rs_1", encrypted_content: "enc-xyz" });
     expect(input[3]).toMatchObject({ id: "fc_1", call_id: "call_9", arguments: '{"path":"a.txt"}' });
     expect(input[4]).toEqual({ type: "function_call_output", call_id: "call_9", output: "hello" });
+  });
+
+  /**
+   * A streamed answer made of these output items, each sent whole when done, as OpenAI streams them; a message
+   * item's text streams as `text`. Calls get their arguments whole at the end only.
+   */
+  const answer = (id: string, items: Record<string, unknown>[], text = "") =>
+    sse([
+      ["response.created", { type: "response.created", response: { id } }],
+      ...items.flatMap((item, index) => [
+        [
+          "response.output_item.added",
+          {
+            type: "response.output_item.added",
+            output_index: index,
+            item: { ...item, content: [], arguments: "" },
+          },
+        ] as const,
+        ...(item.type === "message"
+          ? [
+              [
+                "response.output_text.delta",
+                { type: "response.output_text.delta", item_id: item.id, delta: text },
+              ] as const,
+            ]
+          : []),
+        [
+          "response.output_item.done",
+          { type: "response.output_item.done", output_index: index, item },
+        ] as const,
+      ]),
+      [
+        "response.completed",
+        {
+          type: "response.completed",
+          response: { id, status: "completed", usage: { input_tokens: 1, output_tokens: 1 } },
+        },
+      ],
+    ]);
+  const readResult = (callId: string, text: string): Message => ({
+    role: "toolResult",
+    toolCallId: callId,
+    toolName: "read",
+    content: [{ type: "text", text }],
+    isError: false,
+    timestamp: 2,
+  });
+
+  test("each call's input is the last call's input plus what came since, items as the server wrote them", async () => {
+    const astra: WireRequest = {
+      ...request("openai-responses"),
+      provider: "openai",
+      model: model("openai-responses", { id: "gpt-6.3-astra" }),
+      context: { ...userContext(), thinking: "high" },
+    };
+    const reasoning1 = { id: "rs_1", type: "reasoning", summary: [], encrypted_content: "enc-1" };
+    const message1 = {
+      id: "msg_1",
+      type: "message",
+      status: "completed",
+      phase: "commentary",
+      content: [{ type: "output_text", annotations: [], logprobs: [], text: "Reading a.txt." }],
+      role: "assistant",
+    };
+    // Spaced as the model wrote it; re-serializing the parsed arguments would not give these bytes back.
+    const call1 = {
+      id: "fc_1",
+      type: "function_call",
+      status: "completed",
+      arguments: '{"path": "a.txt"}',
+      call_id: "call_1",
+      name: "read",
+    };
+    const reasoning2 = {
+      id: "rs_2",
+      type: "reasoning",
+      summary: [],
+      encrypted_content: "enc-2",
+      status: "completed",
+    };
+    const call2 = {
+      id: "fc_2",
+      type: "function_call",
+      status: "completed",
+      arguments: '{"path":"b.txt"}',
+      call_id: "call_2",
+      name: "read",
+    };
+    replies = [
+      { body: answer("resp_1", [reasoning1, message1, call1], "Reading a.txt.") },
+      { body: answer("resp_2", [reasoning2, call2]) },
+      { body: answer("resp_3", []) },
+    ];
+    const history: Message[] = [...astra.context.messages];
+    const first = await collect(streamResponses(astra));
+    history.push(first.message, readResult("call_1", "alpha"));
+    const second = await collect(
+      streamResponses({ ...astra, context: { ...astra.context, messages: [...history] } }),
+    );
+    history.push(second.message, readResult("call_2", "beta"));
+    await collect(streamResponses({ ...astra, context: { ...astra.context, messages: [...history] } }));
+
+    const bodies = [0, 1, 2].map((index) => sentBody<{ input: Record<string, unknown>[] }>(index));
+    const inputs = bodies.map((body) => JSON.stringify(body.input));
+    // The bytes the cache matched last call come first again, unchanged.
+    for (const index of [1, 2])
+      expect(inputs[index]?.startsWith(`${inputs[index - 1]?.slice(0, -1)},`)).toBe(true);
+    // Nothing else the cache keys on moves between calls: tools, reasoning, include, cache options, key.
+    const rest = bodies.map(({ input: _input, ...others }) => JSON.stringify(others));
+    expect(rest[1]).toBe(rest[0] as string);
+    expect(rest[2]).toBe(rest[0] as string);
+
+    const input = bodies[2]?.input ?? [];
+    expect(input.map((item) => item.type ?? item.role)).toEqual([
+      "developer",
+      "user",
+      "reasoning",
+      "message",
+      "function_call",
+      "function_call_output",
+      "reasoning",
+      "function_call",
+      "function_call_output",
+    ]);
+    // Reasoning goes back exactly as returned: id, encryption and `status` when the server gave one.
+    expect(input[2]).toEqual(reasoning1);
+    expect(input[6]).toEqual(reasoning2);
+    // Messages keep their id, `status` and `phase`; calls their id, `status` and the arguments' own bytes.
+    expect(input[3]).toEqual({
+      type: "message",
+      role: "assistant",
+      status: "completed",
+      id: "msg_1",
+      phase: "commentary",
+      content: [{ type: "output_text", text: "Reading a.txt.", annotations: [] }],
+    });
+    expect(input[4]).toEqual(call1);
+    expect(input[7]).toEqual(call2);
+  });
+
+  test("another model's answer goes back as new items: no ids or reasoning, calls still with `status`", async () => {
+    replies = [
+      {
+        body: answer("resp_1", [
+          { id: "rs_1", type: "reasoning", summary: [], encrypted_content: "e" },
+          {
+            id: "fc_1",
+            type: "function_call",
+            status: "completed",
+            arguments: '{"path": "a.txt"}',
+            call_id: "call_1",
+            name: "read",
+          },
+        ]),
+      },
+    ];
+    const { message } = await collect(streamResponses(request("openai-responses")));
+    const sent = responsesBody(
+      request("openai-responses", {
+        model: model("openai-responses", { id: "m-2" }),
+        context: {
+          ...userContext(),
+          messages: [...userContext().messages, message, readResult("call_1", "x")],
+        },
+      }),
+    );
+    expect((sent.input as unknown[]).slice(1)).toEqual([
+      {
+        type: "function_call",
+        status: "completed",
+        call_id: "call_1",
+        name: "read",
+        arguments: '{"path":"a.txt"}',
+      },
+      { type: "function_call_output", call_id: "call_1", output: "x" },
+    ]);
+  });
+
+  test("a ChatGPT sign-in sends the cache key as `session-id` too; a side call has its own key", async () => {
+    const realFetch = globalThis.fetch;
+    const redirect = spyOn(globalThis, "fetch").mockImplementation(((
+      _url: string | URL | Request,
+      init?: RequestInit,
+    ) => realFetch(`${base}/responses`, init)) as typeof fetch);
+    replies = [{ body: answer("resp_1", []) }];
+    const openai = builtinProviders().find((provider) => provider.id === "openai");
+    if (!openai) throw new Error("No OpenAI provider");
+    try {
+      await collect(
+        openai.stream({
+          model: model("openai-responses", { id: "gpt-6.3-astra" }),
+          context: { ...userContext(), cacheKey: "chat-1:helper-1" },
+          credential: { type: "oauth", access: "token", refresh: "refresh", expires: Date.now() + 60_000 },
+          signal: new AbortController().signal,
+          sessionId: "chat-1",
+          maxRetryDelayMs: 0,
+        }),
+      );
+    } finally {
+      redirect.mockRestore();
+    }
+    expect(seen[0]?.headers.get("session-id")).toBe("chat-1:helper-1");
+    expect(sentBody<Record<string, unknown>>(0).prompt_cache_key).toBe("chat-1:helper-1");
   });
 
   test("a failed response carries the provider's code and message", async () => {

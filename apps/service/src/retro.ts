@@ -380,6 +380,8 @@ export class Retro {
         sessionId: "retro",
         signal: AbortSignal.timeout(300_000),
         context: {
+          // A weekly call: a cache entry would be written and never read.
+          cacheLifetime: "none",
           systemPrompt: RETRO_PROMPT,
           outputTokenLimit: RETRO_OUTPUT_TOKENS,
           thinking: "low",

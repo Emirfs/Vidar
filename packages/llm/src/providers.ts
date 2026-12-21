@@ -24,7 +24,7 @@ import { openrouterLogin } from "./logins/openrouter.ts";
 import { type AssistantMessage, type AssistantMessageEvent, type Context, emptyUsage } from "./messages.ts";
 import type { ProviderInfo } from "./types.ts";
 import { streamAnthropic } from "./wire/anthropic.ts";
-import type { WireRequest } from "./wire/common.ts";
+import { cacheKeyOf, type WireRequest } from "./wire/common.ts";
 import { streamGemini } from "./wire/google.ts";
 import { streamCompletions } from "./wire/openai-completions.ts";
 import { openAiCacheControls, streamResponses } from "./wire/openai-responses.ts";
@@ -199,8 +199,18 @@ export function builtinProviders(): Provider[] {
       apiKeyName: "OpenAI API key",
       oauth: openaiLogin,
       listModels: listOpenAi,
+      // A ChatGPT sign-in is served at the public Responses API too: OpenAI's guide for it says not to use
+      // ChatGPT's own backend (https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference).
       baseUrl: () => "https://api.openai.com/v1",
-      headers: (_api, { credential }) => bearer(credential),
+      headers: (_api, { credential, context, sessionId }) =>
+        credential?.type === "oauth"
+          ? {
+              ...bearer(credential),
+              // ChatGPT derives a plan call's prompt-cache affinity from this header; Codex, OpenAI's client for
+              // this sign-in, sends it equal to `prompt_cache_key` (codex-rs `responses_session_id`).
+              "session-id": cacheKeyOf(context, sessionId),
+            }
+          : bearer(credential),
     }),
     builtin({
       id: "google",
@@ -218,12 +228,12 @@ export function builtinProviders(): Provider[] {
       listModels: listOpenRouter,
       baseUrl: (api) =>
         api === "anthropic-messages" ? "https://openrouter.ai/api" : "https://openrouter.ai/api/v1",
-      headers: (api, { credential, sessionId }) => ({
+      headers: (api, { credential, context, sessionId }) => ({
         ...bearer(credential),
         ...(api === "anthropic-messages" ? { "x-api-key": secretOf(credential) } : {}),
         "x-title": "Vidar",
         // Keeps one run on one upstream so its prompt cache is reused.
-        "x-session-id": sessionId,
+        "x-session-id": cacheKeyOf(context, sessionId),
       }),
     }),
     builtin({

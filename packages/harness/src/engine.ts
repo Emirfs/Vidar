@@ -389,6 +389,12 @@ interface Agent {
   messages: Message[];
   /** The tools the model calls are declared with; this list stays the same for a whole session. */
   tools: readonly HarnessTool[];
+  /**
+   * A helper's own prompt-cache key (`Context.cacheKey`): its prompt shares nothing with the session's, and on
+   * the session's key its calls would take the session's cache routing for prefixes no one reuses. Undefined
+   * for the session's own agent; a copy of an agent (a summary on its conversation) keeps its key.
+   */
+  cacheKey?: string;
   /** Tools it may run through `call_tool` without them being declared (ADR 0028). */
   mounted?: readonly HarnessTool[];
   /**
@@ -1061,7 +1067,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       call = llm.call({
         model: active,
         ...(account === undefined ? {} : { accountId: account }),
-        context,
+        context: agent.cacheKey === undefined ? context : { ...context, cacheKey: agent.cacheKey },
         signal: callAbort.signal,
         sessionId: session.sessionId,
         onSwitch: (from: Account, to: Account, reason: string) => {
@@ -1248,6 +1254,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           messages,
           tools: agent.tools.map((tool) => tool.definition),
           ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
+          // The draft and its check read the agent's cached prefix; what they add only the check reads again.
+          cacheLifetime: "short",
         },
         false,
         undefined,
@@ -1271,6 +1279,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const fresh = await callModel(
       agent,
       {
+        // A transcript on a fresh prompt is sent once: a cache entry would be written and never read.
+        cacheLifetime: "none",
         systemPrompt: SUMMARY_SYSTEM_PROMPT,
         // About four characters per token: the transcript may fill half the window.
         messages: [
@@ -1588,6 +1598,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         tools: agent.tools.map((tool) => tool.definition),
         ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
         ...(forced === undefined ? {} : { toolChoice: forced }),
+        // A helper's prompt is read again only by its own next calls, seconds apart, and dropped when it ends.
+        ...(live ? {} : { cacheLifetime: "short" as const }),
       });
       pruneStale(agent);
       // What this call would carry, the tool results just added included: past the threshold it compacts
@@ -1833,6 +1845,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     return tools.filter((tool) => always(tool.definition.name) || names.includes(tool.definition.name));
   };
 
+  let helpersRun = 0;
   const runHelper = async (task: HelperTask, write: boolean, batchId: string): Promise<string> => {
     const available = write ? helperTools.write : helperTools.read;
     const requested = task.tools && new Set(task.tools);
@@ -1856,6 +1869,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         },
       ),
       messages: [{ role: "user", content: task.prompt, timestamp: Date.now() }],
+      cacheKey: `${session.sessionId}:helper-${++helpersRun}`,
       // A helper may not do what the turn's profile keeps from the main agent.
       tools: allowed(tools),
       // The profile's helper model, when it names one: a helper starts empty, so it loses no prompt cache.

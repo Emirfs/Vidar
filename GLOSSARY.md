@@ -580,6 +580,14 @@ _Avoid_: trusted project
 **Prompt cache**:
 The provider's copy of a request's beginning (tools, system prompt, earlier messages), read back on the next call at a twentieth to a tenth of the price. Any change in that beginning has everything after it written again at 1.25× (2× for the one-hour entry a Claude subscription uses).
 
+**Cache lifetime**:
+How long a call asks the provider to keep what it writes to the prompt cache (`Context.cacheLifetime`): `long`, the default, an hour on a Claude subscription for the main loop, whose next call may come much later; `short`, five minutes, for a prompt read again only within minutes (a helper's loop, a summary's draft and its check); `none` for a prompt sent once (review, advisor, distillation, retro, soul draft), which then writes nothing.
+_Avoid_: TTL (the wire's word), cache retention
+
+**Prompt-cache key**:
+The name a provider groups calls under so they reach the machine that holds their prompt cache: OpenAI's `prompt_cache_key`, sent by a ChatGPT sign-in as the `session-id` header too, and OpenRouter's `x-session-id`. A conversation's key is its session id; a call with a prompt of its own (a helper, the completion review, the advisor) has its own key (`Context.cacheKey`, ADR 0061).
+_Avoid_: session id (the id the ledger and budgets know a chat by, which stays the same)
+
 **Keep-warm**:
 A chat's setting (off, 30 minutes to 4 hours) that keeps its prompt cache from expiring while the user is away: shortly before the entry expires, the agent sends its latest request again with no answer, which costs a cache read. It stops by itself once that costs more than writing the cache again. It works where the provider documents an entry's lifetime and that a read renews it: Anthropic (5 minutes or an hour) and OpenAI GPT-5.6 and later (30 minutes, ADR 0057).
 _Avoid_: ping, heartbeat
