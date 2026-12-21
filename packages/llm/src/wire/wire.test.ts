@@ -3,7 +3,7 @@
  * check the events, the final message and the request the client sent. No real network.
  */
 import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import type { ModelSpec, WireApi } from "../catalog.ts";
+import { catalogModels, type ModelSpec, type WireApi } from "../catalog.ts";
 import { classifyFailure } from "../failures.ts";
 import type { AssistantMessage, AssistantMessageEvent, Context, Message } from "../messages.ts";
 import { builtinProviders } from "../providers.ts";
@@ -314,6 +314,19 @@ describe("Anthropic Messages", () => {
     expect(sent.stream).toBe(false);
     // Everything the cache keys on is what the real request sends.
     for (const key of ["system", "messages", "tools", "model"]) expect(sent[key]).toEqual(plain[key]);
+  });
+
+  test("tools stream their input eagerly on Anthropic's own models only", () => {
+    type Body = { tools: Record<string, unknown>[] };
+    const eager = anthropicBody(
+      request("anthropic-messages", { model: model("anthropic-messages", { eagerToolInput: true }) }),
+    ) as unknown as Body;
+    expect(eager.tools[0]?.eager_input_streaming).toBe(true);
+    const relayed = anthropicBody(request("anthropic-messages")) as unknown as Body;
+    expect(relayed.tools[0]).not.toHaveProperty("eager_input_streaming");
+    // Anthropic's endpoint takes it for every model; a relay is not known to accept the field.
+    expect(catalogModels("anthropic").every((spec) => spec.eagerToolInput === true)).toBe(true);
+    expect(catalogModels("openrouter").some((spec) => spec.eagerToolInput === true)).toBe(false);
   });
 
   test("an API key keeps the 5-minute cache entry", () => {
@@ -1206,7 +1219,7 @@ describe("OpenAI Responses", () => {
       await collect(
         openai.stream({
           model: model("openai-responses", { id: "gpt-6.3-astra" }),
-          context: { ...userContext(), cacheKey: "chat-1:helper-1" },
+          context: { ...userContext(), cacheKey: "chat-1:helpers" },
           credential: { type: "oauth", access: "token", refresh: "refresh", expires: Date.now() + 60_000 },
           signal: new AbortController().signal,
           sessionId: "chat-1",
@@ -1216,8 +1229,8 @@ describe("OpenAI Responses", () => {
     } finally {
       redirect.mockRestore();
     }
-    expect(seen[0]?.headers.get("session-id")).toBe("chat-1:helper-1");
-    expect(sentBody<Record<string, unknown>>(0).prompt_cache_key).toBe("chat-1:helper-1");
+    expect(seen[0]?.headers.get("session-id")).toBe("chat-1:helpers");
+    expect(sentBody<Record<string, unknown>>(0).prompt_cache_key).toBe("chat-1:helpers");
   });
 
   test("a failed response carries the provider's code and message", async () => {

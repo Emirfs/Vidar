@@ -1,5 +1,8 @@
 # 0062. The system prompt stays the same for a whole conversation
 
+> Amended by ADR 0063: a helper's system prompt holds no date, folder or name either; they come in its first
+> message, so sibling helpers share one cached prefix.
+
 Status: accepted (2026-12-21)
 
 ## Context

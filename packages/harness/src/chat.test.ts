@@ -21,6 +21,7 @@ import type { DeviceAccess } from "./devices.ts";
 import type { AgentHandle, ConversationChange } from "./engine.ts";
 import { NO_GATES } from "./gates.ts";
 import type { JiraAccess } from "./jira.ts";
+import type { ToolGroupName } from "./tool-groups.ts";
 import type { AgentProfile, MemoryAccess } from "./turn.ts";
 
 const oauthAccount: Account = {
@@ -947,6 +948,134 @@ test("mounted tool groups run through call_tool while the tool list and system p
   second.handle.send("Again");
   await second.store.idle(2);
   expect(second.requests[0]?.context.tools).toEqual(before?.context.tools);
+});
+
+test("a chat's seldom used core tools stay out of its requests: 8,000 characters fewer of tool schemas", async () => {
+  // Opened the way the service opens the owner's chat: the app declared, every other group mounted. With
+  // `more` declared too, it has every core tool in its list, as every chat had before the group.
+  const stub = {} as never;
+  const ownerChat = (toolGroups: ToolGroupName[], steps: AssistantMessage[]) =>
+    openChat(steps, [], {
+      memory: stub,
+      topic: { current: () => undefined, existing: () => [], set() {} },
+      handover: stub,
+      jira: stub,
+      devices: stub,
+      field: stub,
+      agents: stub,
+      mail: stub,
+      github: stub,
+      cad: { boards: stub } as never,
+      ui: stub,
+      vidar: stub,
+      toolGroups,
+    });
+  // The old shape also asks call_tool for a name it lacks: the answer lists every mounted tool's name.
+  const old = ownerChat(
+    ["vidar", "more"],
+    [scriptedAnswer(toolCallBlock("call_tool", { tool: "?" }, { id: "c1" })), scriptedAnswer("Hi.")],
+  );
+  old.handle.send("Hello");
+  await old.store.idle(2);
+  const { handle, store, requests } = ownerChat(["vidar"], [scriptedAnswer("Hi.")]);
+  handle.send("Hello");
+  await store.idle(2);
+  const before = old.requests[0]?.context.tools ?? [];
+  const tools = requests[0]?.context.tools ?? [];
+  const chars = (list: readonly unknown[]) => JSON.stringify(list).length;
+
+  // The moved tools leave the list, nothing else does, and the only other change is the catalog's `more` line.
+  const seldom = ["ast_grep", "move", "delete", "lsp", "artifact", "handover", "rewind", "chat_topic"];
+  const moved = before.filter((tool) => seldom.includes(tool.name));
+  expect(moved.map((tool) => tool.name).sort()).toEqual([...seldom].sort());
+  const kept = before.filter((tool) => !seldom.includes(tool.name));
+  const load = tools.find((tool) => tool.name === "load_tools");
+  const oldLoad = before.find((tool) => tool.name === "load_tools");
+  expect(tools).toEqual(kept.map((tool) => (tool.name === "load_tools" ? (load ?? tool) : tool)));
+  const moreLine = chars([load]) - chars([oldLoad]);
+  expect(moreLine).toBeGreaterThan(0);
+  // Each moved schema and its comma, less the line that names them.
+  const saved = chars(before) - chars(tools);
+  expect(saved).toBe(moved.reduce((sum, tool) => sum + chars([tool]) - 1, 0) - moreLine);
+
+  // The catalog no longer carries the mounted tools' names: before, load_tools listed each one and call_tool's
+  // enum listed it again. Twice the bare list is the least those two copies took.
+  const known = resultText(old.requests[1]?.context.messages.at(-1)).match(/Tools: (.*)\. Call/)?.[1] ?? "";
+  const mounted = known.split(", ");
+  expect(mounted).toContain("device_status");
+  const catalog = JSON.stringify(
+    tools.filter((tool) => tool.name === "load_tools" || tool.name === "call_tool"),
+  );
+  // No enum entry, and no compound name (a plain one like `site` may be a word of a summary).
+  for (const name of mounted) {
+    expect(catalog).not.toContain(`"${name}"`);
+    if (name.includes("_")) expect(catalog).not.toContain(name);
+  }
+  expect(catalog).not.toContain("enum");
+  expect(saved + 2 * known.length).toBeGreaterThanOrEqual(8_000);
+
+  // The tools most conversations call stay in the list.
+  const names = tools.map((tool) => tool.name);
+  for (const name of ["read", "edit", "shell", "memory", "cd", "notes", "run_code", "vidar_do"])
+    expect(names).toContain(name);
+  expect(load?.description).toContain("- more: core tools used less often: ast_grep, move, delete, lsp");
+  // The moved tools' rules are the group's: shown with it, not in the system prompt.
+  expect(requests[0]?.context.systemPrompt).not.toContain("call rewind alone");
+  // The topic reminder says how to reach the mounted chat_topic without loading its group first.
+  expect(userText(requests[0]?.context.messages[0])).toContain(
+    'call call_tool with {"tool": "chat_topic", "arguments": {"topic": "…"}} once in this turn',
+  );
+});
+
+test("call_tool runs a seldom used core tool, lists the names it knows and answers bad arguments with the schema", async () => {
+  const { handle, store, requests } = openChat(
+    [
+      scriptedAnswer(toolCallBlock("call_tool", { tool: "mv" }, { id: "c1" })),
+      scriptedAnswer(
+        toolCallBlock("call_tool", { tool: "move", arguments: { from: "note.txt" } }, { id: "c2" }),
+      ),
+      scriptedAnswer(
+        toolCallBlock(
+          "call_tool",
+          { tool: "move", arguments: { from: "note.txt", to: "moved.txt" } },
+          { id: "c3" },
+        ),
+      ),
+      scriptedAnswer(
+        toolCallBlock(
+          "run_code",
+          { code: `await tools.move({ from: "moved.txt", to: "again.txt" });` },
+          { id: "c4" },
+        ),
+      ),
+      scriptedAnswer("Moved."),
+    ],
+    [],
+    { toolGroups: [] },
+  );
+  handle.send("Rename the note", { approvals: "yolo" });
+  await store.idle(2);
+  const results = (requests.at(-1)?.context.messages ?? []).filter(
+    (message) => message.role === "toolResult",
+  );
+  // An unknown name: the tools it can run.
+  expect(resultText(results[0])).toContain('"mv" is not a tool you can run');
+  expect(resultText(results[0])).toContain("move");
+  // Bad arguments: the problem and the tool's schema, which is in no request.
+  expect(resultText(results[1])).toContain("arguments.to is required");
+  expect(resultText(results[1])).toContain('"to":{"type":"string"');
+  // The real tool ran, through call_tool and from a program.
+  expect(results[2]?.toolName).toBe("move");
+  expect(results[2]?.isError).toBe(false);
+  expect(results[3]?.isError).toBe(false);
+  expect(await Bun.file(join(folder, "note.txt")).exists()).toBe(false);
+  expect(await readFile(join(folder, "again.txt"), "utf8")).toBe("alpha\nbeta\n");
+  expect(store.events.some((event) => event.kind === "tool_call" && event.name === "move")).toBe(true);
+  // The cached prefix never changed: the same tools and system prompt on every call.
+  for (const request of requests) {
+    expect(request.context.tools).toEqual(requests[0]?.context.tools);
+    expect(request.context.systemPrompt).toBe(requests[0]?.context.systemPrompt as string);
+  }
 });
 
 /** Usage of a call that read or wrote `tokens` of cache, priced like Anthropic's 5-minute entries. */

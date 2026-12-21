@@ -46,7 +46,11 @@ hundreds of calls before it pays back once.
   the entry expires, the summary is written while it can still be read cheaply, so the next message starts
   small.
 - **The summary itself reads the cache.** It is asked as the conversation's next message, with the same
-  system prompt and tools, instead of as a transcript on a new prompt that costs the full price.
+  system prompt and tools, instead of as a transcript on a new prompt that costs the full price. The
+  completion review is asked the same way.
+- **Helpers share one head.** Every helper with the same access gets the same system prompt and tools; its
+  name and task come in its first message, so siblings read what the first one wrote
+  ("Why do helpers share one cached prompt?").
 
 ## 2b. Other providers (ADR 0057)
 Each provider caches in its own way, and Vidar uses only what its documentation promises:
@@ -60,8 +64,8 @@ Each provider caches in its own way, and Vidar uses only what its documentation 
   hits; none documents a lifetime a refresh could renew, so there is no keep-warm for them.
 
 ## 3. Extra calls are the other cost
-A call that does not reuse the conversation pays for everything it sends at the full price: the
-compaction summary, the advisor, memory distillation. Such a call writes nothing to the cache
+A call that does not reuse the conversation pays for everything it sends at the full price: a summary
+written from a transcript, the advisor, memory distillation. Such a call writes nothing to the cache
 (`cacheLifetime: "none"`), so it does not pay the write on top; see
 `where-does-a-call-put-its-cache-breakpoints.md`. The distiller (`apps/service/src/distill.ts`)
 reads a chat once after it goes quiet. It once had too little room to answer, so it read the same part

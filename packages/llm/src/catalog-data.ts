@@ -4,7 +4,8 @@
  * what it found, so update a row when a provider renames or reprices a model.
  *
  * A row is [id, name, context window, max output tokens, flags, input, output, cache read, cache write];
- * flags: "r" = reasoning model, "i" = accepts images.
+ * flags: "r" = reasoning model, "i" = accepts images, "e" = takes Anthropic's `eager_input_streaming` on tools
+ * (Anthropic's own endpoint: every model there has it; relays are not known to accept the field).
  */
 import type { CatalogSection, PriceTier } from "./catalog.ts";
 
@@ -13,24 +14,24 @@ export const CATALOG_SECTIONS: readonly CatalogSection[] = [
     provider: "anthropic",
     api: "anthropic-messages",
     models: [
-      ["claude-fable-5", "Claude Fable 5", 1_000_000, 128_000, "ri", 10, 50, 1, 12.5],
-      ["claude-fable-5-1", "Claude Fable 5.1", 1_000_000, 128_000, "ri", 10, 50, 0.25, 12.5],
-      ["claude-fable-5-2", "Claude Fable 5.2", 1_000_000, 128_000, "ri", 8, 40, 0.2, 10],
-      ["claude-haiku-4-5", "Claude Haiku 4.5 (latest)", 200_000, 64_000, "ri", 1, 5, 0.1, 1.25],
-      ["claude-haiku-4-5-20251001", "Claude Haiku 4.5", 200_000, 64_000, "ri", 1, 5, 0.1, 1.25],
-      ["claude-haiku-5-5", "Claude Haiku 5.5", 1_000_000, 128_000, "ri", 0.1, 0.5, 0.01, 0.125],
-      ["claude-opus-4-5", "Claude Opus 4.5 (latest)", 200_000, 64_000, "ri", 5, 25, 0.5, 6.25],
-      ["claude-opus-4-5-20251101", "Claude Opus 4.5", 200_000, 64_000, "ri", 5, 25, 0.5, 6.25],
-      ["claude-opus-4-6", "Claude Opus 4.6", 1_000_000, 128_000, "ri", 5, 25, 0.5, 6.25],
-      ["claude-opus-4-7", "Claude Opus 4.7", 1_000_000, 128_000, "ri", 5, 25, 0.5, 6.25],
-      ["claude-opus-4-8", "Claude Opus 4.8", 1_000_000, 128_000, "ri", 5, 25, 0.5, 6.25],
-      ["claude-opus-5", "Claude Opus 5", 1_000_000, 128_000, "ri", 5, 25, 0.5, 6.25],
-      ["claude-opus-5-5", "Claude Opus 5.5", 1_000_000, 128_000, "ri", 4, 20, 0.2, 5],
-      ["claude-sonnet-4-5", "Claude Sonnet 4.5 (latest)", 200_000, 64_000, "ri", 3, 15, 0.3, 3.75],
-      ["claude-sonnet-4-5-20250929", "Claude Sonnet 4.5", 200_000, 64_000, "ri", 3, 15, 0.3, 3.75],
-      ["claude-sonnet-4-6", "Claude Sonnet 4.6", 1_000_000, 128_000, "ri", 3, 15, 0.3, 3.75],
-      ["claude-sonnet-5", "Claude Sonnet 5", 1_000_000, 128_000, "ri", 2, 10, 0.2, 2.5],
-      ["claude-sonnet-5-5", "Claude Sonnet 5.5", 1_000_000, 128_000, "ri", 2, 10, 0.1, 2.5],
+      ["claude-fable-5", "Claude Fable 5", 1_000_000, 128_000, "rie", 10, 50, 1, 12.5],
+      ["claude-fable-5-1", "Claude Fable 5.1", 1_000_000, 128_000, "rie", 10, 50, 0.25, 12.5],
+      ["claude-fable-5-2", "Claude Fable 5.2", 1_000_000, 128_000, "rie", 8, 40, 0.2, 10],
+      ["claude-haiku-4-5", "Claude Haiku 4.5 (latest)", 200_000, 64_000, "rie", 1, 5, 0.1, 1.25],
+      ["claude-haiku-4-5-20251001", "Claude Haiku 4.5", 200_000, 64_000, "rie", 1, 5, 0.1, 1.25],
+      ["claude-haiku-5-5", "Claude Haiku 5.5", 1_000_000, 128_000, "rie", 0.1, 0.5, 0.01, 0.125],
+      ["claude-opus-4-5", "Claude Opus 4.5 (latest)", 200_000, 64_000, "rie", 5, 25, 0.5, 6.25],
+      ["claude-opus-4-5-20251101", "Claude Opus 4.5", 200_000, 64_000, "rie", 5, 25, 0.5, 6.25],
+      ["claude-opus-4-6", "Claude Opus 4.6", 1_000_000, 128_000, "rie", 5, 25, 0.5, 6.25],
+      ["claude-opus-4-7", "Claude Opus 4.7", 1_000_000, 128_000, "rie", 5, 25, 0.5, 6.25],
+      ["claude-opus-4-8", "Claude Opus 4.8", 1_000_000, 128_000, "rie", 5, 25, 0.5, 6.25],
+      ["claude-opus-5", "Claude Opus 5", 1_000_000, 128_000, "rie", 5, 25, 0.5, 6.25],
+      ["claude-opus-5-5", "Claude Opus 5.5", 1_000_000, 128_000, "rie", 4, 20, 0.2, 5],
+      ["claude-sonnet-4-5", "Claude Sonnet 4.5 (latest)", 200_000, 64_000, "rie", 3, 15, 0.3, 3.75],
+      ["claude-sonnet-4-5-20250929", "Claude Sonnet 4.5", 200_000, 64_000, "rie", 3, 15, 0.3, 3.75],
+      ["claude-sonnet-4-6", "Claude Sonnet 4.6", 1_000_000, 128_000, "rie", 3, 15, 0.3, 3.75],
+      ["claude-sonnet-5", "Claude Sonnet 5", 1_000_000, 128_000, "rie", 2, 10, 0.2, 2.5],
+      ["claude-sonnet-5-5", "Claude Sonnet 5.5", 1_000_000, 128_000, "rie", 2, 10, 0.1, 2.5],
     ],
   },
   {

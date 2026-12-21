@@ -32,6 +32,11 @@ export interface ModelSpec {
   reasoning: boolean;
   /** Accepts images in user messages and tool results. */
   images: boolean;
+  /**
+   * Takes Anthropic's per-tool `eager_input_streaming`: a tool call's input streams as the model writes it,
+   * without the server buffering and checking each parameter first. Anthropic's own endpoint only.
+   */
+  eagerToolInput?: boolean;
   prices: Prices;
 }
 
@@ -89,6 +94,7 @@ function buildCatalog(): ReadonlyMap<string, readonly ModelSpec[]> {
         maxTokens,
         reasoning: flags.includes("r"),
         images: flags.includes("i"),
+        ...(flags.includes("e") ? { eagerToolInput: true } : {}),
         prices: { input, output, cacheRead, cacheWrite, ...(tier ? { tiers: tier } : {}) },
       });
     }

@@ -208,6 +208,9 @@ export function anthropicBody(request: AnthropicRequest): Record<string, unknown
       name: wireToolName(tool.name, request.claudeCode === true),
       description: tool.description,
       input_schema: tool.parameters,
+      // A call's input arrives as written, not held back until each parameter is whole: the loop can start
+      // a read as soon as its call ends. Fixed per model, so the cached tool prefix stays the same bytes.
+      ...(model.eagerToolInput === true ? { eager_input_streaming: true } : {}),
     }),
   );
   // The tools come first in the cached prefix: their own breakpoint keeps them when the system prompt changes
