@@ -2,7 +2,7 @@
  * The Flow panel: what the agent is doing in a conversation, live. The plan's steps with the tool calls
  * made during each (a `tool_call`'s `step` names the plan item that was in progress), the helpers of the
  * current turn, and one line with what happens now, the model, tokens and cost. Built only from the
- * events the thread already has; the right panel's Plan tab while the agent keeps a plan.
+ * events the thread already has; a view of the right panel, opened from the plan line's Flow button.
  */
 import { type RunEvent, type RunStatus, type TodoItem, toolInputLine } from "@vidar/protocol";
 import { useMemo, useRef } from "react";
@@ -51,7 +51,8 @@ interface Flow {
   lastAt: string | undefined;
 }
 
-function buildFlow(entries: readonly FlowEntry[]): Flow {
+/** The panel's model of a conversation's timeline. Exported for tests. */
+export function buildFlow(entries: readonly FlowEntry[]): Flow {
   let turnStart = 0;
   entries.forEach(({ event }, i) => {
     if (event.kind === "message" && event.role === "user") turnStart = i;

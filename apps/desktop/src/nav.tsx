@@ -43,7 +43,7 @@ export interface Nav {
 
 export const NavContext = createContext<Nav | undefined>(undefined);
 
-/** Whether the pane around a view is the focused one: its conversation feeds the right panel's tabs. */
+/** Whether the pane around a view is the focused one: its conversation offers its views first. */
 export const PaneFocusContext = createContext(false);
 
 /** Registers a page's own step back with its pane; the returned function takes it away again. */

@@ -121,3 +121,62 @@ GitHub opened inside Settings, and an opened Jira issue had no way back.
   does not count), scrolled where it was. Kept in memory per window, never in the layout. An open Jira
   issue also has ← Back with Esc in its head, which stays in view while a narrow pane scrolls; the Jira page
   keeps its project, "only mine" and last board while the window lives, so coming back finds the sprint.
+
+## Amendment (2026-12-18): Home's summary in the sidebar, the right panel a viewer
+
+The owner asked for the fixed sections of the right panel to go: Document, Plan and Home stood there
+whether he needed them or not. Home should show smaller at the foot of the left panel and grow when there
+are notifications. Documents and the like should open in the side panel the way an artifact does.
+
+- **Home's summary.** Home left the right panel: there is no Home tab, and `HomeCards` and `UsageBars`
+  only draw the board. `SideHome.tsx` puts a summary of Home at the foot of the sidebar's list: under the
+  conversations, under the notes list, and in the phone's drawer. While nothing needs the owner it is one
+  quiet row, "Home" with "N working" or "Nothing waits". While something does, it grows by itself into a
+  short list of notices (three, then "and N more"), each with who and what on two lines and a dot: amber
+  for what waits, red for a Health error, a hollow amber ring for a Health warning. Its head carries an
+  amber count of what waits and a second count of Health's items. It shrinks again once they are answered.
+  A click opens the Home page (`{ page: "home" }`); while the Home board is on screen the summary stays
+  small. A notice (`sideNotices.ts`) is everything in Home's Waiting for you lane (`waitingFor`: a
+  conversation's approvals and questions as one line per conversation, goals in review, held agent
+  conversations, stopped bots, open incidents, box faults, budgets, a downloaded update) and every Health
+  item, errors before warnings. Agents at work and finished answers are not notices. The rail keeps its
+  Home icon with its badges. With the list out of sight (the sidebar hidden, or the phone's drawer closed)
+  the tab strip's sidebar button carries the waiting count.
+- **Right panel.** A viewer, not a row of tabs (`RightPanel.tsx`, its store `panelViews.ts`). Whoever owns
+  something to show beside the panes offers it as a view while it is on screen (`publishPanelViews(owner,
+  views, front)`), and `showPanelView(id)` opens one. The panel is on screen only while a view is open:
+  nothing is fixed, there are no tabs, and nothing is remembered across restarts (the localStorage keys
+  `vidar.rightPanel` and `vidar.rightPanel.tab` are no longer used). ✕ closes the view and tells its owner
+  (`closePanel`, the view's `onClose`). Ctrl+. (`right-panel`) and the tab strip's right-panel button
+  (`togglePanel`) hide what is open, else bring back what was closed last, else open the first view on
+  offer, the focused pane's first. The button is disabled while nothing is on offer. A view's id is
+  `<scope>/<name>` (`chat:<id>/doc`, `crew/talk`, `github/pull`, `usage/who`, `file/doc`), so one
+  conversation's document never opens on another conversation. A view that goes away with its owner (a
+  chat switch, a page left) closes and does not come back by itself. A view may draw its own head with the
+  ✕ in it (`bare`, as the artifact view does) and may ask for a wider column for reading (`wide`:
+  `clamp(470px, 44%, 760px)`, else 470 px). On a phone the panel is still a sheet over the chat. The Crew
+  page (`crew/talk`, `crew/bot`), the GitHub board (`github/pull`) and the Usage page (`usage/who`) offer
+  their views as before.
+- **A conversation's views** (`ConversationPanel.tsx`, ids from `conversationViews.ts`, which replaced
+  `panelTabs.ts`). Changes (`ChangesTab.tsx`), opened by a file chip under an agent turn. Document
+  (`ArtifactPanel`), opened by an artifact card; its head holds the title, Preview or Code, copy, download
+  and ✕ in one row. Flow (`WorkflowPanel.tsx`, the Flow panel), opened by the Flow button on the plan
+  line. Every conversation on screen offers its own views, the focused pane's first, each only while it
+  has something to show. None opens by itself, with one exception: a new artifact arriving in the focused
+  conversation opens on itself, as in Claude.
+- **The plan** has one place: the line above the message box (`Plan` in `RunView.tsx`, editable in a
+  chat). The right panel has no Plan tab. The Flow panel is an on-demand view of the tool calls under each
+  step, opened from the plan line's Flow button.
+- **Markdown files.** One `.md` file opened (double-clicked in Windows, dropped on the window, or "Open a
+  Markdown file…" in Ctrl+K) opens in the right panel beside what is on screen (`openDocs` in `App.tsx`,
+  view `file/doc`). "Open in a tab" in its head moves it into a doc pane (`{ page: "doc", path }`). A link
+  to another Markdown file inside it replaces it there. A file already open in a tab is shown in that tab,
+  and several files opened at once still get a tab each. The panel's document is kept in memory only: it
+  is gone after a restart, unlike a doc tab.
+- **Usage bars.** They are no longer always in view beside the chat (they stood at the foot of the panel's
+  Home). They stay on the Home board, the Usage page and the status bar's plan line.
+- Amends the two 2026-12-15 amendments. Their "Right panel" bullet no longer holds, nor does "While the
+  Home page is on screen the right panel leaves its Home tab out" with what follows it, nor "the panel's
+  ⤢" as a way to the Home page. The tab strip's right-panel toggle no longer shows the waiting count. "A
+  fresh workspace and a new window start on a new chat, with Home in the panel beside it" no longer holds:
+  they start on a new chat, with Home's summary at the foot of the sidebar's list. No protocol change.

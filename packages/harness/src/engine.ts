@@ -40,6 +40,7 @@ import { BOT_RULES, type BotAccess, botTools } from "./bots.ts";
 import { contextBreakdown } from "./breakdown.ts";
 import { CAD_RULES, type CadAccess, cadTools } from "./cad.ts";
 import { Checkpoints } from "./checkpoints.ts";
+import { codeTool } from "./code-mode.ts";
 import {
   compactedMessages,
   compactionCut,
@@ -825,13 +826,16 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     }
   };
 
-  /** `refused`: the loop's reason not to run this call at all, returned to the model as its error. */
-  const executeToolCall = async (
+  /**
+   * One call with its `tool_call` and `tool_result` events; `refused`: the loop's reason not to run it at
+   * all. The model's calls and a program's calls (code mode) both come through here.
+   */
+  const performCall = async (
     agent: Agent,
     call: ToolCall,
     blocker: string | undefined,
     refused: string | undefined,
-  ): Promise<ToolResultMessage> => {
+  ): Promise<ToolOutcome> => {
     // Helpers' calls get their name in front: two helpers' providers may hand out the same call ids.
     const id = agent.name === undefined ? call.id : `${agent.name}:${call.id}`;
     const step = todo.items().find((item) => item.status === "in_progress")?.text;
@@ -874,6 +878,17 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           prewalk,
         });
     }
+    return outcome;
+  };
+
+  /** `refused`: the loop's reason not to run this call at all, returned to the model as its error. */
+  const executeToolCall = async (
+    agent: Agent,
+    call: ToolCall,
+    blocker: string | undefined,
+    refused: string | undefined,
+  ): Promise<ToolResultMessage> => {
+    const outcome = await performCall(agent, call, blocker, refused);
     // The same read returning the same text again points at the earlier result (ADR 0028).
     const repeated = outcome.ok
       ? agent.reads.check(call.name, call.arguments, cwd, outcome.output, call.id)
@@ -896,6 +911,26 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       isError: !outcome.ok,
       timestamp: Date.now(),
     };
+  };
+
+  /**
+   * A call a code-mode program makes (ADR 0058): the main agent's tools, declared or mounted, with the same
+   * advisor, checks, approvals and timeline events as a call the model makes itself. Its output goes back to
+   * the program only, never into the conversation.
+   */
+  const scriptCall = async (
+    id: string,
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<ToolOutcome> => {
+    if (halted()) return { ok: false, output: stoppedOutput() };
+    const agent = main;
+    const call: ToolCall = { type: "toolCall", id, name, arguments: args as ToolCall["arguments"] };
+    const blockers = await consultAdvisor(agent, [call]);
+    const outcome = await performCall(agent, call, blockers.get(call.id), undefined);
+    const tier = toolOf(agent, name)?.tier;
+    planGuard.onToolResult(name, outcome.ok && tier !== undefined && tier !== "read");
+    return outcome;
   };
 
   /**
@@ -2014,6 +2049,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         }),
         askTool(askQuestion),
         taskTool(runHelper, emit),
+        codeTool({ call: scriptCall }),
         loadSkill,
         notesTool(notebook),
         contextGetTool(archive),

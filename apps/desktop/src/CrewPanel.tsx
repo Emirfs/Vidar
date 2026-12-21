@@ -1,5 +1,5 @@
 /**
- * The Crew page's side (`CrewPage.tsx`): the conversation and the chosen bot, as two tabs of the right panel
+ * The Crew page's side (`CrewPage.tsx`): the conversation and the chosen bot, as two views of the right panel
  * (on a phone, the page's Conversation view). The conversation is every message the owner's agents wrote each
  * other, filtered to a pair when a line on the map is clicked, with what waits for the owner pinned above the
  * line to write in: the bots' questions and approvals with their buttons, and the messages Vidar holds (Let
@@ -36,13 +36,13 @@ import { GoalForm, GoalReview } from "./GoalCard.tsx";
 import { AskBody } from "./Home.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { ArrowUpIcon, CrewIcon, MoonIcon, PenIcon, SettingsIcon, SunIcon, TargetIcon } from "./icons.tsx";
-import { showPanelTab } from "./RightPanel.tsx";
+import { showPanelView } from "./panelViews.ts";
 import { type Request, useStore } from "./store.tsx";
 import { stopwatch, useAction, useNow } from "./ui.tsx";
 
-/** The panel's tab ids. */
-export const CREW_TALK = "crew-talk";
-export const CREW_BOT = "crew-bot";
+/** The crew's views in the right panel. */
+export const CREW_TALK = "crew/talk";
+export const CREW_BOT = "crew/bot";
 
 /** The crew's model, kept fresh as the workspace changes and as time makes lines stop being live. */
 export function useCrewModel(): CrewModel | undefined {
@@ -857,7 +857,7 @@ export function CrewBot({ botId }: { botId: string }) {
                 className="crew-link"
                 onClick={() => {
                   filterPair((mine.at(-1) as CrewMessage).pair);
-                  showPanelTab(CREW_TALK);
+                  showPanelView(CREW_TALK);
                 }}
               >
                 {t("All")}
@@ -883,7 +883,7 @@ export function CrewBot({ botId }: { botId: string }) {
             bots={workspace.bots}
             onRemoved={() => {
               selectBot(undefined);
-              showPanelTab(CREW_TALK);
+              showPanelView(CREW_TALK);
             }}
           />
         </details>
@@ -918,7 +918,7 @@ function Block({
 /** Opens the pinned card of a held line or of a bot's question. */
 export function openCard(key: string): void {
   focusCard(key);
-  showPanelTab(CREW_TALK);
+  showPanelView(CREW_TALK);
 }
 
 /** The pinned card a line's badge opens. */
