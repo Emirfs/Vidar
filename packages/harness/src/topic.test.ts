@@ -36,7 +36,7 @@ test("a topic too long or empty is refused before anything is filed", async () =
 
 test("the reminder asks for a topic only while the chat has none, with the folder's topics", () => {
   const chat = access(["Firmware OTA"]);
-  expect(topicReminder(chat)).toContain("Firmware OTA");
+  expect(topicReminder(chat, "chat_topic")).toContain("Firmware OTA");
   chat.set("Firmware OTA");
-  expect(topicReminder(chat)).toBeUndefined();
+  expect(topicReminder(chat, "chat_topic")).toBeUndefined();
 });

@@ -67,13 +67,14 @@ export function topicTool(access: TopicAccess): HarnessTool {
 
 /**
  * The context reminder line that asks the agent to name a chat's topic, while it has none: it rides on each
- * user message until a topic is set, and the system prompt never changes for it (ADR 0062).
+ * user message until a topic is set, and the system prompt never changes for it (ADR 0062). `call` is how the
+ * agent calls `chat_topic`: by name, or through `call_tool` while its group is mounted (`callFor`, ADR 0064).
  */
-export function topicReminder(access: TopicAccess): string | undefined {
+export function topicReminder(access: TopicAccess, call: string): string | undefined {
   if (access.current() !== undefined) return undefined;
   const existing = access.existing();
   return [
-    "This chat has no topic yet: call chat_topic once in this turn, early, with what it is about in 1-3 words.",
+    `This chat has no topic yet: call ${call} once in this turn, early, with what it is about in 1-3 words.`,
     existing.length > 0
       ? `Topics the user already has in this folder: ${existing.join(", ")}. Reuse one when it fits.`
       : "",

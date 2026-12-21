@@ -77,7 +77,7 @@ import { cdTool } from "./directory.ts";
 import { FIELD_RULES, type FieldAccess, fieldTools } from "./field.ts";
 import { changeTargets, DEFAULT_GATES, type GateSettings, NO_GATES, ResearchTrail } from "./gates.ts";
 import { GITHUB_RULES, type GithubAccess, githubTools } from "./github.ts";
-import { HANDOVER_NUDGE, type Handover, handoverThreshold, handoverTool } from "./handover.ts";
+import { type Handover, handoverNudge, handoverThreshold, handoverTool } from "./handover.ts";
 import { afterCall, beforeCall, type HookRule, loadHooks, pathRules, pathsOf, ruleNote } from "./hooks.ts";
 import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
 import { MAIL_RULES, type MailAccess, mailTools } from "./mail.ts";
@@ -102,6 +102,7 @@ import {
   contextReminder,
   dateOf,
   helperPrompt,
+  MORE_RULES,
   type PromptContext,
   profileKey,
   type ReminderParts,
@@ -117,7 +118,9 @@ import { TESTER_RULES, type TesterAccess, testerTools } from "./tester.ts";
 import { createTodo, renderTodo } from "./todo.ts";
 import {
   CALL_TOOL,
+  callFor,
   callToolTool,
+  describeTool,
   groupsUsed,
   LOAD_TOOLS,
   loadToolsTool,
@@ -126,7 +129,7 @@ import {
   unwrapCall,
 } from "./tool-groups.ts";
 import { askingFirst, type HarnessTool, needsApproval, type ToolContext, type ToolOutcome } from "./tools.ts";
-import { TOOLS } from "./toolset.ts";
+import { MORE_TOOLS, TOOLS } from "./toolset.ts";
 import { type TopicAccess, topicReminder, topicTool } from "./topic.ts";
 import type { AgentProfile, MemoryAccess, TurnControls } from "./turn.ts";
 import { UI_RULES, type UiAccess, uiTools } from "./ui.ts";
@@ -535,6 +538,21 @@ function textOf(message: AssistantMessage, from = 0, to = message.content.length
     .trim();
 }
 
+/**
+ * The call's arguments when they fit the tool's schema. Refused arguments of a mounted tool, whose schema is in
+ * no request, bring that schema with the refusal, so the next call fixes them in one step (ADR 0064).
+ */
+function checkedArguments(agent: Agent, tool: HarnessTool, call: ToolCall): Record<string, unknown> {
+  try {
+    return validateArguments(tool.definition, call);
+  } catch (error) {
+    if (!(error instanceof ToolError) || agent.tools.includes(tool)) throw error;
+    throw new ToolError(
+      `${error.message} Call it again with arguments that fit its schema:\n\n${describeTool(tool)}`,
+    );
+  }
+}
+
 /** The agent's tool of that name, declared or mounted. */
 function toolOf(agent: Agent, name: string): HarnessTool | undefined {
   return (
@@ -798,7 +816,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     blocker: string | undefined,
   ): Promise<ToolOutcome> => {
     try {
-      const args: Record<string, unknown> = validateArguments(tool.definition, call);
+      const args = checkedArguments(agent, tool, call);
       // The call's own signal: the session's (or its helper's) stop, and the user cancelling this call alone.
       const stopped = agent.signal ?? abort.signal;
       const cancel = new AbortController();
@@ -1612,7 +1630,17 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     if (all || next.mode !== told.mode) parts.mode = mode;
     if ((next.profile ?? "") !== (told.profile ?? "") || (all && profile !== undefined))
       parts.profile = profile ?? null;
-    const topic = options.topic && session.topic ? topicReminder(session.topic) : undefined;
+    const topic =
+      options.topic && session.topic
+        ? topicReminder(
+            session.topic,
+            callFor(
+              "chat_topic",
+              '{"topic": "…"}',
+              !main.tools.some((tool) => tool.definition.name === "chat_topic"),
+            ),
+          )
+        : undefined;
     if (topic !== undefined) parts.topic = topic;
     return { text: contextReminder(parts), told: next };
   };
@@ -2000,7 +2028,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       if (steerable && session.handover && !handoverAsked && !handedOver && rewound === undefined) {
         if (tokens > handoverThreshold(await contextWindow())) {
           handoverAsked = true;
-          keep(agent, { role: "user", content: HANDOVER_NUDGE, timestamp: Date.now() });
+          const mounted = !main.tools.some((tool) => tool.definition.name === "handover");
+          const call = callFor("handover", '{"text": "…"}', mounted);
+          keep(agent, { role: "user", content: handoverNudge(call), timestamp: Date.now() });
         }
       }
     }
@@ -2187,10 +2217,62 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     ].join("\n");
   };
 
+  /** Every core tool of the main agent, in the order the model sees them. */
+  const allCore: readonly HarnessTool[] = consulting
+    ? // An answering session gets read/search tools only: never a consult tool, so it cannot ask in turn.
+      TOOLS.filter((tool) => CONSULT_TOOLS.includes(tool.definition.name))
+    : [
+        ...TOOLS,
+        todo.tool,
+        artifactTool(emit),
+        cdTool({
+          get: () => cwd,
+          set(path) {
+            cwd = path;
+            // The next user message's context reminder names the new folder with its rules and skills.
+            promptContext = undefined;
+            sink.conversation?.({ kind: "directory", cwd: path });
+          },
+        }),
+        askTool(askQuestion),
+        taskTool(runHelper, emit),
+        codeTool({ call: scriptCall }),
+        loadSkill,
+        notesTool(notebook),
+        contextGetTool(archive),
+        ...(session.handover
+          ? [
+              handoverTool(
+                session.handover,
+                () => notebookText,
+                () => {
+                  handedOver = true;
+                },
+              ),
+            ]
+          : []),
+        rewindTool((report) => {
+          rewindReport = report;
+        }),
+        ...(session.memory ? [memoryTool(session.memory)] : []),
+        ...(session.topic ? [topicTool(session.topic)] : []),
+      ];
+  /** The seldom used core tools: the `more` group (ADR 0064). An answering session has no groups. */
+  const seldom = consulting ? [] : allCore.filter((tool) => Object.hasOwn(MORE_TOOLS, tool.definition.name));
   /** Tool groups the session may use besides its core tools (ADR 0028), in a fixed order. */
   const groups: readonly ToolGroup[] = consulting
     ? []
     : [
+        ...(seldom.length > 0
+          ? [
+              group(
+                "more",
+                `core tools used less often: ${seldom.map((tool) => MORE_TOOLS[tool.definition.name]).join(", ")}`,
+                seldom,
+                seldom.flatMap((tool) => MORE_RULES[tool.definition.name] ?? []),
+              ),
+            ]
+          : []),
         ...(session.devices
           ? [
               group(
@@ -2326,47 +2408,11 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   );
   const mountedGroups = groups.filter(({ name }) => !declared.has(name));
   const onDemand = mountedGroups.length > 0;
-  /** Every core tool of the main agent; declared groups join them (`mainTools`), a profile may narrow them. */
-  const coreTools: readonly HarnessTool[] = consulting
-    ? // An answering session gets read/search tools only: never a consult tool, so it cannot ask in turn.
-      TOOLS.filter((tool) => CONSULT_TOOLS.includes(tool.definition.name))
-    : [
-        ...TOOLS,
-        todo.tool,
-        artifactTool(emit),
-        cdTool({
-          get: () => cwd,
-          set(path) {
-            cwd = path;
-            // The next user message's context reminder names the new folder with its rules and skills.
-            promptContext = undefined;
-            sink.conversation?.({ kind: "directory", cwd: path });
-          },
-        }),
-        askTool(askQuestion),
-        taskTool(runHelper, emit),
-        codeTool({ call: scriptCall }),
-        loadSkill,
-        notesTool(notebook),
-        contextGetTool(archive),
-        ...(session.handover
-          ? [
-              handoverTool(
-                session.handover,
-                () => notebookText,
-                () => {
-                  handedOver = true;
-                },
-              ),
-            ]
-          : []),
-        rewindTool((report) => {
-          rewindReport = report;
-        }),
-        ...(session.memory ? [memoryTool(session.memory)] : []),
-        ...(session.topic ? [topicTool(session.topic)] : []),
-        ...(onDemand ? [loadToolsTool(mountedGroups), callToolTool(mountedGroups)] : []),
-      ];
+  /** The core tools in the tool list; declared groups join them (`mainTools`), a profile may narrow them. */
+  const coreTools: readonly HarnessTool[] = [
+    ...allCore.filter((tool) => !seldom.includes(tool)),
+    ...(onDemand ? [loadToolsTool(mountedGroups), callToolTool(mountedGroups)] : []),
+  ];
   const mainTools: readonly HarnessTool[] = [
     ...coreTools,
     ...groups.flatMap((entry) => (declared.has(entry.name) ? entry.tools : [])),
