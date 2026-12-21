@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.2](https://github.com/Emirfs/Vidar/compare/v0.16.1...v0.16.2) (2026-12-21)
+
+
+### Fixes
+
+* **llm:** no prompt-cache controls on a ChatGPT sign-in ([#168](https://github.com/Emirfs/Vidar/issues/168)) ([85b8ce7](https://github.com/Emirfs/Vidar/commit/85b8ce78d0e86234650d2cdde05d168f416ef6b5))
+
 ## [0.16.1](https://github.com/Emirfs/Vidar/compare/v0.16.0...v0.16.1) (2026-12-21)
 
 
