@@ -1361,6 +1361,19 @@ before it is built and checked in the installed app. No new pages are added duri
    The MCP client (ADR 0051) is built; the owner's stdio and streamable HTTP servers are mounted tool groups, a
    project's `.mcp.json` waits for his approval. Demo pending: a real server's tool used in a chat on the
    installed app.
+   Token use, from comparing Vidar's requests with omp's (2026-12-21): the owner's ChatGPT chats read 7% of
+   their input from the cache, and Claude chats rewrite theirs three times as often as omp and start one
+   eight times as often. Each step is its own pull request, measured on the ledger before and after:
+   - ChatGPT gets its reasoning back the way the backend keeps it, so the cache holds from turn to turn;
+   - one-off side calls (completion review, distill, advisor, retro) write a five-minute entry or reuse the
+     chat's prefix, and a long tool step keeps a second breakpoint;
+   - the system prompt stays the same between turns: the date, the topic and a mode change travel as
+     messages;
+   - each turn drops reads a newer read replaced, and empty results, where the cache allows;
+   - rarely used tools are offered as commands instead of full schemas;
+   - the provider's own compaction where it has one;
+   - omp's helper agents, plan, thinking levels, YOLO and cancelling a tool call, compared with Vidar's and
+     taken where they do better.
 5. Ideas from Tern:
    - the phone stays quiet while the owner is at the computer, and approvals can be answered from the
      lock screen;
