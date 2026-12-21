@@ -6,6 +6,7 @@ import {
   rememberedApprovals,
   rememberedThinking,
   rememberThinking,
+  thinkingControl,
 } from "./Composer.tsx";
 import { FolderInput, lastFolder, rememberFolder } from "./FolderInput.tsx";
 import { t } from "./i18n.tsx";
@@ -57,11 +58,11 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
   const modelAccounts = chosenModel ? accounts.filter((a) => a.provider === chosenModel.provider) : [];
   const rotation = workspace?.providers.find((p) => p.id === chosenModel?.provider)?.rotation;
   const levels = (machine ? remoteModel?.thinkingLevels : chosenModel?.thinkingLevels) ?? [];
-  // A level the chosen model lacks falls back to its default without forgetting the preference.
+  // A level the chosen model lacks falls back to Auto without forgetting the preference.
   const thinking = levels.find((level) => level === thinkingChoice);
   // Approvals and thinking reach Vidar's own engine, here or on a second PC; Claude Code takes approvals.
   const controls = vidar
-    ? { controls: { approvals, ...(thinking ? { thinking } : {}) } }
+    ? { controls: { approvals, ...thinkingControl(levels, thinking) } }
     : engine === "claude"
       ? { controls: { approvals } }
       : {};

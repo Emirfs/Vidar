@@ -1,5 +1,5 @@
 import type { ModelSpec } from "./catalog.ts";
-import type { ThinkingEffort } from "./messages.ts";
+import type { Message, ThinkingEffort } from "./messages.ts";
 
 const standard: ThinkingEffort[] = ["low", "medium", "high"];
 const lowHigh: ThinkingEffort[] = ["low", "high"];
@@ -24,6 +24,68 @@ export function thinkingLevels(provider: string, model: ModelSpec): ThinkingEffo
       if (provider === "openrouter") return standard;
       return provider === "deepseek" ? high : undefined;
   }
+}
+
+/** The level of `levels` nearest to `level`: itself, else the next one up, else the highest. */
+export function nearestLevel(
+  level: ThinkingEffort,
+  levels: readonly ThinkingEffort[],
+): ThinkingEffort | undefined {
+  const rank = standard.indexOf(level);
+  return levels.includes(level)
+    ? level
+    : (levels.find((other) => standard.indexOf(other) > rank) ?? levels.at(-1));
+}
+
+/**
+ * Whether a model takes a change of thinking level in the middle of a conversation without a new request head
+ * (ADR 0065): Anthropic's per-message `output_config` (Claude Opus 5 and later, Sonnet 5.5 and later, Haiku
+ * 5.5, Fable and Mythos 5.1 and later, on Anthropic's own API) and OpenAI's `configuration_update` input item
+ * (GPT-6, not `-pro`). Elsewhere a change of `thinking` rewrites the request's head, and with it the
+ * provider's whole cached prompt.
+ */
+export function takesEffortChanges(provider: string, model: ModelSpec): boolean {
+  if (!thinkingLevels(provider, model)) return false;
+  if (model.api === "openai-responses")
+    return provider === "openai" && /^gpt-6(?:[.-]|$)/.test(model.id) && !model.id.includes("-pro");
+  if (model.api !== "anthropic-messages" || provider !== "anthropic") return false;
+  const version = /^claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:[-.](\d{1,2}))?(?!\d)/.exec(model.id);
+  if (!version) return false;
+  const at = Number(version[2]) + Number(version[3] ?? 0) / 10;
+  switch (version[1]) {
+    case "opus":
+      return at >= 5;
+    case "sonnet":
+      return at >= 5.5;
+    case "haiku":
+      return at >= 5.5 && at < 6;
+    default:
+      return at >= 5.1;
+  }
+}
+
+/**
+ * The per-message controls of a conversation whose top-level level is `top` (`Context.thinking`), or undefined
+ * when the model takes none (`takesEffortChanges`) or no level is sent. Called once per message in order, it
+ * returns the level a control must set before that message: where a user message's recorded `thinking`
+ * differs from the level in force. The controls depend only on the messages, so each request repeats the
+ * previous one's as a byte prefix.
+ */
+export function effortControls(
+  provider: string,
+  model: ModelSpec,
+  top: ThinkingEffort | undefined,
+): ((message: Message) => ThinkingEffort | undefined) | undefined {
+  const levels = thinkingLevels(provider, model);
+  if (top === undefined || !levels?.includes(top) || !takesEffortChanges(provider, model)) return undefined;
+  let inForce = top;
+  return (message) => {
+    if (message.role !== "user" || message.thinking === undefined || message.thinking === inForce)
+      return undefined;
+    if (!levels.includes(message.thinking)) return undefined;
+    inForce = message.thinking;
+    return inForce;
+  };
 }
 
 /** Model fallbacks re-check capability against the actual destination, not the original picker. */

@@ -55,6 +55,8 @@ export interface ModelInfo {
   contextWindow?: number;
   reasoning?: boolean;
   thinkingLevels?: ThinkingEffort[];
+  /** A change of level mid-conversation keeps the request's head (`takesEffortChanges`, ADR 0065). */
+  effortChanges?: boolean;
 }
 
 /** A question a login flow asks the user. `select` answers with the chosen option's id. */

@@ -16,7 +16,7 @@ import {
 } from "./providers.ts";
 import { keepModelWindows, planQuota } from "./quota.ts";
 import { EventChannel, finalMessage } from "./stream.ts";
-import { thinkingLevels } from "./thinking.ts";
+import { takesEffortChanges, thinkingLevels } from "./thinking.ts";
 import type {
   Account,
   AccountMetaStore,
@@ -586,6 +586,7 @@ export function createLlm(deps: LlmDeps): Llm {
             contextWindow: m.contextWindow,
             reasoning: m.reasoning,
             thinkingLevels: thinkingLevels(id, m),
+            effortChanges: takesEffortChanges(id, m),
           });
         }
       }

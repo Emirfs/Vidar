@@ -2925,9 +2925,12 @@ export function startService({
                 : "Claude Code takes the approval mode; thinking works only with Vidar's engine.",
             );
           const id = crypto.randomUUID();
+          // `auto` stays here: a worker may run an older Vidar without it; it picks a level there as for no choice.
           machines.setStartControls(id, {
             approvals: controls.approvals,
-            ...(controls.thinking === undefined ? {} : { thinking: controls.thinking }),
+            ...(controls.thinking === undefined || controls.thinking === "auto"
+              ? {}
+              : { thinking: controls.thinking }),
           });
           return runs.start({ ...params, id, ownerUserId: actor.userId });
         }

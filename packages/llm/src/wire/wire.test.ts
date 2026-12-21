@@ -1418,6 +1418,156 @@ describe("thinking effort", () => {
       completionsBody(thinking("openai-completions", "openrouter", { reasoning: false })).reasoning,
     ).toBeUndefined();
   });
+
+  describe("a change of level keeps the request's head (ADR 0065)", () => {
+    const answer = (api: WireApi, provider: string, id: string): AssistantMessage => ({
+      role: "assistant",
+      content: [{ type: "text", text: "A plan in three steps." }],
+      api,
+      provider,
+      model: id,
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop",
+      timestamp: 2,
+    });
+    /** A turn at high, and after it the conversation with a second turn at low. */
+    const turns = (api: WireApi, provider: string, id: string): [Context, Context] => {
+      const first: Context = {
+        ...userContext(),
+        thinking: "high",
+        messages: [{ role: "user", content: "Plan the migration.", timestamp: 1, thinking: "high" }],
+      };
+      const second: Context = {
+        ...first,
+        messages: [
+          ...first.messages,
+          answer(api, provider, id),
+          { role: "user", content: "Go on.", timestamp: 3, thinking: "low" },
+        ],
+      };
+      return [first, second];
+    };
+    const unmarked = (value: unknown) =>
+      JSON.stringify(value, (key, inner) => (key === "cache_control" ? undefined : inner));
+
+    test("Anthropic: the head stays at high, and the change goes as a control after the earlier turns", () => {
+      const at = (context: Context) =>
+        anthropicBody(
+          request("anthropic-messages", {
+            provider: "anthropic",
+            model: model("anthropic-messages", { id: "claude-opus-5-5" }),
+            context,
+          }),
+        );
+      const [first, second] = turns("anthropic-messages", "anthropic", "claude-opus-5-5").map(at) as [
+        Record<string, unknown>,
+        Record<string, unknown>,
+      ];
+      const { messages: before, ...headBefore } = first;
+      const { messages: after, ...headAfter } = second;
+      expect(JSON.stringify(headAfter)).toBe(JSON.stringify(headBefore));
+      expect(headAfter).toMatchObject({ thinking: { type: "adaptive" }, output_config: { effort: "high" } });
+
+      const earlier = before as unknown[];
+      const later = after as unknown[];
+      // The earlier turns are a byte prefix (breakpoints move to the newest turns by design).
+      expect(unmarked(later.slice(0, earlier.length))).toBe(unmarked(earlier));
+      expect(JSON.parse(unmarked(later.slice(earlier.length)))).toEqual([
+        { role: "assistant", content: [{ type: "text", text: "A plan in three steps." }] },
+        { role: "system", content: [], output_config: { effort: "low" } },
+        { role: "user", content: [{ type: "text", text: "Go on." }] },
+      ]);
+    });
+
+    test("Anthropic: the control's beta goes with the request, under Claude Code's name on a subscription", async () => {
+      const done = sse([
+        ["message_start", { type: "message_start", message: { id: "msg_1", usage: { input_tokens: 1 } } }],
+        ["message_delta", { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: {} }],
+        ["message_stop", { type: "message_stop" }],
+      ]);
+      replies = [{ body: done }, { body: done }, { body: done }];
+      const [, second] = turns("anthropic-messages", "anthropic", "claude-opus-5-5");
+      const call = (id: string, claudeCode: boolean) =>
+        collect(
+          streamAnthropic({
+            ...request("anthropic-messages", {
+              provider: "anthropic",
+              model: model("anthropic-messages", { id }),
+              context: second,
+              headers: claudeCode ? { "anthropic-beta": "oauth-2025-04-20" } : {},
+            }),
+            claudeCode,
+          }),
+        );
+      await call("claude-opus-5-5", false);
+      await call("claude-opus-5-5", true);
+      await call("claude-opus-4-8", false);
+      expect(seen.map((one) => one.headers.get("anthropic-beta"))).toEqual([
+        "mid-conversation-output-config-2026-07-01",
+        "oauth-2025-04-20,per-turn-control-2026-07-01",
+        null,
+      ]);
+    });
+
+    test("OpenAI GPT-6: reasoning.effort stays at high, and the change is a configuration_update item", () => {
+      const at = (context: Context) =>
+        responsesBody(
+          request("openai-responses", {
+            provider: "openai",
+            model: model("openai-responses", { id: "gpt-6-sol" }),
+            context,
+          }),
+        );
+      const [first, second] = turns("openai-responses", "openai", "gpt-6-sol").map(at) as [
+        Record<string, unknown>,
+        Record<string, unknown>,
+      ];
+      const { input: before, ...headBefore } = first;
+      const { input: after, ...headAfter } = second;
+      expect(JSON.stringify(headAfter)).toBe(JSON.stringify(headBefore));
+      expect(headAfter.reasoning).toEqual({ effort: "high" });
+
+      const earlier = before as unknown[];
+      const later = after as unknown[];
+      expect(JSON.stringify(later.slice(0, earlier.length))).toBe(JSON.stringify(earlier));
+      expect(later.slice(earlier.length)).toEqual([
+        expect.objectContaining({ type: "message", role: "assistant" }),
+        { type: "configuration_update", reasoning: { effort: "low" } },
+        { role: "user", content: [{ type: "input_text", text: "Go on." }] },
+      ]);
+    });
+
+    test("a model without per-message changes keeps the conversation's level and sends no control", () => {
+      const [, anthropic] = turns("anthropic-messages", "anthropic", "claude-opus-4-8");
+      const claude = anthropicBody(
+        request("anthropic-messages", {
+          provider: "anthropic",
+          model: model("anthropic-messages", { id: "claude-opus-4-8" }),
+          context: anthropic,
+        }),
+      );
+      expect(claude.output_config).toEqual({ effort: "high" });
+      expect(JSON.stringify(claude.messages)).not.toContain("output_config");
+
+      const [, openai] = turns("openai-responses", "openai", "gpt-5.4");
+      const gpt = responsesBody(
+        request("openai-responses", {
+          provider: "openai",
+          model: model("openai-responses", { id: "gpt-5.4" }),
+          context: openai,
+        }),
+      );
+      expect(gpt.reasoning).toEqual({ effort: "high" });
+      expect(JSON.stringify(gpt.input)).not.toContain("configuration_update");
+    });
+  });
 });
 
 describe("forced tool", () => {

@@ -1,8 +1,8 @@
 # How does a run keep its approval mode?
 
 A Vidar run has the same **Approvals** and **Thinking** chips as a chat: in the New run dialog, on the
-start screen and in the run's own message box. They start at what this device last picked (YOLO and the
-model's default thinking until you pick something else; `rememberedApprovals` in
+start screen and in the run's own message box. They start at what this device last picked (YOLO and Auto
+thinking until you pick something else; `rememberedApprovals` in
 `apps/desktop/src/Composer.tsx`).
 
 Unlike a chat, a run remembers its choice. `run_start.controls` and `run_send.controls` go to
