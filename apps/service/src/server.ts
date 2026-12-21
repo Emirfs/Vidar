@@ -75,6 +75,7 @@ import { ChatImports } from "./chat-imports.ts";
 import { ChatManager } from "./chats.ts";
 import { ClaudeCodeMemory } from "./claude-code-memory.ts";
 import { ClaudeCodeSync } from "./claude-code-sync.ts";
+import { CommandRules } from "./command-rules.ts";
 import { Consultations } from "./consultations.ts";
 import type { ServiceDatabase } from "./db.ts";
 import { Designs, fixMessage } from "./designs.ts";
@@ -594,6 +595,7 @@ export function startService({
         ? {
             planReminders: planReminders.get(),
             gates: gates.get(),
+            commandRules: commandRules.get(),
             tester: tester.view(),
             findings: findings.views(),
             retro: retro.view(),
@@ -1207,6 +1209,7 @@ export function startService({
   const statusWidget = new StatusWidget({ db, cwd: homeDir, changed: publishState });
   const planReminders = new PlanReminders(db);
   const gates = new Gates(db);
+  const commandRules = new CommandRules(db);
   const machines = new Machines(db, publishState, consultations, machinesOptions);
   const runControls = new RunControls(db, homeDir);
 
@@ -3274,6 +3277,10 @@ export function startService({
         gates.set(request);
         publishState();
         return undefined;
+      case "command_rules_set":
+        commandRules.set(request.rules);
+        publishState();
+        return undefined;
       case "tester_settings_set": {
         const { type: _type, id: _id, ...settings } = request;
         tester.setSettings(settings);
@@ -4248,6 +4255,7 @@ export function startService({
     stop: async () => {
       // The snapshot folder is this service's: agents started after it stops keep checkpoints in memory.
       setSnapshotRoot(undefined);
+      commandRules.close();
       repositoryScanner.stop();
       memorySelector.stop();
       // Frames held back for their turn are not sent: the database closes after this.

@@ -245,10 +245,10 @@ test("a write waits for the user's approval and happens only after allow", async
   expect(await stat(join(folder, "out.txt")).catch(() => undefined)).toBeUndefined();
 });
 
-test("write mode changes files unasked but asks before a shell command", async () => {
+test("write mode changes files unasked but asks before a shell command that does not only read", async () => {
   const { handle, store, requests } = openChat([
     scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "beta\n" }, { id: "w1" })),
-    scriptedAnswer(toolCallBlock("shell", { command: "echo hi" }, { id: "s1" })),
+    scriptedAnswer(toolCallBlock("shell", { command: "node -e 1" }, { id: "s1" })),
     scriptedAnswer("Done."),
   ]);
   handle.send("Write and run", { approvals: "write", thinking: "high" });

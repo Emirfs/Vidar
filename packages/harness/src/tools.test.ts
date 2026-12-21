@@ -391,7 +391,8 @@ describe("paths", () => {
 test("an approval shows the whole shell command, and says so when a very long one is cut", async () => {
   // A harmless start must not hide what follows it: every line of the command is in the summary.
   const padded = `echo ${"safe ".repeat(60)}\nRemove-Item -Recurse -Force important`;
-  expect(await summaryOf("shell", { command: `  ${padded}\n` })).toBe(padded);
+  // A risky command adds why it asks under it (`command-rules.ts`); the command itself comes first, whole.
+  expect(await summaryOf("shell", { command: `  ${padded}\n` })).toStartWith(padded);
 
   const long = `echo start ${"x".repeat(COMMAND_SUMMARY_CHARS * 2)} end-of-command`;
   const summary = await summaryOf("shell", { command: long });

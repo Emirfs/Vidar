@@ -1,5 +1,5 @@
 import type { Tool } from "@vidar/llm";
-import type { ApprovalMode } from "@vidar/protocol";
+import type { ApprovalMode, ShellPermission } from "@vidar/protocol";
 import { ToolError } from "./paths.ts";
 import { runShell } from "./shell.ts";
 
@@ -54,6 +54,8 @@ export interface ToolOutcome {
   output: string;
   /** Pictures the model should see with the output (base64), e.g. the CAD pane's view. */
   images?: { data: string; mimeType: string }[];
+  /** How the engine decided whether the call needed the owner (shell commands, `command-rules.ts`). */
+  permission?: ShellPermission;
 }
 
 /**
@@ -90,6 +92,10 @@ export interface PreparedCall {
    * can undo it (an agent's Jira writes). Plan mode still refuses it and the advisor's blocker still asks.
    */
   unasked?: boolean;
+  /** Refused before anything runs or is asked, in every mode (an owner's deny rule); the model gets this text. */
+  refusal?: string;
+  /** The engine's decision for a shell command, recorded with the call's result. */
+  permission?: ShellPermission;
   run(): Promise<ToolOutcome>;
 }
 

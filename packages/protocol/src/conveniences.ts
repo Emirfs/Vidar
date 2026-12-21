@@ -111,6 +111,26 @@ export type GatesView = z.infer<typeof GatesView>;
 /** Owner only. Applies at once to every conversation of Vidar's agent. */
 export const GatesSet = request("gates_set", GatesView.shape);
 
+/** At most this many command rules (provisional: no owner has written rules yet to measure against). */
+export const COMMAND_RULES_MAX = 200;
+
+/**
+ * One of the owner's command rules (protocol 120): a shell command of Vidar's agent that matches `pattern`
+ * (words, `*` for any text, without case) is allowed unasked, asked about, or denied in every approval
+ * mode. `folder`: only for commands run in that folder or below it; everywhere when absent.
+ */
+export const CommandRule = z.object({
+  pattern: z.string().trim().min(1).max(200),
+  effect: z.enum(["allow", "ask", "deny"]),
+  folder: z.string().min(1).max(1_000).optional(),
+});
+export type CommandRule = z.infer<typeof CommandRule>;
+
+/** Owner only. Replaces the whole list; applies from the next shell call of every conversation. */
+export const CommandRulesSet = request("command_rules_set", {
+  rules: z.array(CommandRule).max(COMMAND_RULES_MAX),
+});
+
 /**
  * A helper agent (`task` tool) of a run or chat. Finished helpers stay listed for a short while so the
  * list can fade them out, then disappear.

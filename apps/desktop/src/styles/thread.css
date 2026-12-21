@@ -212,6 +212,15 @@ details[open] > summary > .turn-chevron {
   color: var(--error);
 }
 
+/* How the engine decided a shell command needed the owner: one quiet line above its output. */
+.turn-step-permission {
+  margin: 0;
+  padding: 4px 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .turn-step-output {
   max-height: 320px;
   margin: 0;
