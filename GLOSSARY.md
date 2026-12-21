@@ -595,6 +595,10 @@ _Avoid_: ping, heartbeat
 **Idle compaction**:
 Compacting a conversation of 200k tokens or more while it waits, right before its prompt cache would expire, so the summary still reads the cache and the next message starts small.
 
+**Stale result**:
+A tool result the conversation no longer needs: *superseded* by a later result of the same call (the same file and line range, the same search, a newer picture of the same page, design or board view), or *useless* because an earlier result still in the conversation holds the same text. Before every model call, *per-call pruning* puts a one-line stub in its place that names the result to use instead and its `ctx:` reference, but only where that is cheap for the prompt cache: at most 8k tokens after it and within the provider's 20-block lookback, or anywhere once the cache has expired. `load_tools` and `skill` results never go.
+_Avoid_: pruning (alone, which also names archiving large results before a compaction), truncation
+
 ## Devices
 
 **ESP device**:

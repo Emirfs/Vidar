@@ -31,6 +31,7 @@ import {
   contextGetTool,
   memoryArchive,
   missingTerms,
+  pruneStaleResults,
   pruneToolResults,
   unsupportedTerms,
   userWords,
@@ -126,6 +127,7 @@ import { VIDAR_RULES, type VidarControl, vidarControlTools } from "./vidar-contr
 import {
   type CachedRequest,
   IDLE_MIN_MS,
+  LONG_TTL_MS,
   pricesOf,
   refreshAt,
   refreshesWorthIt,
@@ -313,6 +315,8 @@ export type ConversationChange =
   | { kind: "message"; message: Message }
   /** Compaction or a rewind replaced the whole conversation with `messages`. */
   | { kind: "compacted"; messages: Message[] }
+  /** Per-call pruning replaced these tool results' content with a stub's `text` (`pruneStaleResults`). */
+  | { kind: "pruned"; results: { toolCallId: string; text: string }[] }
   /** The agent rewrote its context notes (`notes` tool); `text` is the whole notebook. */
   | { kind: "notes"; text: string }
   /** The agent moved its working directory (`cd` tool) to `cwd`. */
@@ -1427,6 +1431,49 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     return "compacted";
   };
 
+  /**
+   * Whether the provider's prompt cache of the agent's conversation has expired, so rewriting any of it costs
+   * nothing more. The main agent knows when its latest request (or keep-warm refresh) was sent and how long
+   * its entry lives; otherwise the latest answer's time with the longest lifetime a provider gives.
+   */
+  const cacheExpired = (agent: Agent): boolean => {
+    const now = Date.now();
+    if (agent.name === undefined && cached !== undefined) return now >= cached.sentAt + cached.ttlMs;
+    const answered = agent.messages.findLast((message) => message.role === "assistant");
+    return answered === undefined || now >= answered.timestamp + LONG_TTL_MS;
+  };
+
+  /**
+   * Before every model call, tool results a later one replaced or repeated become stubs, where the prompt
+   * cache allows it (`pruneStaleResults`). The re-read guard forgets them, the owner's rules they carried
+   * are told again on the next touch, and the estimate of the next prompt drops by what they freed.
+   */
+  const pruneStale = (agent: Agent): void => {
+    const done = pruneStaleResults(agent.messages, archive, session.sessionId, cacheExpired(agent));
+    if (done === undefined) return;
+    const { measured } = agent;
+    // The provider counted the pruned results the measured call carried; later ones are estimated anew.
+    const counted = measured === undefined ? -1 : agent.messages.lastIndexOf(measured.after);
+    let freed = 0;
+    for (const { index, original, tokens } of done.pruned) {
+      if (index < counted) freed += tokens;
+      const text = original.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
+      for (const rule of agent.pathRules?.values() ?? [])
+        if (text.includes(ruleNote(rule))) agent.pathRules?.delete(rule.name);
+    }
+    if (measured !== undefined && counted !== -1)
+      agent.measured = { ...measured, tokens: measured.tokens - freed };
+    agent.messages = done.messages;
+    agent.reads.forget(new Set(done.pruned.map(({ original }) => original.toolCallId)));
+    if (agent.name === undefined)
+      sink.conversation?.({
+        kind: "pruned",
+        results: done.pruned.map(({ original, stub }) => ({ toolCallId: original.toolCallId, text: stub })),
+      });
+    const total = done.pruned.reduce((sum, { tokens }) => sum + tokens, 0);
+    sink.raw(`[prune] ${done.pruned.length} stale tool results became stubs, about ${total} tokens freed`);
+  };
+
   /** Adds a message to the agent's conversation; the main agent's changes are reported for storage. */
   const keep = (agent: Agent, message: Message): void => {
     agent.messages.push(message);
@@ -1554,6 +1601,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         // A helper's prompt is read again only by its own next calls, seconds apart, and dropped when it ends.
         ...(live ? {} : { cacheLifetime: "short" as const }),
       });
+      pruneStale(agent);
       // What this call would carry, the tool results just added included: past the threshold it compacts
       // first, instead of finding out from the provider's refusal.
       if (!agent.compactStuck) {
