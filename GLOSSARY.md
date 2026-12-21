@@ -225,6 +225,10 @@ _Avoid_: next prompt
 A tool call the user stopped alone while it ran (the stop under a running call in the turn's fold): it ends, the model reads that it was cancelled and not done, and the turn goes on. Only Vidar's own agent; whoever may stop the turn may cancel a call.
 _Avoid_: skipped (a call a steer kept from starting), stop (ends the whole turn), killed
 
+**Early start**:
+A read the agent's loop starts as soon as the model has finished writing its call, while the rest of the answer still streams. Only the reads an answer begins with start early; a change, and everything after it, waits for the whole answer as before. The results still go back in the model's order.
+_Avoid_: speculative call (the model did ask for it), prefetch
+
 **Tier**:
 What a tool call can do, as omp grades it: read (changes nothing), write (changes files, in any folder), exec (runs code or acts beyond files: shell, devices, Jira).
 _Avoid_: risk level, permission level

@@ -1849,6 +1849,79 @@ describe("message queue and parallel reads", () => {
   });
 });
 
+describe("calls started from the stream", () => {
+  test("the leading reads start before the answer ends; a change and what follows it wait; results keep the model's order", async () => {
+    await setup();
+    const log: string[] = [];
+    const answer = scriptedAnswer([
+      textBlock("Looking first."),
+      toolCallBlock("read", { path: "note.txt" }, { id: "r1" }),
+      toolCallBlock("glob", { pattern: "*.txt" }, { id: "g1" }),
+      toolCallBlock("write", { path: "out.txt", content: "written\n" }, { id: "w1" }),
+      toolCallBlock("read", { path: "out.txt" }, { id: "r2" }),
+    ]);
+    const { llm, requests } = fakeLlm([answer, scriptedAnswer("Done.")]);
+    const replay = llm.call.bind(llm);
+    // The first answer streams event by event, and its message is ready only after its `done` event.
+    llm.call = (request) => {
+      const call = replay(request);
+      if (requests.length > 1) return call;
+      const ended = Promise.withResolvers<AssistantMessage>();
+      const events = (async function* () {
+        for (const event of eventsFor(answer)) {
+          if (event.type === "toolcall_end") log.push(`end:${event.toolCall.id}`);
+          if (event.type === "done") log.push("done");
+          yield event;
+        }
+        ended.resolve(answer);
+      })();
+      return { ...call, events, result: () => ended.promise };
+    };
+    const rec = recorder();
+    const sink = {
+      ...rec.sink,
+      emit(event: RunEvent) {
+        if (event.kind === "tool_call") log.push(`call:${event.callId}`);
+        rec.sink.emit(event);
+      },
+    };
+    const handle = createVidarEngine(llm, () => ({
+      gates: () => NO_GATES,
+      controls: { approvals: "yolo" },
+    })).start({ runId: "run-1", cwd: project, prompt: "Look, then write", model: "faux/faux-1" }, sink);
+    handles.push(handle);
+    await rec.next(isStatus("idle"));
+
+    // Each read started when its call ended, before `done`; the write waited for the whole answer, and the
+    // read after it waited for the write.
+    expect(log).toEqual([
+      "end:r1",
+      "call:r1",
+      "end:g1",
+      "call:g1",
+      "end:w1",
+      "end:r2",
+      "done",
+      "call:w1",
+      "call:r2",
+    ]);
+    const results = (requests[1]?.context.messages ?? []).filter(
+      (message): message is ToolResultMessage => message.role === "toolResult",
+    );
+    expect(results.map((message) => message.toolCallId)).toEqual(["r1", "g1", "w1", "r2"]);
+    expect(results.every((message) => !message.isError)).toBe(true);
+    expect(results.at(-1) && resultText(results.at(-1) as ToolResultMessage)).toContain("written");
+    // What the model said before its first call stays in front of that call on the timeline, once.
+    const said = rec.events.findIndex((event) => event.kind === "message" && event.text === "Looking first.");
+    const firstCall = rec.events.findIndex((event) => event.kind === "tool_call");
+    expect(said).toBeGreaterThan(-1);
+    expect(said).toBeLessThan(firstCall);
+    expect(rec.events.filter((event) => event.kind === "message" && event.role === "assistant")).toHaveLength(
+      2,
+    );
+  });
+});
+
 describe("cancelling one tool call", () => {
   test("a cancelled call reads as cancelled to the model; the read beside it keeps its output and the turn goes on", async () => {
     await setup();
