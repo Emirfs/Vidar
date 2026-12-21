@@ -1572,6 +1572,20 @@ describe("thinking effort", () => {
       expect(gpt.reasoning).toEqual({ effort: "high" });
       expect(JSON.stringify(gpt.input)).not.toContain("configuration_update");
     });
+
+    test("a ChatGPT sign-in keeps the conversation's level: it refuses configuration_update items", () => {
+      const [, second] = turns("openai-responses", "openai", "gpt-6-sol");
+      const sent = responsesBody({
+        ...request("openai-responses", {
+          provider: "openai",
+          model: model("openai-responses", { id: "gpt-6-sol" }),
+          context: second,
+        }),
+        chatGpt: true,
+      });
+      expect(sent.reasoning).toEqual({ effort: "high" });
+      expect(JSON.stringify(sent.input)).not.toContain("configuration_update");
+    });
   });
 });
 
