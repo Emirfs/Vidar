@@ -1374,6 +1374,13 @@ before it is built and checked in the installed app. No new pages are added duri
    - the provider's own compaction where it has one;
    - omp's helper agents, plan, thinking levels, YOLO and cancelling a tool call, compared with Vidar's and
      taken where they do better.
+   Built (#154–#158, #160–#164; ADRs 0061–0066): ChatGPT replay and `session-id`; per-call cache lifetime
+   and tail breakpoints; a byte-stable system prompt with context reminders; per-call pruning of stale
+   results; helpers and the completion review on a shared cached prefix; seldom used tools in a mounted
+   `more` group; the thinking level kept on top, with `auto`; the provider's own compaction and a summary
+   without a self-check when it passes; cancelling one tool call; reads started from the stream and eager
+   tool input. Demo pending: the ledger's cache reads and rewrites on the installed app, a week before and
+   after.
 5. Ideas from Tern:
    - the phone stays quiet while the owner is at the computer, and approvals can be answered from the
      lock screen;
