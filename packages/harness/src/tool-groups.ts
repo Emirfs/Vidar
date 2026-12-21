@@ -5,13 +5,15 @@
  * `call_tool` runs one of its tools. The tool list and the system prompt therefore never change during a
  * session, which keeps the provider's prompt cache: changing either rewrites the whole cached conversation,
  * which costs far more than the schemas it saved (omp mounts its rarely-used tools as commands for the same
- * reason).
+ * reason). The main agent's seldom used core tools are a group of their own, `more` (ADR 0064).
  */
 import type { Message, ToolCall } from "@vidar/llm";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, stringArg } from "./tools.ts";
 
 export type ToolGroupName =
+  /** The main agent's seldom used core tools (toolset.ts, ADR 0064). */
+  | "more"
   | "devices"
   | "field"
   | "jira"
@@ -55,6 +57,11 @@ export function groupsUsed(messages: readonly Message[], groups: readonly ToolGr
 export const LOAD_TOOLS = "load_tools";
 export const CALL_TOOL = "call_tool";
 
+/** One tool's name, description and argument schema, as `load_tools` shows it and a bad call gets it back. */
+export function describeTool(tool: HarnessTool): string {
+  return `## ${tool.definition.name}\n${tool.definition.description}\nArguments (JSON schema): ${JSON.stringify(tool.definition.parameters)}`;
+}
+
 /** A group's rules and tool schemas as `load_tools` shows them. */
 function describeGroup(group: ToolGroup): string {
   return [
@@ -62,29 +69,35 @@ function describeGroup(group: ToolGroup): string {
     ...(group.rules.length > 0 ? ["", ...group.rules] : []),
     "",
     `Run them with ${CALL_TOOL}: {"tool": "<name>", "arguments": {…}}, the arguments as each schema below says.`,
-    ...group.tools.map(
-      (tool) =>
-        `\n## ${tool.definition.name}\n${tool.definition.description}\nArguments (JSON schema): ${JSON.stringify(tool.definition.parameters)}`,
-    ),
+    ...group.tools.map((tool) => `\n${describeTool(tool)}`),
   ].join("\n");
 }
 
-/** The tool that shows a mounted group. `offered` never changes during a session, so neither does its schema. */
+/**
+ * How a message of the loop asks for a call of `name` (a nudge, a reminder): by its own name when the tool is
+ * declared, through `call_tool` with `args` (JSON text) when it is mounted.
+ */
+export function callFor(name: string, args: string, mounted: boolean): string {
+  return mounted ? `${CALL_TOOL} with {"tool": "${name}", "arguments": ${args}}` : name;
+}
+
+/**
+ * The tool that shows a mounted group. `offered` never changes during a session, so neither does its schema.
+ * Its description names each group with a one-line summary only: the tools' names come with `load_tools`, or
+ * with the list a `call_tool` of an unknown name gets back (ADR 0064).
+ */
 export function loadToolsTool(offered: readonly ToolGroup[]): HarnessTool {
   const names = offered.map((group) => group.name);
   return {
     definition: {
       name: LOAD_TOOLS,
       description: [
-        `Show a group of tools that is not in your tool list: its rules and the schemas of its tools, which you then run with ${CALL_TOOL}. Load only what the request needs; a group's description stays in this conversation, so load it again only when it is no longer there. Groups:`,
-        ...offered.map(
-          (group) =>
-            `- ${group.name}: ${group.summary} (${group.tools.map((tool) => tool.definition.name).join(", ")})`,
-        ),
+        `Show a group of tools not in your tool list: its rules and its tools' schemas, to run with ${CALL_TOOL}. Load only what the request needs; a loaded group stays in this conversation, so load it again only when it is gone. A tool whose arguments you know runs with ${CALL_TOOL} at once; wrong arguments bring its schema back. Groups:`,
+        ...offered.map((group) => `- ${group.name}: ${group.summary}`),
       ].join("\n"),
       parameters: {
         type: "object",
-        properties: { group: { type: "string", enum: names } },
+        properties: { group: { type: "string" } },
         required: ["group"],
         additionalProperties: false,
       },
@@ -105,7 +118,8 @@ export function loadToolsTool(offered: readonly ToolGroup[]): HarnessTool {
 /**
  * The tool that runs a mounted tool. The loop unwraps a valid call before anything looks at it (`unwrapCall`),
  * so approvals, the advisor, the timeline and the result all see the tool it names; this tool's own `prepare`
- * only answers calls that name no known tool.
+ * only answers calls that name no known tool, with the names it knows. `tool` is a plain string, not an enum
+ * of every mounted name: that list would ride on every request (ADR 0064).
  */
 export function callToolTool(offered: readonly ToolGroup[]): HarnessTool {
   const names = offered.flatMap((group) => group.tools.map((tool) => tool.definition.name));
@@ -116,7 +130,7 @@ export function callToolTool(offered: readonly ToolGroup[]): HarnessTool {
       parameters: {
         type: "object",
         properties: {
-          tool: { type: "string", enum: names },
+          tool: { type: "string" },
           arguments: { type: "object", description: "The tool's arguments." },
         },
         required: ["tool"],

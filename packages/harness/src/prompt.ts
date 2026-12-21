@@ -92,21 +92,28 @@ function autonomyRules(mode: ApprovalMode): string[] {
       ];
 }
 
-/** Rules for the F10 tools, each only when the agent has that tool this turn. */
+/** Rules for the F10 tools in the tool list, each only when the agent has that tool this turn. */
 const FEATURE_RULES: Record<string, string> = {
   cd: "- When the work is in another project or folder, move there with the cd tool and go on; never ask the user to open or pick a folder for you.",
-  artifact:
-    "- When you make something self-contained the user will look at, run or reuse (a page or small app, a chart, an SVG, a long document, a diagram), show it with the artifact tool instead of pasting it into your answer.",
   notes:
     "- Keep what you must not lose in this session (the user's goal and preferences, decisions, key paths) in your notes with the notes tool. They survive summaries and rewinds; keep them short and current.",
-  rewind:
-    "- After a long exploration (many searches or file reads), call rewind alone with a report of what you found: the exploration is replaced by the report, which frees context. Put everything you still need in the report.",
   context_get:
     "- A part of the conversation named ctx:<id> was archived to save context, word for word; context_get brings it back when you need its details.",
-  handover:
-    "- When Vidar says the context is getting full, finish the current step, save notes and memory, and call handover: a new conversation goes on with the work, linked to this one.",
   memory:
     "- The memory tool keeps facts across sessions: recall when earlier sessions may know something useful, retain lasting facts (the user's preferences, project conventions) they should not have to repeat, forget what turned out wrong.",
+};
+
+/**
+ * Rules for the tools of the `more` group (toolset.ts, ADR 0064): the group's rules, so they are in the system
+ * prompt only when the group is declared and come with `load_tools` when it is mounted.
+ */
+export const MORE_RULES: Readonly<Record<string, string>> = {
+  artifact:
+    "- When you make something self-contained the user will look at, run or reuse (a page or small app, a chart, an SVG, a long document, a diagram), show it with the artifact tool instead of pasting it into your answer.",
+  rewind:
+    "- After a long exploration (many searches or file reads), call rewind alone with a report of what you found: the exploration is replaced by the report, which frees context. Put everything you still need in the report.",
+  handover:
+    "- When Vidar says the context is getting full, finish the current step, save notes and memory, and call handover: a new conversation goes on with the work, linked to this one.",
 };
 
 /** The profile in use this turn: its instructions, under a heading that names it. */

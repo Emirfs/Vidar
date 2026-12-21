@@ -11,6 +11,7 @@ import type {
 import {
   type Account,
   type AssistantMessage,
+  type AssistantMessageEvent,
   type Context,
   estimateContextTokens,
   estimateMessageTokens,
@@ -41,7 +42,7 @@ import { BOT_RULES, type BotAccess, botTools } from "./bots.ts";
 import { contextBreakdown } from "./breakdown.ts";
 import { CAD_RULES, type CadAccess, cadTools } from "./cad.ts";
 import { Checkpoints } from "./checkpoints.ts";
-import { codeTool } from "./code-mode.ts";
+import { CODE_TOOL, codeTool } from "./code-mode.ts";
 import {
   compactedMessages,
   compactionCut,
@@ -76,7 +77,7 @@ import { cdTool } from "./directory.ts";
 import { FIELD_RULES, type FieldAccess, fieldTools } from "./field.ts";
 import { changeTargets, DEFAULT_GATES, type GateSettings, NO_GATES, ResearchTrail } from "./gates.ts";
 import { GITHUB_RULES, type GithubAccess, githubTools } from "./github.ts";
-import { HANDOVER_NUDGE, type Handover, handoverThreshold, handoverTool } from "./handover.ts";
+import { type Handover, handoverNudge, handoverThreshold, handoverTool } from "./handover.ts";
 import { afterCall, beforeCall, type HookRule, loadHooks, pathRules, pathsOf, ruleNote } from "./hooks.ts";
 import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
 import { MAIL_RULES, type MailAccess, mailTools } from "./mail.ts";
@@ -102,6 +103,7 @@ import {
   dateOf,
   helperBrief,
   helperPrompt,
+  MORE_RULES,
   type PromptContext,
   profileKey,
   type ReminderParts,
@@ -117,7 +119,9 @@ import { TESTER_RULES, type TesterAccess, testerTools } from "./tester.ts";
 import { createTodo, renderTodo } from "./todo.ts";
 import {
   CALL_TOOL,
+  callFor,
   callToolTool,
+  describeTool,
   groupsUsed,
   LOAD_TOOLS,
   loadToolsTool,
@@ -126,7 +130,7 @@ import {
   unwrapCall,
 } from "./tool-groups.ts";
 import { askingFirst, type HarnessTool, needsApproval, type ToolContext, type ToolOutcome } from "./tools.ts";
-import { TOOLS } from "./toolset.ts";
+import { MORE_TOOLS, TOOLS } from "./toolset.ts";
 import { type TopicAccess, topicReminder, topicTool } from "./topic.ts";
 import type { AgentProfile, MemoryAccess, TurnControls } from "./turn.ts";
 import { UI_RULES, type UiAccess, uiTools } from "./ui.ts";
@@ -173,6 +177,14 @@ const SEQUENTIAL_READS: Record<string, true> = {
 };
 /** The result of a call the model planned before the user steered: it is not run. */
 export const SKIPPED_BY_STEER = "Skipped: the user sent a message.";
+/**
+ * The result of a call started while its answer streamed that turned out to change something (a read-tier
+ * tool may become a write when prepared), when that answer is not acted on: it is not run.
+ */
+const ANSWER_DROPPED = "Not run: the answer this call came in was not completed.";
+/** The advisor reviews writes and execs only: a read never has a blocker. */
+const NO_BLOCKERS: ReadonlyMap<string, string> = new Map();
+type ToolCallEnd = Extract<AssistantMessageEvent, { type: "toolcall_end" }>;
 /** The result of a call the user stopped while it ran (`AgentHandle.cancelTool`); the turn goes on. */
 export const CANCELLED_BY_USER =
   "Cancelled by the user while it ran. Do not count it as done; run it again only if it is still needed.";
@@ -535,11 +547,28 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function textOf(message: AssistantMessage): string {
+/** The text of `message`'s blocks from `from` on, before `to`. */
+function textOf(message: AssistantMessage, from = 0, to = message.content.length): string {
   return message.content
+    .slice(from, to)
     .flatMap((block) => (block.type === "text" ? [block.text] : []))
     .join("\n")
     .trim();
+}
+
+/**
+ * The call's arguments when they fit the tool's schema. Refused arguments of a mounted tool, whose schema is in
+ * no request, bring that schema with the refusal, so the next call fixes them in one step (ADR 0064).
+ */
+function checkedArguments(agent: Agent, tool: HarnessTool, call: ToolCall): Record<string, unknown> {
+  try {
+    return validateArguments(tool.definition, call);
+  } catch (error) {
+    if (!(error instanceof ToolError) || agent.tools.includes(tool)) throw error;
+    throw new ToolError(
+      `${error.message} Call it again with arguments that fit its schema:\n\n${describeTool(tool)}`,
+    );
+  }
 }
 
 /** The agent's tool of that name, declared or mounted. */
@@ -792,6 +821,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     };
   };
 
+  /**
+   * Calls started while their answer streamed (`runTurn`), each with what settles once that answer is whole:
+   * undefined when its calls go on, else the result a change among them gets instead of running.
+   */
+  const streamed = new WeakMap<ToolCall, Promise<string | undefined>>();
+
   /** `blocker`: the advisor's objection to this call, which then waits for the user whatever the mode. */
   const runTool = async (
     agent: Agent,
@@ -801,7 +836,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     blocker: string | undefined,
   ): Promise<ToolOutcome> => {
     try {
-      const args: Record<string, unknown> = validateArguments(tool.definition, call);
+      const args = checkedArguments(agent, tool, call);
       // The call's own signal: the session's (or its helper's) stop, and the user cancelling this call alone.
       const stopped = agent.signal ?? abort.signal;
       const cancel = new AbortController();
@@ -818,6 +853,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         prepared.permission === undefined ? outcome : { ...outcome, permission: prepared.permission };
       if (prepared.refusal !== undefined) return decided({ ok: false, output: prepared.refusal });
       if (planning() && tier !== "read") return { ok: false, output: PLAN_MODE_REFUSAL };
+      // A change waits for its whole answer, even one that started out as a read while that answer streamed.
+      const whole = tier === "read" ? undefined : streamed.get(call);
+      if (whole !== undefined) {
+        const dropped = await whole;
+        if (dropped !== undefined) return { ok: false, output: dropped };
+      }
       // The owner's rules before the call (`hooks.ts`): a deny refuses it, an ask makes it wait for approval.
       const rules = beforeCall(hookRules, name, args);
       if (rules.deny !== undefined)
@@ -1053,6 +1094,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     onFirst: () => void,
     /** Each piece of the answer's text and of its calls' arguments, as written. */
     onPiece?: (piece: string) => void,
+    /** Each tool call once the model finished writing it, before the answer ends. */
+    onCallEnd?: (event: ToolCallEnd) => void,
   ): Promise<void> => {
     const prefix = agent.name === undefined ? "" : `[${agent.name}] `;
     let pending = "";
@@ -1069,7 +1112,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         if (event.type !== "start") onFirst();
         if (event.type === "text_delta" || event.type === "toolcall_delta") onPiece?.(event.delta);
         if (event.type === "text_delta" || event.type === "thinking_delta") pending += event.delta;
-        else if (event.type === "toolcall_end") pending += `\n[tool call: ${event.toolCall.name}]\n`;
+        else if (event.type === "toolcall_end") {
+          pending += `\n[tool call: ${event.toolCall.name}]\n`;
+          onCallEnd?.(event);
+        }
         if (live && event.type === "text_delta") {
           liveText += event.delta;
           sink.delta?.(event.delta);
@@ -1117,7 +1163,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
    * marks the main agent's answer, whose text streams to the sink. With `onOverflow`, a refusal for being
    * too long for the context window goes there instead of being reported: the caller shortens and retries.
    * `quiet`: a call in the background whose failure is not reported (its caller falls back on its own) and
-   * which leaves the reason for the next model change to the agent's own next call.
+   * which leaves the reason for the next model change to the agent's own next call. `onCallEnd` hears each
+   * tool call as soon as it is written, unless a `stream` rule watches this answer: one that stops it would
+   * leave calls already started from an answer that is thrown away.
    */
   const callModel = async (
     agent: Agent,
@@ -1125,6 +1173,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     live = false,
     onOverflow?: (error: string) => void,
     quiet = false,
+    onCallEnd?: (event: ToolCallEnd) => void,
   ): Promise<AssistantMessage | undefined> => {
     const switches: string[] = [];
     const signal = agent.signal ?? abort.signal;
@@ -1191,6 +1240,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           firstAt ??= Date.now();
         },
         onPiece,
+        watched.length === 0 ? onCallEnd : undefined,
       );
       // The abort wins even if the provider ignores the signal, so stop() never waits on the network.
       message = await Promise.race([call.result(), aborted, stopped]);
@@ -1627,7 +1677,17 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     if (all || next.mode !== told.mode) parts.mode = mode;
     if ((next.profile ?? "") !== (told.profile ?? "") || (all && profile !== undefined))
       parts.profile = profile ?? null;
-    const topic = options.topic && session.topic ? topicReminder(session.topic) : undefined;
+    const topic =
+      options.topic && session.topic
+        ? topicReminder(
+            session.topic,
+            callFor(
+              "chat_topic",
+              '{"topic": "…"}',
+              !main.tools.some((tool) => tool.definition.name === "chat_topic"),
+            ),
+          )
+        : undefined;
     if (topic !== undefined) parts.topic = topic;
     return { text: contextReminder(parts), told: next };
   };
@@ -1777,7 +1837,41 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const onOverflow = (error: string): void => {
         overflow = error;
       };
-      let message = await callModel(agent, requestOf(agent), live, onOverflow);
+      // The answer's leading reads start as soon as each call is written, before the answer ends; every
+      // other call waits for the whole answer, as before. Results still go back in the model's order.
+      const early = new Map<string, Promise<ToolResultMessage>>();
+      const answer = Promise.withResolvers<string | undefined>();
+      /** Text of the answer's blocks before this one went to the timeline already, ahead of its calls. */
+      let spoken = 0;
+      let streaming = true;
+      const startEarly = (event: ToolCallEnd): void => {
+        if (!streaming || halted() || (agent.name === undefined && steering.length > 0)) return;
+        // A helper's last budgeted call: its calls are refused once the answer is in (HELPER_BUDGET_SPENT).
+        if (agent.callsLeft !== undefined && agent.callsLeft <= 1) return;
+        // Only a run of reads at the start: a read after a change must see what the change did.
+        const before = event.partial.content.slice(0, event.contentIndex);
+        if (before.some((block) => block.type === "toolCall" && !early.has(block.id))) return;
+        if (event.toolCall.argumentsError !== undefined) return;
+        const call = unwrapCall(event.toolCall, (name) => toolOf(agent, name) !== undefined);
+        // A program's own calls may change anything (code mode): it waits like a change.
+        if (call.name === CODE_TOOL || !concurrent(agent, call, NO_BLOCKERS)) return;
+        if (early.size === 0 && agent.name === undefined) {
+          // What the model said before its first call stays in front of that call on the timeline.
+          const said = textOf(event.partial, 0, event.contentIndex);
+          if (said !== "") emit({ kind: "message", role: "assistant", text: said });
+          spoken = event.contentIndex;
+        }
+        streamed.set(call, answer.promise);
+        early.set(call.id, executeToolCall(agent, call, undefined, undefined));
+      };
+      /** The answer is not acted on: calls already started end first, a change among them refused. */
+      const dropEarly = async (): Promise<void> => {
+        answer.resolve(halted() ? stoppedOutput() : ANSWER_DROPPED);
+        await Promise.allSettled(early.values());
+      };
+      let message = await callModel(agent, requestOf(agent), live, onOverflow, false, startEarly);
+      // From here the loop runs the answer's calls itself; a late stream event starts nothing more.
+      streaming = false;
       if (overflow !== undefined && !halted()) {
         // Refused as too long: old results to the archive, else a summary, then the same call once more.
         const window = await contextWindow();
@@ -1795,6 +1889,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         }
       }
       if (message === undefined) {
+        await dropEarly();
         // A `stream` rule stopped the answer while it was written: it is thrown away and asked again with
         // the rule in front. Each rule does this once per turn, so it cannot loop.
         const caught = agent.caughtBy;
@@ -1820,10 +1915,14 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       agent.measured = tokens > 0 ? { tokens, after: message } : undefined;
       const text = textOf(message);
       // A helper's text goes back to the agent that started it, not to the user.
-      if (text !== "" && agent.name === undefined) emit({ kind: "message", role: "assistant", text });
+      const unsaid = spoken === 0 ? text : textOf(message, spoken);
+      if (unsaid !== "" && agent.name === undefined)
+        emit({ kind: "message", role: "assistant", text: unsaid });
       // Partial output is visible to the user in the main conversation, never a completed prerequisite.
-      if (!live && message.stopReason === "length")
+      if (!live && message.stopReason === "length") {
+        await dropEarly();
         throw new Error("The helper hit its output limit before completing the assignment.");
+      }
       // A call_tool call runs as the mounted tool it names, so every check below sees that tool (ADR 0028).
       const toolCalls = message.content
         .filter((block): block is ToolCall => block.type === "toolCall")
@@ -1869,12 +1968,20 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         return text;
       }
       const blockers = await consultAdvisor(agent, toolCalls);
-      if (halted()) return undefined;
+      if (halted()) {
+        await dropEarly();
+        return undefined;
+      }
+      answer.resolve(steerable && steering.length > 0 ? SKIPPED_BY_STEER : undefined);
       for (let index = 0; index < toolCalls.length; ) {
         if (steerable && steering.length > 0) {
           // The user spoke after the model planned these calls: they do not run, the model reads it first.
+          // A call already started from the stream keeps its real result.
           for (const call of toolCalls.slice(index)) {
-            keep(agent, await executeToolCall(agent, call, undefined, SKIPPED_BY_STEER));
+            keep(
+              agent,
+              await (early.get(call.id) ?? executeToolCall(agent, call, undefined, SKIPPED_BY_STEER)),
+            );
           }
           break;
         }
@@ -1897,21 +2004,23 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         const batch = toolCalls.slice(index, end);
         index = end;
         const results = await Promise.all(
-          batch.map((call) =>
-            executeToolCall(
-              agent,
-              call,
-              blockers.get(call.id),
-              // The call the model was writing when the output limit cut it has incomplete arguments.
-              cut && call === toolCalls.at(-1)
-                ? CUT_CALL
-                : spent
-                  ? HELPER_BUDGET_SPENT
-                  : // Folding the turn would also fold away the results of calls made next to it.
-                    call.name === "rewind" && toolCalls.length > 1
-                    ? "Call rewind alone, in a message with no other tool calls."
-                    : undefined,
-            ),
+          batch.map(
+            (call) =>
+              early.get(call.id) ??
+              executeToolCall(
+                agent,
+                call,
+                blockers.get(call.id),
+                // The call the model was writing when the output limit cut it has incomplete arguments.
+                cut && call === toolCalls.at(-1)
+                  ? CUT_CALL
+                  : spent
+                    ? HELPER_BUDGET_SPENT
+                    : // Folding the turn would also fold away the results of calls made next to it.
+                      call.name === "rewind" && toolCalls.length > 1
+                      ? "Call rewind alone, in a message with no other tool calls."
+                      : undefined,
+              ),
           ),
         );
         // Results go back in the order the model asked for them, whichever finished first.
@@ -1964,7 +2073,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       if (steerable && session.handover && !handoverAsked && !handedOver && rewound === undefined) {
         if (tokens > handoverThreshold(await contextWindow())) {
           handoverAsked = true;
-          keep(agent, { role: "user", content: HANDOVER_NUDGE, timestamp: Date.now() });
+          const mounted = !main.tools.some((tool) => tool.definition.name === "handover");
+          const call = callFor("handover", '{"text": "…"}', mounted);
+          keep(agent, { role: "user", content: handoverNudge(call), timestamp: Date.now() });
         }
       }
     }
@@ -2171,10 +2282,62 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     ].join("\n");
   };
 
+  /** Every core tool of the main agent, in the order the model sees them. */
+  const allCore: readonly HarnessTool[] = consulting
+    ? // An answering session gets read/search tools only: never a consult tool, so it cannot ask in turn.
+      TOOLS.filter((tool) => CONSULT_TOOLS.includes(tool.definition.name))
+    : [
+        ...TOOLS,
+        todo.tool,
+        artifactTool(emit),
+        cdTool({
+          get: () => cwd,
+          set(path) {
+            cwd = path;
+            // The next user message's context reminder names the new folder with its rules and skills.
+            promptContext = undefined;
+            sink.conversation?.({ kind: "directory", cwd: path });
+          },
+        }),
+        askTool(askQuestion),
+        taskTool(runHelper, emit),
+        codeTool({ call: scriptCall }),
+        loadSkill,
+        notesTool(notebook),
+        contextGetTool(archive),
+        ...(session.handover
+          ? [
+              handoverTool(
+                session.handover,
+                () => notebookText,
+                () => {
+                  handedOver = true;
+                },
+              ),
+            ]
+          : []),
+        rewindTool((report) => {
+          rewindReport = report;
+        }),
+        ...(session.memory ? [memoryTool(session.memory)] : []),
+        ...(session.topic ? [topicTool(session.topic)] : []),
+      ];
+  /** The seldom used core tools: the `more` group (ADR 0064). An answering session has no groups. */
+  const seldom = consulting ? [] : allCore.filter((tool) => Object.hasOwn(MORE_TOOLS, tool.definition.name));
   /** Tool groups the session may use besides its core tools (ADR 0028), in a fixed order. */
   const groups: readonly ToolGroup[] = consulting
     ? []
     : [
+        ...(seldom.length > 0
+          ? [
+              group(
+                "more",
+                `core tools used less often: ${seldom.map((tool) => MORE_TOOLS[tool.definition.name]).join(", ")}`,
+                seldom,
+                seldom.flatMap((tool) => MORE_RULES[tool.definition.name] ?? []),
+              ),
+            ]
+          : []),
         ...(session.devices
           ? [
               group(
@@ -2310,47 +2473,11 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   );
   const mountedGroups = groups.filter(({ name }) => !declared.has(name));
   const onDemand = mountedGroups.length > 0;
-  /** Every core tool of the main agent; declared groups join them (`mainTools`), a profile may narrow them. */
-  const coreTools: readonly HarnessTool[] = consulting
-    ? // An answering session gets read/search tools only: never a consult tool, so it cannot ask in turn.
-      TOOLS.filter((tool) => CONSULT_TOOLS.includes(tool.definition.name))
-    : [
-        ...TOOLS,
-        todo.tool,
-        artifactTool(emit),
-        cdTool({
-          get: () => cwd,
-          set(path) {
-            cwd = path;
-            // The next user message's context reminder names the new folder with its rules and skills.
-            promptContext = undefined;
-            sink.conversation?.({ kind: "directory", cwd: path });
-          },
-        }),
-        askTool(askQuestion),
-        taskTool(runHelper, emit),
-        codeTool({ call: scriptCall }),
-        loadSkill,
-        notesTool(notebook),
-        contextGetTool(archive),
-        ...(session.handover
-          ? [
-              handoverTool(
-                session.handover,
-                () => notebookText,
-                () => {
-                  handedOver = true;
-                },
-              ),
-            ]
-          : []),
-        rewindTool((report) => {
-          rewindReport = report;
-        }),
-        ...(session.memory ? [memoryTool(session.memory)] : []),
-        ...(session.topic ? [topicTool(session.topic)] : []),
-        ...(onDemand ? [loadToolsTool(mountedGroups), callToolTool(mountedGroups)] : []),
-      ];
+  /** The core tools in the tool list; declared groups join them (`mainTools`), a profile may narrow them. */
+  const coreTools: readonly HarnessTool[] = [
+    ...allCore.filter((tool) => !seldom.includes(tool)),
+    ...(onDemand ? [loadToolsTool(mountedGroups), callToolTool(mountedGroups)] : []),
+  ];
   const mainTools: readonly HarnessTool[] = [
     ...coreTools,
     ...groups.flatMap((entry) => (declared.has(entry.name) ? entry.tools : [])),
