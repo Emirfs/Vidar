@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AssistantMessage, CallRequest } from "@vidar/llm";
+import type { AssistantMessage, CallRequest, ToolResultMessage } from "@vidar/llm";
+import { scriptedAnswer, toolCallBlock } from "@vidar/llm/testing";
 import { type AccountView, DEFAULT_PREFERENCES, OWNER_USER_ID } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
@@ -217,6 +218,61 @@ test("members see only their own chats and runs; approvals are answered only by 
   expect(await local.request({ type: "run_remove", runIds: [runId] })).toMatchObject({ ok: true });
   await local.next("state", (s) => !s.state.runs.some((r) => r.id === runId));
 });
+
+test("one running tool call is stopped by whoever may stop the turn, and the turn goes on", async () => {
+  const { invite } = await team();
+  const ana = await invite("Ana", "member");
+  const bo = await invite("Bo", "member");
+  const cy = await invite("Cy", "viewer");
+  const wait = process.platform === "win32" ? "Start-Sleep -Seconds 60" : "sleep 60";
+  model.script.push(
+    scriptedAnswer(toolCallBlock("shell", { command: wait }, { id: "slow" })),
+    scriptedAnswer("Carried on."),
+  );
+  const chatId = (
+    await ana.client.request({
+      type: "chat_create",
+      model: "fake/echo-1",
+      text: "Wait a minute",
+      controls: { approvals: "yolo" },
+    })
+  ).createdId as string;
+  await ana.client.next(
+    "chat_message",
+    (m) => m.chatId === chatId && m.message.event?.kind === "tool_call" && m.message.event.callId === "slow",
+  );
+  const cancel = { type: "chat_tool_cancel", chatId, callId: "slow" };
+  expect(await bo.client.request(cancel)).toMatchObject({ ok: false, error: "This chat is someone else's." });
+  expect(await cy.client.request(cancel)).toMatchObject({
+    ok: false,
+    error: "Viewers can look at the workspace but not change it.",
+  });
+  // The command starts once the call is prepared; until then there is nothing running to cancel. Each
+  // round trip lets the service go on, so asking again is the wait.
+  let ack = await ana.client.request(cancel);
+  for (let tries = 0; !ack.ok && tries < 1000; tries++) ack = await ana.client.request(cancel);
+  expect(ack).toMatchObject({ ok: true });
+  const result = await ana.client.next(
+    "chat_message",
+    (m) => m.chatId === chatId && m.message.event?.kind === "tool_result",
+  );
+  expect(result.message.event).toMatchObject({ callId: "slow", ok: false, cancelled: true });
+  await ana.client.next("chat_message", (m) => m.chatId === chatId && m.message.text === "Carried on.");
+  const sent = model.calls
+    .at(-1)
+    ?.context.messages.find(
+      (message): message is ToolResultMessage =>
+        message.role === "toolResult" && message.toolCallId === "slow",
+    );
+  expect(sent?.isError).toBe(true);
+  expect(sent?.content).toEqual([
+    expect.objectContaining({ text: expect.stringContaining("Cancelled by the user") }),
+  ]);
+  expect(await ana.client.request(cancel)).toMatchObject({
+    ok: false,
+    error: "This tool call is no longer running.",
+  });
+}, 30_000);
 
 test("the board is shared: anyone sees every task, only its creator and assignee change it", async () => {
   const { local, invite } = await team();

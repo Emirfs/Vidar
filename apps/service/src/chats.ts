@@ -319,6 +319,12 @@ export class ChatManager {
     this.listener.changed();
   }
 
+  /** Stops one running tool call of the chat's turn; the turn goes on (`chat_tool_cancel`). */
+  cancelTool(chatId: string, callId: string): void {
+    if (this.#sessions.get(chatId)?.handle.cancelTool(callId) !== true)
+      throw new RequestError("This tool call is no longer running.");
+  }
+
   answer(chatId: string, approvalId: string, decision: ApprovalDecision): void {
     const session = this.#sessions.get(chatId);
     if (!session?.pending.has(approvalId)) throw new RequestError("This approval was already answered.");

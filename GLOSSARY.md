@@ -221,6 +221,10 @@ _Avoid_: interrupt (Stop ends the turn), inject
 A queued message that waits for the turn to end and then starts the next one. Alt+Enter while the agent works.
 _Avoid_: next prompt
 
+**Cancelled call**:
+A tool call the user stopped alone while it ran (the stop under a running call in the turn's fold): it ends, the model reads that it was cancelled and not done, and the turn goes on. Only Vidar's own agent; whoever may stop the turn may cancel a call.
+_Avoid_: skipped (a call a steer kept from starting), stop (ends the whole turn), killed
+
 **Tier**:
 What a tool call can do, as omp grades it: read (changes nothing), write (changes files, in any folder), exec (runs code or acts beyond files: shell, devices, Jira).
 _Avoid_: risk level, permission level

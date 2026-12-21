@@ -292,6 +292,13 @@ export const MainRunStop = z.object({
   requestId: z.string(),
   runId: z.string(),
 });
+/** Stops one running tool call of the run's turn there (`run_tool_cancel`). */
+export const MainRunToolCancel = z.object({
+  type: z.literal("run_tool_cancel"),
+  requestId: z.string(),
+  runId: z.string(),
+  callId: z.string(),
+});
 /** The main computer's folders this worker may consult; sent after `welcome` and whenever they change. */
 export const MainConsultable = z.object({ type: z.literal("consultable"), folders: z.array(MachineFolder) });
 /**
@@ -323,6 +330,7 @@ export const MainToWorker = z.discriminatedUnion("type", [
   MainRunReply,
   MainRunUndo,
   MainRunStop,
+  MainRunToolCancel,
   MainConsultable,
   MainTaskable,
   MainPeerTaskResult,

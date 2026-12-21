@@ -1,9 +1,10 @@
 /**
  * An agent's turn as the thread shows it (`foldTurn` in `turnFold.ts`): one fold for its thoughts with how long
  * it thought, one fold for its tool calls with a verb, an input and a time per step (edits as a card with a
- * short diff), what it answered, a line for each write to Jira with its way back, and chips for the files it
- * changed (a click opens the file's diff in the right panel's changes view). The same in a chat's thread and a
- * run's. Styled in `styles/thread.css` and `styles/jira-writes.css`.
+ * short diff; a running call of Vidar's own engine with a stop of its own), what it answered, a line for each
+ * write to Jira with its way back, and chips for the files it changed (a click opens the file's diff in the
+ * right panel's changes view). The same in a chat's thread and a run's. Styled in `styles/thread.css` and
+ * `styles/jira-writes.css`.
  */
 import { type RunEvent, toolInputLine } from "@vidar/protocol";
 import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
@@ -11,7 +12,7 @@ import { relativeTo } from "./changes.ts";
 import { openConversationView } from "./conversationViews.ts";
 import { chatFace, Face } from "./Face.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
-import { ChevronIcon, DocIcon } from "./icons.tsx";
+import { ChevronIcon, DocIcon, StopIcon } from "./icons.tsx";
 import { JIRA_WRITE_TOOLS } from "./jira.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { atRest, type CardHost, type EventIndex, summaryOf } from "./RunView.tsx";
@@ -147,14 +148,55 @@ function StepEnd({ state, ms }: { state: string; ms: number | undefined }) {
         </span>
       )}
       {state === "failed" && <span className="turn-failed">{t("failed")}</span>}
+      {state === "cancelled" && <span className="turn-cancelled">{t("cancelled")}</span>}
       {ms !== undefined && <span>{spanText(ms)}</span>}
     </span>
   );
 }
 
 function stepState(step: Extract<TurnStep<unknown>, { kind: "call" }>, live: boolean): string {
-  if (step.result) return step.result.ok ? "done" : "failed";
+  if (step.result) return step.result.cancelled ? "cancelled" : step.result.ok ? "done" : "failed";
   return live ? "running" : "stopped";
+}
+
+/**
+ * Whether a running call can be stopped alone: Vidar's own engine runs it (every chat, a run of that engine)
+ * and it does not wait on an approval, whose card answers it instead.
+ */
+function stoppable(host: CardHost, callId: string): boolean {
+  if (host.kind === "run" && host.run.engine !== "vidar") return false;
+  return !summaryOf(host).pendingApprovals.some((pending) => pending.approvalId === callId);
+}
+
+/** Stops one running call (`run_tool_cancel`, `chat_tool_cancel`); the model reads it was cancelled and goes on. */
+function StopCall({ host, callId }: { host: CardHost; callId: string }) {
+  const { request } = useStore();
+  const stop = useAction(() =>
+    request(
+      host.kind === "run"
+        ? { type: "run_tool_cancel", runId: host.run.id, callId }
+        : { type: "chat_tool_cancel", chatId: host.chat.id, callId },
+    ),
+  );
+  return (
+    <div className="turn-step-stop">
+      <button
+        type="button"
+        className="button button-secondary button-small"
+        title={t("Stops this call alone; the turn goes on")}
+        disabled={stop.busy}
+        onClick={() => void stop.trigger()}
+      >
+        <StopIcon />
+        {t("Stop this call")}
+      </button>
+      {stop.error && (
+        <span className="inline-error" role="alert">
+          {stop.error}
+        </span>
+      )}
+    </div>
+  );
 }
 
 /** How the engine decided a shell command needed the owner (`tool_result.permission`), when a rule or a class did. */
@@ -166,13 +208,24 @@ const PERMISSION: Readonly<Record<string, string>> = {
   deny: msg("Your command rule refused it"),
 };
 
-/** One tool call as a row of the fold: verb, input, time; it opens to the call's output. */
-function ToolStep({ step, live }: { step: Extract<TurnStep<unknown>, { kind: "call" }>; live: boolean }) {
+/**
+ * One tool call as a row of the fold: verb, input, time; it opens to the call's output. While it runs it can
+ * be stopped alone.
+ */
+function ToolStep({
+  step,
+  live,
+  host,
+}: {
+  step: Extract<TurnStep<unknown>, { kind: "call" }>;
+  live: boolean;
+  host: CardHost;
+}) {
   const { call, result } = step;
   const kind = toolKind(call.name);
   const state = stepState(step, live);
   const input = toolInputLine(call.input);
-  const reason = result && !result.ok ? failureReason(result.output) : undefined;
+  const reason = result && !result.ok && !result.cancelled ? failureReason(result.output) : undefined;
   const verb = VERB[kind];
   return (
     <li className="turn-step" data-kind={kind} data-state={state}>
@@ -192,6 +245,7 @@ function ToolStep({ step, live }: { step: Extract<TurnStep<unknown>, { kind: "ca
         )}
         <pre className="turn-step-output">{result?.output || t("No output yet.")}</pre>
       </details>
+      {state === "running" && stoppable(host, call.callId) && <StopCall host={host} callId={call.callId} />}
       {reason && (
         <span className="turn-step-reason" title={reason}>
           {reason}
@@ -260,11 +314,13 @@ function EditStep({
 /** The tool fold: how many calls and how long, opening to one row per step. */
 function ToolFold<T>({
   turn,
+  host,
   open,
   face,
   onFile,
 }: {
   turn: Turn<T>;
+  host: CardHost;
   open: boolean;
   face: ReactNode;
   onFile: (path: string) => void;
@@ -293,7 +349,7 @@ function ToolFold<T>({
             ) : toolKind(step.call.name) === "edit" ? (
               <EditStep key={step.call.callId} step={step} live={turn.live} onFile={onFile} />
             ) : (
-              <ToolStep key={step.call.callId} step={step} live={turn.live} />
+              <ToolStep key={step.call.callId} step={step} live={turn.live} host={host} />
             ),
           )}
         </ol>
@@ -428,7 +484,7 @@ export function AgentTurn<T>({
         <ThinkFold thoughts={turn.thoughts} ms={turn.thinkingMs} open={open || mode === "open"} face={slot} />
       )}
       {turn.steps.length > 0 && (
-        <ToolFold turn={turn} open={open} face={thinks ? null : slot} onFile={onFile} />
+        <ToolFold turn={turn} host={host} open={open} face={thinks ? null : slot} onFile={onFile} />
       )}
       {turn.steps.map((step) =>
         step.kind === "call" && step.result?.ok && jiraWriteOf(step.call) ? (
