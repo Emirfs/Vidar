@@ -559,7 +559,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   const notices: string[] = [];
   /** The working directory: where the session started, until the `cd` tool moves it. */
   let cwd = session.cwd;
-  const checkpoints = new Checkpoints(session.cwd);
+  // Written to disk under the session's id when the service set a snapshot folder (`setSnapshotRoot`).
+  const checkpoints = new Checkpoints(session.cwd, session.sessionId);
   const toolContext: ToolContext = {
     get root() {
       return cwd;
@@ -2278,6 +2279,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         keep(main, { role: "user", content: userContent(content, next.attachments), timestamp: Date.now() });
         main.compactStuck = undefined;
         try {
+          // The folder's picture as the turn starts: its checkpoint then sees the shell's changes too.
+          await checkpoints.beginTurn(cwd);
           await runTurn(main);
           // The plan as this message left it, with proof or reason per step: the turn's report (ADR 0041 §4).
           // In plan mode the plan is a proposal the owner approves (ADR 0041 §3).

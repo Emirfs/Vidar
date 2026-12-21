@@ -512,7 +512,7 @@ Something the agent asks the user mid-run, with options to click; the run waits 
 Several questions the agent asks in one `ask` call. They show as one card with a separate answer for each, sent together; the agent goes on once every one is answered. Gateways and calls ask them one by one, numbered ("question 2 of 3").
 
 **Checkpoint**:
-The files one turn changed, with their content from before and the lines added and removed in each, so the turn can be undone.
+The files one turn changed, with their content from before and the lines added and removed in each, so the turn can be undone. Kept on disk per conversation, so it can be undone after a restart too; in the working folder it holds what the shell changed as well (ADR 0055).
 _Avoid_: snapshot, backup
 
 **Step timing**:
@@ -522,6 +522,10 @@ _Avoid_: latency log, profiling
 **Eval set**:
 Small tasks of the kinds of work done in this repository, each in a project of its own with a check that passes or fails, run on Vidar's own loop to show what a change to the loop gains or loses. A **variant** is one setting of the loop (a model, a profile, a switch) the set runs on; two variants run side by side make an A/B comparison.
 _Avoid_: benchmark (for this set), test suite
+
+**Shadow repository**:
+A git object store of Vidar's own under the service's data folder, one per working folder, that pictures the folder's files at each turn's start and end so a checkpoint sees every change. It never touches the folder's own `.git`, and works in folders without one.
+_Avoid_: backup repo, hidden repo, snapshot repo
 
 **Helper agent**:
 A short-lived agent the run's agent starts with the `task` tool for one self-contained job; read-only unless allowed to write.
