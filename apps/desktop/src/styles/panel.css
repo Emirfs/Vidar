@@ -1,14 +1,9 @@
 /* ==========================================================================================================
- * The focused conversation's tabs in the right panel (`ConversationPanel.tsx`), after the approved Birleşik
- * design: Changes (`ChangesTab.tsx`: a row per file, the open one's diff, Undo and Commit at the foot),
- * Document (`Artifacts.tsx` `ArtifactPanel`, with its v1 v2 v3 switch) and Plan (`WorkflowPanel.tsx`).
+ * A conversation's views in the right panel (`ConversationPanel.tsx`), after the approved Birleşik design:
+ * its changes (`ChangesTab.tsx`: a row per file, the open one's diff, Undo and Commit at the foot), its
+ * document (`Artifacts.tsx` `ArtifactPanel`, with its v1 v2 v3 switch) and its flow (`WorkflowPanel.tsx`).
  * Imported after shell.css and before look.css, so the glass look still re-points the tokens used here.
  * ======================================================================================================== */
-
-/* A conversation's tab gets more room than Home's cards. */
-.pane.right-panel:not([data-tab="home"]) {
-  flex-basis: 470px;
-}
 
 .right-panel-body > :is(.changes, .artifact-panel, .flow-panel) {
   flex: 1;

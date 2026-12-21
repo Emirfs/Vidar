@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -1177,6 +1178,73 @@ test("a chat's agent reads freely, writes after approval, undoes the turn, and r
   expect(calls.at(-1)?.context.systemPrompt).toContain(realpathSync.native(folder));
   later.close();
 });
+
+test("a chat's checkpoint is still undoable after a restart, and the shell's changes are in it", async () => {
+  const folder = join(dir, "kept");
+  mkdirSync(folder);
+  writeFileSync(join(folder, "note.txt"), "alpha\n");
+  const shell =
+    process.platform === "win32" ? "Set-Content -Path made.txt -Value made" : "echo made > made.txt";
+  script.push(
+    scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "alpha\n" }, { id: "w1" })),
+    scriptedAnswer("Wrote out.txt."),
+    scriptedAnswer(toolCallBlock("shell", { command: shell }, { id: "s1" })),
+    scriptedAnswer("Made it."),
+  );
+  // This test's service writes checkpoints to disk; the others keep them in memory.
+  const withSnapshots = () => startTestService(db, dir, { calls, script }, { snapshots: true }).service;
+  await service.stop();
+  service = withSnapshots();
+  const client = await connect();
+  client.send(hello);
+  const created = await client.request({
+    type: "chat_create",
+    model: "fake/echo-1",
+    cwd: folder,
+    text: "Copy note.txt to out.txt",
+    controls: { approvals: "yolo" },
+  });
+  const chatId = created.createdId as string;
+  const first = await client.next(
+    "state",
+    (s) => (s.state.chats.find((c) => c.id === chatId)?.undoable.length ?? 0) > 0,
+  );
+  const [written] = first.state.chats.find((c) => c.id === chatId)?.undoable ?? [];
+  // The folder's first picture is taken in the background; the next turn's checkpoint sees the shell.
+  const repos = join(dir, "data", "snapshots", "repos");
+  const pictured = () =>
+    existsSync(repos) && readdirSync(repos).some((repo) => existsSync(join(repos, repo, "index")));
+  for (let tries = 0; !pictured(); tries++) {
+    if (tries > 400) throw new Error("the folder was never pictured");
+    await Bun.sleep(25);
+  }
+  await Bun.sleep(100);
+  await client.request({ type: "chat_send", chatId, text: "Make made.txt", controls: { approvals: "yolo" } });
+  const second = await client.next(
+    "state",
+    (s) => (s.state.chats.find((c) => c.id === chatId)?.undoable.length ?? 0) > 1,
+  );
+  const [, made] = second.state.chats.find((c) => c.id === chatId)?.undoable ?? [];
+  expect(existsSync(join(folder, "made.txt"))).toBe(true);
+  client.close();
+
+  await service.stop();
+  service = withSnapshots();
+  const later = await connect();
+  later.send(hello);
+  // No agent runs for the chat yet; its checkpoints come from disk.
+  expect((await later.next("state")).state.chats.find((c) => c.id === chatId)?.undoable).toEqual([
+    written as string,
+    made as string,
+  ]);
+  expect(await later.request({ type: "chat_undo", chatId, checkpointId: written as string })).toMatchObject({
+    ok: true,
+  });
+  expect(existsSync(join(folder, "made.txt"))).toBe(false);
+  expect(existsSync(join(folder, "out.txt"))).toBe(false);
+  expect(readFileSync(join(folder, "note.txt"), "utf8")).toBe("alpha\n");
+  later.close();
+}, 30_000);
 
 test("a chat forks at an answer or before a message of yours, and the fork's agent goes on from there", async () => {
   script.push(

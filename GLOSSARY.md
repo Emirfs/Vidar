@@ -119,20 +119,20 @@ One page of the workspace, holding one or more panes. The tab strip at the top n
 _Avoid_: window, workspace
 
 **Right panel**:
-The column at the right of the panes, one per window (`RightPanel.tsx`): Home's compact cards with the usage bars at their foot, ⤢ to open the Home board (as the rail's Home does), ✕ or Ctrl+. to close it. After Home come the focused conversation's tabs, each there only while it has something to show and closable: Changes, Document and Plan. While the Home board is on screen the Home tab is left out, and with no other tab the panel stays away until the board goes. On a phone it is a sheet over the chat.
-_Avoid_: side column (the conversation's own column it replaced), inspector, drawer
+The viewer at the right of the panes, one per window (`RightPanel.tsx`, its store `panelViews.ts`). It is on screen only while a view is open in it: a conversation's changes, document or flow, a Markdown file, the Crew page's conversation or chosen bot, the GitHub board's selected pull request, a bot's week on the Usage page. Whoever owns a view offers it while it is on screen, and a chip, a card or a button opens it. ✕ closes it; Ctrl+. and the tab strip's right-panel button hide it and bring it back. Nothing in it is fixed and nothing is kept across restarts; a view closes when its owner leaves the screen. On a phone it is a sheet over the chat.
+_Avoid_: side column (the conversation's own column it replaced), inspector, drawer, tab (it has none)
 
 **Pane back**:
 A pane's way back, like a browser's (`paneHistory.ts`): the ← at the left of its header, Ctrl+[ (the `back` shortcut) or the mouse's back button. It first undoes the page's own step (an open Jira issue closes back to the board), else shows the view the pane showed before, scrolled where it was left. Kept in memory per window, not in the layout.
 _Avoid_: history (the browser's), undo
 
-**Changes tab**:
-The right panel's tab with the files the focused conversation's agent changed and did not undo (`ChangesTab.tsx`): a row per file with its line counts, the open one's diff built from the edit tools' input, and at its foot the project's branch, Undo (back to before the conversation's first kept turn) and Commit (when the folder is in a project). A file chip opens it on that file.
-_Avoid_: diff view, Files tab
+**Changes view**:
+The right panel's view of the files a conversation's agent changed and did not undo (`ChangesTab.tsx`): a row per file with its line counts, the open one's diff built from the edit tools' input, and at its foot the project's branch, Undo (back to before the conversation's first kept turn) and Commit (when the folder is in a project). It is not there until asked for: a file chip opens it on that file.
+_Avoid_: diff view, Files tab, Changes tab (its old name; the right panel has no tabs)
 
-**Document tab**:
-The right panel's tab with the focused conversation's artifacts (`ArtifactPanel`): the one picked, or the latest made, with its versions as v1 v2 v3. An artifact card in the thread opens it on that version; a new artifact opens it on itself.
-_Avoid_: artifact panel, side column
+**Document view**:
+The right panel's view of a conversation's artifacts (`ArtifactPanel`): the one picked, or the latest made, with its title, Preview or Code, its versions as v1 v2 v3, copy, download and ✕ in one head. An artifact card in the thread opens it on that version; a new artifact arriving in the focused conversation opens it on itself.
+_Avoid_: artifact panel, side column, Document tab (its old name; the right panel has no tabs)
 
 **Pinned chat**:
 A chat kept on top of the sidebar's list under Pinned (`ChatSummary.pinned`, `chat_pin`), from its row's menu. Stored with the chat, so every window and device shows it there.
@@ -170,7 +170,7 @@ A small pill control in the composer: a mode chip picks what a new conversation 
 _Avoid_: pill (a pill shows a status), tag, badge
 
 **Document**:
-A Markdown file on the service's computer shown in a pane by the reader, read from disk each time it opens, on Reload and when the window gets the focus back. Vidar only reads it; editing happens elsewhere.
+A Markdown file on the service's computer shown by the reader, in a pane or in the right panel, read from disk each time it opens, on Reload and when the window gets the focus back. One file opened shows in the right panel, with "Open in a tab" to move it into a pane; several opened at once get a tab each. Vidar only reads it; editing happens elsewhere.
 _Avoid_: note, page (a page is one of Vidar's own views), file (in the UI)
 
 **Turn**:
@@ -466,7 +466,7 @@ _Avoid_: interrupt (in UI text), cancel
 ## Agent toolkit
 
 **Plan**:
-The todo list a run's agent keeps for its current work; shown pinned in the run view, or in the Flow panel while that is open. In a chat the user can edit it (`chat_plan_set`) and the agent works from their version; a device bot's wake clears its conversation but keeps its plan.
+The todo list a run's agent keeps for its current work. It has one place: the line above the message box, closed as one line with the step in progress, open as the whole list. Its Flow button opens the Flow panel beside the chat. In a chat the user can edit it (`chat_plan_set`) and the agent works from their version; a device bot's wake clears its conversation but keeps its plan.
 _Avoid_: tasks (a task is F5's unit of work)
 
 **Plan reminder**:
@@ -502,8 +502,8 @@ Something the agent made for the user to look at beside the conversation, as in 
 _Avoid_: attachment, output, file (a file is on disk; an artifact lives in the conversation)
 
 **Flow panel**:
-The right panel's Plan tab while the focused conversation's agent keeps a plan: the agent's workflow live, the plan's steps, the tool calls made during each step, the turn's helpers, and what the agent is doing now. The plan itself stays the composer's top line.
-_Avoid_: timeline (the thread is the timeline), activity log
+An on-demand view of the right panel (`WorkflowPanel.tsx`), opened from the Flow button on the plan line while the conversation's agent keeps a plan: the agent's workflow live, the plan's steps, the tool calls made during each step, the turn's helpers, and what the agent is doing now. The plan itself stays on the line above the message box.
+_Avoid_: timeline (the thread is the timeline), activity log, Plan tab (its old name)
 
 **Question**:
 Something the agent asks the user mid-run, with options to click; the run waits like for an approval.
@@ -512,7 +512,7 @@ Something the agent asks the user mid-run, with options to click; the run waits 
 Several questions the agent asks in one `ask` call. They show as one card with a separate answer for each, sent together; the agent goes on once every one is answered. Gateways and calls ask them one by one, numbered ("question 2 of 3").
 
 **Checkpoint**:
-The files one turn changed, with their content from before and the lines added and removed in each, so the turn can be undone.
+The files one turn changed, with their content from before and the lines added and removed in each, so the turn can be undone. Kept on disk per conversation, so it can be undone after a restart too; in the working folder it holds what the shell changed as well (ADR 0055).
 _Avoid_: snapshot, backup
 
 **Step timing**:
@@ -522,6 +522,10 @@ _Avoid_: latency log, profiling
 **Eval set**:
 Small tasks of the kinds of work done in this repository, each in a project of its own with a check that passes or fails, run on Vidar's own loop to show what a change to the loop gains or loses. A **variant** is one setting of the loop (a model, a profile, a switch) the set runs on; two variants run side by side make an A/B comparison.
 _Avoid_: benchmark (for this set), test suite
+
+**Shadow repository**:
+A git object store of Vidar's own under the service's data folder, one per working folder, that pictures the folder's files at each turn's start and end so a checkpoint sees every change. It never touches the folder's own `.git`, and works in folders without one.
+_Avoid_: backup repo, hidden repo, snapshot repo
 
 **Helper agent**:
 A short-lived agent the run's agent starts with the `task` tool for one self-contained job; read-only unless allowed to write.
@@ -549,11 +553,15 @@ A line number plus a short hash of the line (`12#a3f`) that `read` shows and `ed
 A set of tools for one area (devices, field, Jira, CAD, PCB, UI preview, the app…). A session *declares* the groups its context needs from its first call; the others are *mounted*: `load_tools` shows a mounted group's rules and schemas, and `call_tool` runs its tools. The tool list never changes during a session, so the prompt cache holds.
 _Avoid_: loading a group into the tool list (the first design, which broke the cache)
 
+**Code mode**:
+The agent's `run_code` tool (ADR 0058): a short JavaScript program that calls the agent's own tools through `tools.<name>(args)` and prints what it keeps. Only the printed output enters the conversation; every call the program makes is a normal call of the loop, with its checks, approvals and timeline entry.
+_Avoid_: eval, sandbox (it is not one beyond having nothing but the tools)
+
 **Prompt cache**:
 The provider's copy of a request's beginning (tools, system prompt, earlier messages), read back on the next call at a twentieth to a tenth of the price. Any change in that beginning has everything after it written again at 1.25× (2× for the one-hour entry a Claude subscription uses).
 
 **Keep-warm**:
-A chat's setting (off, 30 minutes to 4 hours) that keeps its prompt cache from expiring while the user is away: shortly before the entry expires, the agent sends its latest request again with no answer, which costs a cache read. It stops by itself once that costs more than writing the cache again.
+A chat's setting (off, 30 minutes to 4 hours) that keeps its prompt cache from expiring while the user is away: shortly before the entry expires, the agent sends its latest request again with no answer, which costs a cache read. It stops by itself once that costs more than writing the cache again. It works where the provider documents an entry's lifetime and that a read renews it: Anthropic (5 minutes or an hour) and OpenAI GPT-5.6 and later (30 minutes, ADR 0057).
 _Avoid_: ping, heartbeat
 
 **Idle compaction**:
@@ -967,11 +975,15 @@ Places that show each other as tabs at the top of the pane (`PLACE_FAMILIES`): J
 _Avoid_: sub-page, group
 
 **Home**:
-What waits for the owner and what the agents do (`Home.tsx`, ADR 0045): cards in three lanes, Waiting for you (every thing waiting for the owner, with its buttons in place), Working and Done. The right panel shows them compact (`HomeCards` `panel`); the Home page (`{page: "home"}`), which the rail's Home, the panel's ⤢, Ctrl+K, the status bar and a notification open, shows every card as a board of three columns (`board`) with the owner's day in one line folded over its flow. Its waiting count is the badge on the rail's Home and on the right panel's toggle, and the status bar's "need you".
+What waits for the owner and what the agents do (`Home.tsx`, ADR 0045): cards in three lanes, Waiting for you (every thing waiting for the owner, with its buttons in place), Working and Done. The Home page (`{page: "home"}`), which the rail's Home, the sidebar's Home summary, Ctrl+K, the status bar and a notification open, shows every card as a board of three columns with the owner's day in one line folded over its flow. The cards have no compact form in the right panel any more. Its waiting count is the badge on the rail's Home, the Home summary's count, the status bar's "need you", and the badge on the tab strip's sidebar button while the list is out of sight.
 _Avoid_: dashboard, overview, inbox (the inbox is the service's stored list)
 
+**Home summary**:
+The row at the foot of the sidebar's list (`SideHome.tsx`), under the conversations or the notes, in the phone's drawer too. While nothing needs the owner it is one quiet row: "Home" with "N working" or "Nothing waits". While something does, it grows by itself into a short list of notices (three, then "and N more") with an amber count of what waits and a second count of Health items, and it shrinks again once they are answered. A notice is one thing that needs the owner (`sideNotices.ts`): anything in Home's Waiting for you lane (a conversation's approvals and questions as one line) or a Health item, errors before warnings. Agents at work and finished answers are not notices. A click opens the Home board; while the board is on screen the summary stays small.
+_Avoid_: notification centre, inbox, Home tab
+
 **Health**:
-What is broken right now, in one list on Home (`WorkspaceState.health`, `apps/service/src/health.ts`): schedules whose last fire failed, turned them off or was held three times; accounts whose login expired, whose calls a provider refuses or whose plan is spent; the newest failed turns and model calls of the last day the owner must fix. An item goes when its cause clears or when the owner dismisses it (until the cause clears). Errors badge Home on the rail in red. Not the field's health rules, which watch boxes.
+What is broken right now, in one list on Home (`WorkspaceState.health`, `apps/service/src/health.ts`): schedules whose last fire failed, turned them off or was held three times; accounts whose login expired, whose calls a provider refuses or whose plan is spent; the newest failed turns and model calls of the last day the owner must fix. An item goes when its cause clears or when the owner dismisses it (until the cause clears). Errors badge Home on the rail in red. Each item is also a line in the sidebar's Home summary: a red dot for an error, a hollow amber ring for a warning. Not the field's health rules, which watch boxes.
 _Avoid_: alerts, status, health check (that is the field's), notifications
 
 **Protocol window**:
@@ -1023,7 +1035,7 @@ The line "N araç çağrısı · 1 dk 12 sn" under the thinking fold: one row pe
 _Avoid_: step fold, tool log
 
 **File chip**:
-A changed file under an agent turn's answer, from its checkpoint: the name and its line counts (`mqtt_link.c +9 −3`). A click opens the Changes tab on its diff.
+A changed file under an agent turn's answer, from its checkpoint: the name and its line counts (`mqtt_link.c +9 −3`). A click opens the Changes view beside the chat, on its diff.
 _Avoid_: attachment, file badge
 
 **Rail**:

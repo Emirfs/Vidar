@@ -1,5 +1,5 @@
 /**
- * The right panel's Changes tab: the files the focused conversation changed (`changes.ts`), one row each
+ * A conversation's changes in the right panel: the files its agent changed (`changes.ts`), one row each
  * with its line counts; the open one shows its diff. Undo puts every file back as it was before the
  * conversation's first kept turn (`chat_undo`/`run_undo` on that checkpoint, which takes the later ones
  * along); Commit stages the files and commits them (`project_git`) when the folder is in a project.
@@ -7,9 +7,9 @@
  */
 import { type FormEvent, useEffect, useState } from "react";
 import { type ChangedFile, relativeTo } from "./changes.ts";
+import { pickChangedFile, useChangedFile } from "./conversationViews.ts";
 import { locale, t } from "./i18n.tsx";
 import { BranchIcon } from "./icons.tsx";
-import { pickChangedFile, useConversationTabs } from "./panelTabs.ts";
 import { atRest, type CardHost, type EventIndex, summaryOf } from "./RunView.tsx";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
@@ -55,7 +55,7 @@ export function ChangesTab({
 }) {
   const { request, workspace } = useStore();
   const summary = summaryOf(host);
-  const picked = useConversationTabs(conversation).file;
+  const picked = useChangedFile(conversation);
   const open = files.find((file) => file.path === picked) ?? files[0];
   const idle = atRest(host);
 

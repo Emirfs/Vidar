@@ -18,8 +18,8 @@ export function newTab(view: PaneView = { page: "new" }): LayoutTab {
 }
 
 /**
- * A fresh workspace starts on a new conversation, with Home in the right panel beside it (ADR 0045); a new
- * tab is a new conversation, as in a browser.
+ * A fresh workspace starts on a new conversation; Home's summary is at the sidebar's foot (ADR 0045,
+ * amended 2026-12-18). A new tab is a new conversation, as in a browser.
  */
 export const defaultLayout = (): Layout => ({ tabs: [newTab()] });
 

@@ -5,6 +5,7 @@ import {
   type CompactOutcome,
   type ConversationChange,
   type GateSettings,
+  keptCheckpoints,
   type PlanReminderSettings,
   startChat,
   TOPIC_CHARS,
@@ -329,16 +330,21 @@ export class ChatManager {
     session.handle.reply(questionId, answer);
   }
 
+  /**
+   * Puts back the files a checkpoint recorded. Its snapshots are on disk (`keptCheckpoints`), so a chat whose
+   * agent is not running (after a restart) starts it first.
+   */
   async undo(chatId: string, checkpointId: string): Promise<void> {
-    const session = this.#sessions.get(chatId);
-    if (!session?.undoable.has(checkpointId)) {
+    const live = this.#sessions.get(chatId);
+    if (!(live?.undoable.has(checkpointId) ?? keptCheckpoints(chatId).includes(checkpointId))) {
       throw new RequestError(
         "These changes were already undone, or the chat's agent restarted since and no longer holds them.",
       );
     }
-    if (session.status !== "idle") {
+    if (live !== undefined && live.status !== "idle") {
       throw new RequestError("Changes can be undone only once the agent has finished its turn.");
     }
+    const session = live ?? this.#idleSession(chatId, "undone");
     try {
       await session.handle.undo(checkpointId);
     } catch (error) {
@@ -671,7 +677,7 @@ export class ChatManager {
       status: chatStatus(session?.status),
       pendingApprovals: session ? [...session.pending.values()] : [],
       pendingQuestions: session ? [...session.questions.values()] : [],
-      undoable: session ? [...session.undoable] : [],
+      undoable: session ? [...session.undoable] : keptCheckpoints(row.id),
       helpers: session ? session.helpers.list() : [],
       queued: session
         ? session.queue.map(({ id, text, mode, attachments }) => ({
@@ -800,7 +806,8 @@ export class ChatManager {
       draft: "",
       pending: new Map(),
       questions: new Map(),
-      undoable: new Set(),
+      // What earlier runs of this chat's agent left undoable on disk; the new agent reads the same.
+      undoable: new Set(keptCheckpoints(row.id)),
       helpers: new HelperTracker(() => this.listener.changed()),
       queue: [],
     };

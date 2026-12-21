@@ -21,9 +21,10 @@ request of its own.
 `CrewPage.tsx` draws the map as positioned faces with an SVG of curves under them, and the goals board.
 `CrewPanel.tsx` is the side: the conversation (every message, filtered to a pair when a line is clicked, with
 what waits for you pinned above the composer: `AskBody` from Home for questions and approvals, Let through
-and Stop for held threads, which send `talk_resume` and `talk_drop`) and the chosen bot. Both are tabs of the
-right panel (`publishPanelTabs`); on a phone the page switches between Map, Talk and Goals. The page and the
-panel share the chosen bot, the filter and the hovered line through `crewState.ts`.
+and Stop for held threads, which send `talk_resume` and `talk_drop`) and the chosen bot. Both are views of
+the right panel (`publishPanelViews`: `crew/talk` and `crew/bot`); on a phone the page switches between
+Map, Talk and Goals. The page and the panel share the chosen bot, the filter and the hovered line through
+`crewState.ts`.
 
 The bot panel's ⚙ sets the model, the account, the bot's working hours (`hours`: the service's `AgentWaker`
 asks `restUntil` before a goal step or check and waits until `botRestsUntil` says the hours begin) and

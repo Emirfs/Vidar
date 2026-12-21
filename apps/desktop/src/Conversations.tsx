@@ -16,6 +16,7 @@ import { CallView } from "./CallView.tsx";
 import { Composer, composeIn, LAST_CHAT_MODEL_KEY, rememberedControls } from "./Composer.tsx";
 import { useConversationPanel } from "./ConversationPanel.tsx";
 import { CallClient } from "./call.ts";
+import { openConversationView } from "./conversationViews.ts";
 import { chatFace, Face } from "./Face.tsx";
 import { FolderPicker } from "./FolderInput.tsx";
 import { locale, msg, t } from "./i18n.tsx";
@@ -1346,7 +1347,7 @@ function Conversation({
   const continueAt = chat.status === "idle" && lastWord?.role === "error" ? lastWord.seq : undefined;
   const continueTurn = () =>
     void request({ type: "chat_send", chatId: chat.id, text: t("Continue"), controls: rememberedControls() });
-  // The plan shows above the thread, in the workflow panel, or in the device pane's header: the `todo` tool's
+  // The plan shows above the composer, or in the device pane's header: the `todo` tool's
   // rows would only repeat it as JSON.
   const planShown = plan?.kind === "todo" && plan.items.length > 0;
   // The rows the thread shows, with each run of a device's USB or online/offline notes folded into one.
@@ -1504,7 +1505,16 @@ function Conversation({
                 conversation={`chat:${chat.id}`}
                 // The plan is the composer's top line, folded until opened (ADR 0043).
                 {...(showPlan && plan?.kind === "todo" && plan.items.length > 0
-                  ? { plan: <Plan items={plan.items} chatId={chat.id} compact /> }
+                  ? {
+                      plan: (
+                        <Plan
+                          items={plan.items}
+                          chatId={chat.id}
+                          compact
+                          onFlow={() => openConversationView(`chat:${chat.id}`, "flow")}
+                        />
+                      ),
+                    }
                   : {})}
                 cwd={folder.trim() || "~"}
                 initialModel={chat.model}
