@@ -906,6 +906,7 @@ describe("OpenAI Responses", () => {
     expect(openAiCacheControls("openai", "gpt-5")).toBe(false);
     expect(openAiCacheControls("openai", "o4-mini")).toBe(false);
     expect(openAiCacheControls("github-copilot", "gpt-6-astra")).toBe(false);
+    expect(openAiCacheControls("openai", "gpt-6-astra", true)).toBe(false);
   });
 
   test("GPT-5.6+: the system prompt is a developer message with a breakpoint, and implicit caching is asked for", () => {
@@ -1206,7 +1207,7 @@ describe("OpenAI Responses", () => {
     ]);
   });
 
-  test("a ChatGPT sign-in sends the cache key as `session-id` too; a side call has its own key", async () => {
+  test("a ChatGPT sign-in sends the cache key as `session-id` too, and no cache controls", async () => {
     const realFetch = globalThis.fetch;
     const redirect = spyOn(globalThis, "fetch").mockImplementation(((
       _url: string | URL | Request,
@@ -1230,7 +1231,11 @@ describe("OpenAI Responses", () => {
       redirect.mockRestore();
     }
     expect(seen[0]?.headers.get("session-id")).toBe("chat-1:helpers");
-    expect(sentBody<Record<string, unknown>>(0).prompt_cache_key).toBe("chat-1:helpers");
+    const sent = sentBody<Record<string, unknown>>(0);
+    expect(sent.prompt_cache_key).toBe("chat-1:helpers");
+    // ChatGPT answers `prompt_cache_options` with 400 "not supported on this model", GPT-6.3 Astra included.
+    expect(sent.prompt_cache_options).toBeUndefined();
+    expect(JSON.stringify(sent.input)).not.toContain("prompt_cache_breakpoint");
   });
 
   test("a failed response carries the provider's code and message", async () => {

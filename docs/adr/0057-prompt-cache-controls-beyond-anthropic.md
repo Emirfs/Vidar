@@ -47,7 +47,9 @@ For those requests (`openai-responses.ts`):
 - `cache_write_tokens` is read as `cacheWrite` (priced from the catalog, 1.25× input for these models) instead
   of being counted as new input, and the usage carries `cacheTtlMs: 30 min` (new optional `Usage` field).
 
-Earlier OpenAI models, Copilot's GPT models and every other provider send what they sent before.
+Earlier OpenAI models, Copilot's GPT models and every other provider send what they sent before. So does a
+ChatGPT sign-in: tried on a real account, it answers `prompt_cache_options` with 400 "not supported on this
+model" for GPT-6.3 Astra, so these controls and keep-warm are for an OpenAI API key only.
 
 `ttl: "12h"` (2.5× writes) is not used: whether it pays depends on how long the owner's chats wait, which is
 what keep-warm already decides per chat.

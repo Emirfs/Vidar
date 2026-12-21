@@ -150,10 +150,11 @@ function convertMessages(messages: readonly Message[], request: WireRequest): It
  * OpenAI's prompt-cache controls (https://developers.openai.com/api/docs/guides/prompt-caching), which only
  * OpenAI's own API documents, for GPT-5.6 and later: `prompt_cache_options` (implicit mode: a breakpoint at the
  * latest user message or tool results), explicit `prompt_cache_breakpoint`s, and a minimum lifetime of 30
- * minutes that each read renews. Earlier models (and Copilot's GPT models) keep the request as it was.
+ * minutes that each read renews. Earlier models (and Copilot's GPT models) keep the request as it was, and so does
+ * a ChatGPT sign-in: it answers `prompt_cache_options` with 400 "not supported on this model" even for GPT-6.
  */
-export function openAiCacheControls(provider: string, modelId: string): boolean {
-  if (provider !== "openai") return false;
+export function openAiCacheControls(provider: string, modelId: string, chatGpt = false): boolean {
+  if (provider !== "openai" || chatGpt) return false;
   const version = /^gpt-(\d+)(?:\.(\d+))?(?:[-.]|$)/.exec(modelId);
   if (!version) return false;
   const major = Number(version[1]);
@@ -164,13 +165,18 @@ export function openAiCacheControls(provider: string, modelId: string): boolean 
 /** The documented minimum lifetime of an entry under `prompt_cache_options.ttl: "30m"`, renewed by a read. */
 export const OPENAI_CACHE_TTL_MS = 30 * 60_000;
 
+export interface ResponsesRequest extends WireRequest {
+  /** Signed in with a ChatGPT account rather than an API key; see `openAiCacheControls`. */
+  chatGpt?: boolean;
+}
+
 /** The request body. Exported for tests. */
-export function responsesBody(request: WireRequest): Record<string, unknown> {
+export function responsesBody(request: ResponsesRequest): Record<string, unknown> {
   const { context, model } = request;
   const thinking = thinkingFields(request.provider, model, context.thinking, model.maxTokens);
   // A compaction request is answered with the summary alone; no tool is forced on it.
   const forced = context.compaction === undefined ? forcedTool(context, thinking) : undefined;
-  const controls = openAiCacheControls(request.provider, model.id);
+  const controls = openAiCacheControls(request.provider, model.id, request.chatGpt);
   const system = context.systemPrompt?.trim() ? context.systemPrompt : undefined;
   const input = convertMessages(cleanHistory(context.messages), request);
   // The explicit trigger, last: the server summarises everything before it into one `compaction` item
@@ -217,7 +223,7 @@ export function responsesBody(request: WireRequest): Record<string, unknown> {
 }
 
 /** Token counts from a response's `usage`: read and written cache tokens apart from new input. */
-function usageOf(usage: Record<string, unknown>, request: WireRequest) {
+function usageOf(usage: Record<string, unknown>, request: ResponsesRequest) {
   const details = record(usage.input_tokens_details);
   const cacheRead = num(details?.cached_tokens);
   const cacheWrite = num(details?.cache_write_tokens);
@@ -228,7 +234,9 @@ function usageOf(usage: Record<string, unknown>, request: WireRequest) {
     cacheRead,
     cacheWrite,
     ...(reasoning ? { reasoning } : {}),
-    ...(openAiCacheControls(request.provider, request.model.id) ? { cacheTtlMs: OPENAI_CACHE_TTL_MS } : {}),
+    ...(openAiCacheControls(request.provider, request.model.id, request.chatGpt)
+      ? { cacheTtlMs: OPENAI_CACHE_TTL_MS }
+      : {}),
   };
 }
 
@@ -242,7 +250,7 @@ const WARM_OUTPUT_TOKENS = 16;
  * A prompt-cache refresh (`context.cacheWarm`) for models with a documented lifetime: the same request,
  * unstreamed, with the smallest answer. Its read renews the entry for another 30 minutes.
  */
-function warmResponses(request: WireRequest, url: string): AsyncIterable<AssistantMessageEvent> {
+function warmResponses(request: ResponsesRequest, url: string): AsyncIterable<AssistantMessageEvent> {
   const body = { ...responsesBody(request), stream: false, max_output_tokens: WARM_OUTPUT_TOKENS };
   return runOnce(
     { ...request, headers: { accept: "application/json", ...request.headers } },
@@ -263,7 +271,7 @@ function failureText(data: Record<string, unknown>, raw: string): string {
   return message ? `${code ? `${code}: ` : ""}${message}` : raw;
 }
 
-export function streamResponses(request: WireRequest): AsyncIterable<AssistantMessageEvent> {
+export function streamResponses(request: ResponsesRequest): AsyncIterable<AssistantMessageEvent> {
   const url = `${request.baseUrl}/responses`;
   if (request.context.cacheWarm) return warmResponses(request, url);
   return runStream(
