@@ -47,11 +47,17 @@ const CLAUDE_CODE_TOOLS = [
 ];
 /**
  * Prompt-cache breakpoints. API keys keep the 5-minute entry (a write costs 1.25×). A Claude subscription
- * login uses the 1-hour entry, as Claude Code and omp do: a chat's next message usually comes more than five
- * minutes later, and a 5-minute entry would have the whole conversation written again for it.
+ * login uses the 1-hour entry (a write costs 2×) for a `long` call, as Claude Code and omp do: a chat's next
+ * message usually comes more than five minutes later, and a 5-minute entry would have the whole conversation
+ * written again for it. A `short` call takes the 5-minute entry everywhere; a `none` call writes nothing.
  */
 const CACHE = { type: "ephemeral" } as const;
 const CACHE_1H = { type: "ephemeral", ttl: "1h" } as const;
+/**
+ * How far after the previous call's newest breakpoint the second message breakpoint may sit. Anthropic looks
+ * for an earlier cache entry only about 20 blocks back from each breakpoint; 16 leaves room for that "about".
+ */
+const BREAKPOINT_REACH = 16;
 
 type Block = Record<string, unknown>;
 interface Turn {
@@ -123,6 +129,45 @@ function convertMessage(message: Message, request: AnthropicRequest): Turn | und
   return content.length > 0 ? { role: "assistant", content } : undefined;
 }
 
+/** The cache entry this request's breakpoints ask for; undefined when it writes none. */
+function cacheControl(request: AnthropicRequest): Block | undefined {
+  const lifetime = request.context.cacheLifetime ?? "long";
+  if (lifetime === "none") return undefined;
+  return lifetime === "long" && request.claudeCode ? CACHE_1H : CACHE;
+}
+
+/**
+ * Puts `cache` on the newest block at or before `turns[turn].content[block]` that may carry it, walking back
+ * into earlier turns when needed. Thinking is never marked: Anthropic refuses `cache_control` on it.
+ */
+function markBefore(turns: Turn[], turn: number, block: number, cache: Block): void {
+  for (let t = turn; t >= 0; t--) {
+    const content = (turns[t] as Turn).content;
+    for (let b = t === turn ? Math.min(block, content.length - 1) : content.length - 1; b >= 0; b--) {
+      const candidate = content[b] as Block;
+      if (candidate.type === "thinking" || candidate.type === "redacted_thinking") continue;
+      candidate.cache_control = cache;
+      return;
+    }
+  }
+}
+
+/**
+ * The two message breakpoints (the tools and the system prompt hold the other two of Anthropic's four), as
+ * omp lays them out. The newest turn's: the next call reads everything up to it. The second-newest turn's:
+ * in a tool loop the previous call's newest breakpoint ended the turn before it, so this one finds that entry
+ * even when the newest turn alone holds more blocks than Anthropic looks back over (many parallel tool
+ * results). It moves back to stay within `BREAKPOINT_REACH` blocks of that entry when the turn is longer
+ * (many parallel tool calls), and the next call's second breakpoint finds the newest one this call writes.
+ */
+function markTail(turns: Turn[], cache: Block): void {
+  const newest = turns.length - 1;
+  if (newest < 0) return;
+  markBefore(turns, newest, Number.POSITIVE_INFINITY, cache);
+  if (newest < 1) return;
+  markBefore(turns, newest - 1, newest < 2 ? Number.POSITIVE_INFINITY : BREAKPOINT_REACH - 1, cache);
+}
+
 /** The request body. Exported for tests. */
 export function anthropicBody(request: AnthropicRequest): Record<string, unknown> {
   const { context, model } = request;
@@ -135,17 +180,15 @@ export function anthropicBody(request: AnthropicRequest): Record<string, unknown
     if (last?.role === turn.role) last.content.push(...turn.content);
     else turns.push(turn);
   }
-  const cache = request.claudeCode ? CACHE_1H : CACHE;
-  // Cache everything up to the newest user turn, so the next call of this run reads it back cheaply.
-  const lastUser = turns.findLast((turn) => turn.role === "user");
-  const lastBlock = lastUser?.content.at(-1);
-  if (lastBlock) lastBlock.cache_control = cache;
+  const cache = cacheControl(request);
+  // Cache everything up to the newest turn, so the next call of this run reads it back cheaply.
+  if (cache) markTail(turns, cache);
 
   const system: Block[] = [];
   if (request.claudeCode) system.push({ type: "text", text: CLAUDE_CODE_IDENTITY });
   if (context.systemPrompt?.trim()) system.push({ type: "text", text: context.systemPrompt });
   const lastSystem = system.at(-1);
-  if (lastSystem) lastSystem.cache_control = cache;
+  if (cache && lastSystem) lastSystem.cache_control = cache;
 
   const tools = (context.tools ?? []).map(
     (tool): Block => ({
@@ -158,7 +201,7 @@ export function anthropicBody(request: AnthropicRequest): Record<string, unknown
   // (a `cd`, another turn profile). Only on Anthropic's own endpoint: relays are not known to accept it there.
   const own = request.provider === "anthropic" || request.claudeCode === true;
   const lastTool = own ? tools.at(-1) : undefined;
-  if (lastTool) lastTool.cache_control = cache;
+  if (cache && lastTool) lastTool.cache_control = cache;
 
   const maxTokens = outputBudget(model, context);
   const thinking = thinkingFields(request.provider, model, context.thinking, maxTokens);
