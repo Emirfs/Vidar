@@ -25,6 +25,10 @@ hundreds of calls before it pays back once.
   The first design put a loaded group into the tool list and its rules into the system prompt. That saved
   schemas but rewrote the whole cached conversation each time.
 - **Notes stay out of the system prompt** for the same reason: the `notes` call carries them.
+- **Nothing in the system prompt changes during a conversation** (ADR 0062). The working directory, the
+  date, the approval mode, a profile's instructions and a missing chat topic come as a context reminder in
+  front of a user message, appended, instead of rewriting the front ("Why does the system prompt stay the
+  same for the whole chat?").
 - **Archiving old tool results** rewrites the conversation from the first stub on. So it happens only when
   it frees at least ~20k tokens, and the newest ~40k tokens of tool output stay whole
   (`pruneToolResults` in `archive.ts`).

@@ -288,7 +288,9 @@ export function fakeLlm(model: FakeModel): Llm {
                 )
                 .join(" ")
             : "";
-      const text = `echo: ${said} (${request.context.messages.length})`;
+      // The loop's context reminders (ADR 0062) are not the user's words: the echo leaves them out.
+      const words = said.replace(/<system-reminder>[\s\S]*?<\/system-reminder>\s*/g, "");
+      const text = `echo: ${words} (${request.context.messages.length})`;
       const message: AssistantMessage = model.script.shift() ?? {
         role: "assistant",
         content: [{ type: "text", text }],

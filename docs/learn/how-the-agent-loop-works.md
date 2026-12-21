@@ -10,10 +10,11 @@ The service calls `start(run, sink)` with the project folder, your prompt and a 
 Otherwise the engine puts your prompt in its **inbox**, reports `status: working`, and starts
 driving.
 
-Before the first call it builds the **system prompt** once (`prompt.ts`): who it is, the project
-folder, the operating system and shell, today's date, the rules for tools (read before edit, prefer
-edit over write, keep changes small), and the project's own `AGENTS.md` or `CLAUDE.md`, cut to a
-size limit.
+Before the first call it builds the **system prompt** once (`prompt.ts`): who it is, the operating system
+and shell, the rules for tools (read before edit, prefer edit over write, keep changes small), and the
+project's own `AGENTS.md` or `CLAUDE.md`, cut to a size limit. It stays the same for the whole
+conversation. The project folder, today's date and the approval mode come as a **context reminder** in
+front of your first message, and again in front of a later one when they change (ADR 0062).
 
 ## 2. One turn is a loop
 A **turn** is everything the agent does for one message from you. In code it is `runTurn`:
@@ -112,7 +113,8 @@ effort and an **agent profile**. A message without them uses the session's own c
 and mode, `AgentStart.controls`), else every change asks. At the start of each turn `startTurn` applies
 the profile, for that turn only:
 
-- its instructions go at the end of the system prompt under `## Agent profile: <name>`;
+- its instructions go in the context reminder in front of your message, under `## Agent profile: <name>`
+  (a later message without the profile says it no longer applies);
 - its `model` answers this turn's calls instead of the session's (a `model` event says why);
 - its `tools` list narrows the agent's tools, helpers' too, but `ask` always stays.
 

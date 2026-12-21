@@ -65,8 +65,11 @@ export function topicTool(access: TopicAccess): HarnessTool {
   };
 }
 
-/** The system prompt line that asks the agent to name a chat's topic, while it has none. */
-export function topicContext(access: TopicAccess): string | undefined {
+/**
+ * The context reminder line that asks the agent to name a chat's topic, while it has none: it rides on each
+ * user message until a topic is set, and the system prompt never changes for it (ADR 0062).
+ */
+export function topicReminder(access: TopicAccess): string | undefined {
   if (access.current() !== undefined) return undefined;
   const existing = access.existing();
   return [

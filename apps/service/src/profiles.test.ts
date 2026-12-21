@@ -139,7 +139,7 @@ test("the owner saves, renames and deletes profiles from the app, and a saved on
     })
   ).createdId;
   await c.next("chat_message", (m) => m.chatId === chatId && m.message.role === "assistant");
-  expect(calls[0]?.context.systemPrompt).toContain("Be a pirate.");
+  expect(String(calls[0]?.context.messages.at(-1)?.content)).toContain("Be a pirate.");
 
   // A rename writes the new file and removes the old one.
   expect(
@@ -239,7 +239,7 @@ test("a chat refuses an unknown profile and runs a known one with its instructio
     .createdId;
   await c.next("chat_message", (m) => m.chatId === chatId && m.message.role === "assistant");
   await c.next("state", (s) => s.state.chats[0]?.status === "idle");
-  expect(calls[0]?.context.systemPrompt).not.toContain("pirate");
+  expect(String(calls[0]?.context.messages.at(-1)?.content)).not.toContain("pirate");
 
   expect(
     await c.request({
@@ -260,7 +260,7 @@ test("a chat refuses an unknown profile and runs a known one with its instructio
   ).toMatchObject({ ok: true });
   await c.next("chat_message", (m) => m.chatId === chatId && m.message.text.startsWith("echo: again"));
   expect(calls).toHaveLength(2);
-  expect(calls[1]?.context.systemPrompt).toContain("Always answer like a pirate.");
+  expect(String(calls[1]?.context.messages.at(-1)?.content)).toContain("Always answer like a pirate.");
   c.close();
 });
 
@@ -323,7 +323,7 @@ test("a Vidar run starts on a profile from its folder; other engines and unknown
     })
   ).createdId;
   await c.next("state", (s) => s.state.runs.find((r) => r.id === runId)?.status === "idle");
-  expect(calls[0]?.context.systemPrompt).toContain("Review, do not edit.");
+  expect(String(calls[0]?.context.messages.at(-1)?.content)).toContain("Review, do not edit.");
   c.close();
 });
 

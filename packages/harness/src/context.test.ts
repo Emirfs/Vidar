@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findRules, findSkills, frontMatter, skillRoots, skillTool } from "./context.ts";
-import { chatPrompt, systemPrompt } from "./prompt.ts";
+import { chatPrompt, contextReminder, systemPrompt } from "./prompt.ts";
 
 let base: string | undefined;
 
@@ -33,7 +33,7 @@ test("rules come from the folder and every folder above it, nearest first, witho
   expect(cut[0]?.text).toStartWith("Inner\n… [cut at 5 characters]");
   expect(cut[1]?.text).toContain("Not included");
 
-  const prompt = systemPrompt(project, new Date("2026-11-22T00:00:00Z"), { rules, skills: [] });
+  const prompt = systemPrompt({ rules, skills: [] });
   expect(prompt.indexOf("Inner rule.")).toBeLessThan(prompt.indexOf("Outer rule."));
 });
 
@@ -84,30 +84,29 @@ test("skills: the folder's own come first, a name is listed once, and the skill 
   await expect(tool.prepare({ name: "missing" }, context)).rejects.toThrow("Installed: review, deploy");
 });
 
-test("in plan mode the prompt says nothing changes until the plan is approved", () => {
-  const now = new Date("2026-12-03T00:00:00Z");
-  for (const prompt of [chatPrompt, systemPrompt]) {
-    const planning = prompt("/work", now, { rules: [], skills: [], planning: true });
-    expect(planning).toContain("The user chose plan mode");
-    expect(planning).toContain("end your turn with a short summary of the plan");
-    expect(planning).not.toContain("Do not ask questions or stop for confirmation");
-  }
+test("in plan mode the reminder says nothing changes until the plan is approved", () => {
+  const planning = contextReminder({ mode: "plan" }) ?? "";
+  expect(planning).toContain("The user chose plan mode");
+  expect(planning).toContain("end your turn with a short summary of the plan");
+  expect(planning).not.toContain("Do not ask questions or stop for confirmation");
 });
 
-test("in YOLO the prompt tells the agent to go on without asking; otherwise to wait for approval", () => {
-  const now = new Date("2026-12-03T00:00:00Z");
+test("in YOLO the reminder tells the agent to go on without asking; otherwise to wait for approval", () => {
+  const yolo = contextReminder({ mode: "yolo" }) ?? "";
+  expect(yolo).toContain("Do not ask questions or stop for confirmation");
+  expect(yolo).not.toContain("wait for the user's approval");
+  const supervised = contextReminder({ mode: "ask" }) ?? "";
+  expect(supervised).toContain("wait for the user's approval");
+  expect(supervised).toContain("ask with the ask tool before you build, instead of guessing");
+  expect(supervised).not.toContain("Ask rarely");
+  // The gates' rules reach every agent (ADR 0041): one step per place, a check per step, proof for done.
   for (const prompt of [chatPrompt, systemPrompt]) {
-    const yolo = prompt("/work", now, { rules: [], skills: [], autonomous: true });
-    expect(yolo).toContain("Do not ask questions or stop for confirmation");
-    expect(yolo).not.toContain("wait for the user's approval");
-    const supervised = prompt("/work", now, { rules: [], skills: [] });
-    expect(supervised).toContain("wait for the user's approval");
-    expect(supervised).toContain("ask with the ask tool before you build, instead of guessing");
-    expect(supervised).not.toContain("Ask rarely");
-    // The gates' rules reach every agent (ADR 0041): one step per place, a check per step, proof for done.
-    for (const text of [yolo, supervised]) {
-      expect(text).toContain("gets one step per place you found");
-      expect(text).toContain("Mark it done only with proof");
-    }
+    const text = prompt({ rules: [], skills: [] });
+    expect(text).toContain("gets one step per place you found");
+    expect(text).toContain("Mark it done only with proof");
+    // The prompt holds nothing that changes during a conversation (ADR 0062).
+    expect(text).not.toContain("Working directory:");
+    expect(text).not.toContain("Today's date");
+    expect(text).not.toContain("plan mode");
   }
 });

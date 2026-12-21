@@ -26,8 +26,10 @@ and a second PC's runs refuse controls and keep their own settings.
 
 YOLO used to skip only the approval cards. The system prompt still said that changes wait for approval and
 told the agent to ask when unsure, so in YOLO it kept asking questions with its `ask` tool. Now the turn's mode
-reaches the prompt (`PromptContext.autonomous`, `autonomyRules` in `packages/harness/src/prompt.ts`): in YOLO
-the agent is told to pick the most reasonable option, say what it chose and go on, and to ask only before
+reaches the agent in a context reminder in front of the message that changed it (`autonomyRules` in
+`packages/harness/src/prompt.ts`, ADR 0062), never in the system prompt, whose change would rewrite the cached
+conversation. In YOLO the agent is told to pick the most reasonable option, say what it chose and go on, and
+to ask only before
 destroying data the request does not cover or reaching outside the computer. Calls that always ask (sending
 mail, approving a pull request) still ask; Jira writes never do unless "Ask before writing to Jira" is on.
 

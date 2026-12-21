@@ -9,7 +9,7 @@ import type { ContextArchive } from "./archive.ts";
 import type { BotAccess } from "./bots.ts";
 import type { CadAccess } from "./cad.ts";
 import type { PeerAccess } from "./consult.ts";
-import { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation.ts";
+import { type ChatHistoryItem, notesFrom, toldFrom, toModelMessages } from "./conversation.ts";
 import type { DeviceAccess } from "./devices.ts";
 import { type AgentHandle, type AgentSink, startAgent } from "./engine.ts";
 import type { FieldAccess } from "./field.ts";
@@ -87,6 +87,7 @@ export interface ChatStart {
 /** Starts a chat's session, idle and holding its history; each `send` is one turn of the agent. */
 export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHandle {
   const notes = chat.notes ?? notesFrom(chat.history);
+  const told = toldFrom(chat.history);
   return startAgent(
     llm,
     {
@@ -119,6 +120,7 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       ...(chat.planReminders ? { planReminders: chat.planReminders } : {}),
       ...(chat.gates ? { gates: chat.gates } : {}),
       ...(notes === undefined ? {} : { notes }),
+      ...(told === undefined ? {} : { told }),
     },
     sink,
   );

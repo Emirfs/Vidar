@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { ToolError } from "./paths.ts";
 import type { ToolContext } from "./tools.ts";
-import { type TopicAccess, topicContext, topicTool } from "./topic.ts";
+import { type TopicAccess, topicReminder, topicTool } from "./topic.ts";
 
 const context = {} as ToolContext;
 
@@ -34,9 +34,9 @@ test("a topic too long or empty is refused before anything is filed", async () =
   expect(chat.topic).toBeUndefined();
 });
 
-test("the prompt asks for a topic only while the chat has none, with the folder's topics", () => {
+test("the reminder asks for a topic only while the chat has none, with the folder's topics", () => {
   const chat = access(["Firmware OTA"]);
-  expect(topicContext(chat)).toContain("Firmware OTA");
+  expect(topicReminder(chat)).toContain("Firmware OTA");
   chat.set("Firmware OTA");
-  expect(topicContext(chat)).toBeUndefined();
+  expect(topicReminder(chat)).toBeUndefined();
 });

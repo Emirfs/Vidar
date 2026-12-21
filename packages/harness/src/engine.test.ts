@@ -7,7 +7,7 @@ import type { Account, AssistantMessage, CallRequest, Llm, Message, ToolResultMe
 import { eventsFor, scriptedAnswer, textBlock, toolCallBlock } from "@vidar/llm/testing";
 import type { RunEvent } from "@vidar/protocol";
 import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
-import { toModelMessages } from "./conversation.ts";
+import { type ChatHistoryItem, toldFrom, toModelMessages } from "./conversation.ts";
 import { type ShadowRecord, setDecisionLayer } from "./decisions.ts";
 import {
   CANCELLED_BY_USER,
@@ -25,7 +25,9 @@ import { DEFAULT_GATES, type GateSettings, NO_GATES } from "./gates.ts";
 import type { JiraAccess } from "./jira.ts";
 import type { McpAccess } from "./mcp.ts";
 import { STEER_TO_PLAN } from "./plan-reminders.ts";
+import type { ToldContext } from "./prompt.ts";
 import { REVIEW_SYSTEM_PROMPT } from "./review.ts";
+import type { TopicAccess } from "./topic.ts";
 import type { AgentProfile, TurnControls } from "./turn.ts";
 
 type Step = AssistantMessage | ((request: CallRequest) => AssistantMessage | Promise<AssistantMessage>);
@@ -660,12 +662,16 @@ describe("Vidar engine", () => {
       kind: "plan_proposed",
       items: [{ text: "Change beta", status: "pending", check: "read it back" }],
     });
-    expect(requests[0]?.context.systemPrompt).toContain("The user chose plan mode");
+    expect(String(requests[0]?.context.messages[0]?.content)).toContain("The user chose plan mode");
     const from = rec.events.length;
     handle.send?.("Plan approved. Go ahead.", { approvals: "yolo" });
     await rec.next(isKind("plan_report"), from);
     expect(await readFile(join(project, "note.txt"), "utf8")).toBe("alpha\nBETA\ngamma\n");
-    expect(requests[4]?.context.systemPrompt).not.toContain("The user chose plan mode");
+    // The switch to YOLO is told in front of the approval; the system prompt stays as it was.
+    const approval = String(requests[4]?.context.messages.findLast((m) => m.role === "user")?.content);
+    expect(approval).toContain("The user switched on YOLO");
+    expect(approval).not.toContain("The user chose plan mode");
+    expect(requests[4]?.context.systemPrompt).toBe(requests[0]?.context.systemPrompt as string);
   });
 
   test("a review that cannot run lets the turn end and says why", async () => {
@@ -780,7 +786,9 @@ describe("Vidar engine", () => {
       ),
     );
     await second.next(isStatus("idle"));
-    expect(requests[4]?.context.systemPrompt).toContain(`Working directory: ${outside}`);
+    // The system prompt is still the one the conversation started with; the move is told in a reminder.
+    expect(requests[4]?.context.systemPrompt).toBe(requests[0]?.context.systemPrompt as string);
+    expect(String(requests[4]?.context.messages.at(-1)?.content)).toContain(`Working directory: ${outside}`);
   });
 
   test("a follow-up continues the same conversation", async () => {
@@ -820,8 +828,9 @@ describe("Vidar engine", () => {
     );
     await first.next(isStatus("idle"));
     await handle.stop();
-    // The question, the call, its result and the answer: what a later agent needs.
-    expect(context).toHaveLength(4);
+    // What it was told, the question, the call, its result and the answer: what a later agent needs.
+    expect(context).toHaveLength(5);
+    expect(context[0]).toMatchObject({ kind: "reminded", told: { root: project, cwd: project } });
 
     const second = recorder();
     const resumed = engine.start(
@@ -843,8 +852,12 @@ describe("Vidar engine", () => {
       "assistant",
       "user",
     ]);
-    expect(requests[2]?.context.messages[0]).toMatchObject({ role: "user", content: "What is in note.txt?" });
+    // The first message is replayed as it was sent, reminder and all; nothing changed since, so the
+    // resumed message carries none.
+    expect(requests[2]?.context.messages[0]).toEqual(requests[0]?.context.messages[0] as Message);
+    expect(String(requests[2]?.context.messages[0]?.content)).toEndWith("\n\nWhat is in note.txt?");
     expect(requests[2]?.context.messages[4]).toMatchObject({ role: "user", content: "And now?" });
+    expect(requests[2]?.context.systemPrompt).toBe(requests[0]?.context.systemPrompt as string);
   });
 
   test("a run from before its conversation was kept goes on from its messages", async () => {
@@ -1541,7 +1554,7 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     await rec.next(isStatus("idle"));
     expect(requests).toHaveLength(3);
     expect(requests[0]?.context.toolChoice).toBeUndefined();
-    expect(String(requests[0]?.context.messages[0]?.content)).toBe("Change beta");
+    expect(String(requests[0]?.context.messages[0]?.content)).toEndWith("</system-reminder>\n\nChange beta");
     expect(requests.some((request) => request.context.systemPrompt === REVIEW_SYSTEM_PROMPT)).toBe(false);
     expect(rec.events.some(isKind("review"))).toBe(false);
   });
@@ -1925,5 +1938,120 @@ describe("cancelling one tool call", () => {
     const result = lastToolResult(requests[2]?.context.messages ?? []);
     expect(result).toMatchObject({ toolCallId: "t1", isError: true });
     expect(resultText(result)).toBe(CANCELLED_BY_USER);
+  });
+});
+
+describe("the cached prefix (ADR 0062)", () => {
+  test("system prompt and tools keep their bytes through a topic, YOLO and a new day, and each call extends the last", async () => {
+    await setup();
+    let clock = new Date("2026-12-14T21:00:00Z");
+    let named: string | undefined;
+    const topic: TopicAccess = {
+      current: () => named,
+      existing: () => ["Firmware OTA"],
+      set: (name) => {
+        named = name;
+      },
+    };
+    const { llm, requests } = fakeLlm([
+      // Turn 1: the plan and the topic, a read, the answer.
+      scriptedAnswer([
+        toolCallBlock(
+          "todo",
+          { items: [{ text: "Read note.txt", status: "done", proof: "read" }] },
+          { id: "t1" },
+        ),
+        toolCallBlock("chat_topic", { topic: "Notes" }, { id: "n1" }),
+      ]),
+      scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: "r1" })),
+      scriptedAnswer("It says alpha."),
+      // Turn 2, switched to YOLO: the write runs unasked.
+      scriptedAnswer(toolCallBlock("write", { path: "note.txt", content: "ALPHA\n" }, { id: "w1" })),
+      scriptedAnswer("Written."),
+      // Turn 3, the next day.
+      scriptedAnswer("Still ALPHA."),
+      // Turn 4, after a restart.
+      scriptedAnswer("Yes."),
+    ]);
+    const changes: ConversationChange[] = [];
+    const start = (history: Message[] = [], told?: ToldContext) => {
+      const rec = recorder();
+      const handle = startAgent(
+        llm,
+        {
+          sessionId: "chat-1",
+          cwd: project,
+          model: "faux/faux-1",
+          mode: "chat",
+          topic,
+          gates: () => NO_GATES,
+          now: () => clock,
+          history,
+          ...(told === undefined ? {} : { told }),
+        },
+        { ...rec.sink, conversation: (change) => changes.push(change) },
+      );
+      handles.push(handle);
+      return { handle, rec };
+    };
+    const turn = async (session: ReturnType<typeof start>, text: string, controls?: TurnControls) => {
+      const from = session.rec.events.length;
+      session.handle.send(text, controls);
+      await session.rec.next(isStatus("idle"), from);
+    };
+    const lastUser = (request: CallRequest | undefined) =>
+      String(request?.context.messages.findLast((message) => message.role === "user")?.content);
+
+    const first = start();
+    await turn(first, "Read note.txt and tell me what it says.");
+    expect(named).toBe("Notes");
+    await turn(first, "Make it upper case.", { approvals: "yolo" });
+    clock = new Date("2026-12-15T08:00:00Z");
+    await turn(first, "Is it still upper case", { approvals: "yolo" });
+    await first.handle.stop();
+
+    // A restart: the conversation comes back from what was stored, with what it was told.
+    const stored: ChatHistoryItem[] = JSON.parse(JSON.stringify(changes)).map((payload: unknown) => ({
+      role: "context",
+      text: "",
+      at: "",
+      payload,
+    }));
+    const told = toldFrom(stored);
+    expect(told).toEqual({ root: project, cwd: project, date: "2026-12-15", mode: "yolo" });
+    const second = start(toModelMessages(stored), told);
+    await turn(second, "Thanks, is that all", { approvals: "yolo" });
+
+    expect(requests).toHaveLength(7);
+    const [base] = requests;
+    for (const request of requests) {
+      expect(request.context.systemPrompt).toBe(base?.context.systemPrompt as string);
+      expect(JSON.stringify(request.context.tools)).toBe(JSON.stringify(base?.context.tools));
+      expect(request.context.toolChoice).toBeUndefined();
+    }
+    // Every call sends the last call's messages byte for byte, then appends.
+    for (let index = 1; index < requests.length; index++) {
+      const before = (requests[index - 1]?.context.messages ?? []).map((message) => JSON.stringify(message));
+      const after = (requests[index]?.context.messages ?? []).map((message) => JSON.stringify(message));
+      expect(after.length).toBeGreaterThan(before.length);
+      expect(after.slice(0, before.length)).toEqual(before);
+    }
+
+    // What changed travels in front of the user's message that followed it, once.
+    const opening = lastUser(requests[0]);
+    expect(opening).toContain(`Working directory: ${project}`);
+    expect(opening).toContain("Today's date: 2026-12-14");
+    expect(opening).toContain("wait for the user's approval");
+    expect(opening).toContain("This chat has no topic yet");
+    expect(opening).toContain("Firmware OTA");
+    const yolo = lastUser(requests[3]);
+    expect(yolo).toContain("The user switched on YOLO");
+    expect(yolo).not.toContain("Working directory");
+    expect(yolo).not.toContain("Today's date");
+    expect(yolo).not.toContain("no topic yet");
+    expect(lastUser(requests[5])).toBe(
+      "<system-reminder>\nToday's date: 2026-12-15\n</system-reminder>\n\nIs it still upper case",
+    );
+    expect(lastUser(requests[6])).toBe("Thanks, is that all");
   });
 });

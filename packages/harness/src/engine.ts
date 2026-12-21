@@ -66,7 +66,9 @@ import {
   directoryFrom,
   notesFrom,
   plainAssistant,
+  toldFrom,
   toModelMessages,
+  withoutReminders,
 } from "./conversation.ts";
 import { type Context as ShadowContext, ShadowDecisions } from "./decisions.ts";
 import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
@@ -93,12 +95,17 @@ import {
   sessionPlanSettings,
 } from "./plan-reminders.ts";
 import {
+  type ApprovalMode,
   chatPrompt,
   consultPrompt,
+  contextReminder,
+  dateOf,
   helperPrompt,
   type PromptContext,
-  profileSection,
+  profileKey,
+  type ReminderParts,
   systemPrompt,
+  type ToldContext,
 } from "./prompt.ts";
 import { askTool, type Question } from "./questions.ts";
 import { RereadGuard } from "./reread.ts";
@@ -119,7 +126,7 @@ import {
 } from "./tool-groups.ts";
 import { askingFirst, type HarnessTool, needsApproval, type ToolContext, type ToolOutcome } from "./tools.ts";
 import { TOOLS } from "./toolset.ts";
-import { type TopicAccess, topicContext, topicTool } from "./topic.ts";
+import { type TopicAccess, topicReminder, topicTool } from "./topic.ts";
 import type { AgentProfile, MemoryAccess, TurnControls } from "./turn.ts";
 import { UI_RULES, type UiAccess, uiTools } from "./ui.ts";
 import { validateArguments } from "./validate.ts";
@@ -267,6 +274,13 @@ export interface AgentStart {
   /** The agent's context notes as last stored (`notesFrom`): shown again with its next message. */
   notes?: string;
   /**
+   * What the stored conversation was last told of its surroundings (`toldFrom`, ADR 0062): the restored
+   * session builds the same system prompt and tells only what changed since.
+   */
+  told?: ToldContext;
+  /** The clock today's date is read from; the system's when not given (tests move it). */
+  now?: () => Date;
+  /**
    * Tool groups declared from the start (ADR 0028); the session's other groups stay mounted behind
    * `load_tools` and `call_tool`, so its tool list never changes.
    * Undefined loads every group, as before.
@@ -328,7 +342,9 @@ export type ConversationChange =
   /** The agent rewrote its context notes (`notes` tool); `text` is the whole notebook. */
   | { kind: "notes"; text: string }
   /** The agent moved its working directory (`cd` tool) to `cwd`. */
-  | { kind: "directory"; cwd: string };
+  | { kind: "directory"; cwd: string }
+  /** A context reminder went out with the next user message: what the conversation has been told now. */
+  | { kind: "reminded"; told: ToldContext };
 
 export interface AgentSink extends RunSink {
   /** Text the main agent is writing in the current model call, as it arrives (chats show it live). */
@@ -573,17 +589,6 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     planned: false,
     reviews: 0,
   };
-  /** A tool the next model call of the main agent must call: `todo` for a forced first plan. */
-  let forceTool: string | undefined;
-  /**
-   * The provider refused a forced tool choice. Some models never take one, thinking or not (Claude Opus
-   * 5.5 answers 400 "tool_choice … not supported for this model"), so later turns of this session do not
-   * force either; the plan rule still reaches the model in the message.
-   */
-  let toolChoiceRefused = false;
-  /** The call carried a forced tool choice and its error names it: worth one more try without it. */
-  const refusedToolChoice = (context: Context, error: string): boolean =>
-    context.toolChoice !== undefined && /tool_choice/i.test(error);
   /** Aborted when a steer arrives, so a command that would never end gives way to it (`ToolContext.steered`). */
   let steer = new AbortController();
   /** Controls of the turn being worked on; without any, every change asks and thinking is the default. */
@@ -641,11 +646,24 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   let handedOver = false;
   /** The advisor's failure was reported this turn already. */
   let advisorFailed = false;
-  const startedAt = new Date();
+  const now = session.now ?? (() => new Date());
+  /** A consultation answers one question: its prompt names the day it started. */
+  const startedAt = now();
   let turn = session.turns ?? 0;
   let skills: readonly Skill[] = [];
   let manualSkills: readonly Skill[] = [];
+  /** The working directory's rules and skills, loaded again after a `cd`. */
   let promptContext: Promise<PromptContext> | undefined;
+  /** The working directory's rules and skills once loaded, with the folder they belong to. */
+  let folder: { cwd: string; context: PromptContext } | undefined;
+  /**
+   * What the conversation has been told of its surroundings (ADR 0062). The system prompt carries the rules
+   * and skills of `told.root` for the whole conversation; everything that changes goes out as a context
+   * reminder in front of the next user message, and each change is journaled for a restored session.
+   */
+  let told: ToldContext = session.told ?? { root: session.cwd };
+  /** The rules and skills of `told.root`, loaded once: the system prompt stays the same bytes. */
+  let rootContext: Promise<PromptContext> | undefined;
   /** Context windows by model, from the model list once per model. */
   const windows = new Map<string, Promise<number>>();
   let undoing: Promise<unknown> = Promise.resolve();
@@ -1041,18 +1059,6 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     flush();
   };
 
-  /** The same call once more without its forced tool choice, which the provider refused. */
-  const callUnforced = (
-    agent: Agent,
-    context: Context,
-    live: boolean,
-    onOverflow: ((error: string) => void) | undefined,
-    quiet = false,
-  ): Promise<AssistantMessage | undefined> => {
-    toolChoiceRefused = true;
-    const { toolChoice: _refused, ...unforced } = context;
-    return callModel(agent, unforced, live, onOverflow, quiet);
-  };
   /**
    * One model call with `context`; undefined when it failed (reported) or the session stops. `live`
    * marks the main agent's answer, whose text streams to the sink. With `onOverflow`, a refusal for being
@@ -1142,8 +1148,6 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         agent.caughtBy = caught;
         return undefined;
       }
-      if (!signal.aborted && refusedToolChoice(context, errorMessage(error)))
-        return callUnforced(agent, context, live, onOverflow, quiet);
       if (!signal.aborted && onOverflow !== undefined && isContextOverflow(errorMessage(error)))
         onOverflow(errorMessage(error));
       else if (!signal.aborted && !quiet) report(agent, `The model call failed: ${errorMessage(error)}`);
@@ -1207,7 +1211,6 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     }
     if (message.stopReason === "error") {
       const failure = message.errorMessage ?? "";
-      if (refusedToolChoice(context, failure)) return callUnforced(agent, context, live, onOverflow, quiet);
       if (onOverflow !== undefined && isContextOverflow(failure)) onOverflow(failure);
       else if (!quiet) report(agent, failure || "The model call failed.");
       return undefined;
@@ -1332,7 +1335,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         messages: [
           {
             role: "user",
-            content: summaryRequest(transcript(agent.messages.slice(0, cut), window * 2)),
+            content: summaryRequest(transcript(withoutReminders(agent.messages.slice(0, cut)), window * 2)),
             timestamp: Date.now(),
           },
         ],
@@ -1450,17 +1453,24 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       agent.name === undefined && session.memory?.pinned
         ? pinnedBlock(await session.memory.pinned().catch(() => []))
         : undefined;
+    // The summarised messages carried the context reminders: the summary tells all of it again (ADR 0062).
+    if (agent.name === undefined) await prepare();
+    const surrounding = agent.name === undefined ? surroundings({ all: true }) : undefined;
+    // The user's words without the loop's reminders: the summary quotes what they wrote.
+    const said = withoutReminders(older);
     agent.measured = undefined;
-    agent.messages = compactedMessages(summary, older, agent.messages.slice(at), plan, notes, {
+    agent.messages = compactedMessages(summary, said, agent.messages.slice(at), plan, notes, {
       rules: [...(agent.pathRules?.values() ?? [])].map(
         (rule) => `${ruleNote(rule)}\n(It applies to ${rule.paths.join(", ")}.)`,
       ),
       ...(pinned === undefined ? {} : { pinned }),
+      ...(surrounding?.text === undefined ? {} : { reminder: surrounding.text }),
       archiveId,
-      terms: missingTerms(older, summary),
+      terms: missingTerms(said, summary),
       unsupported: unsupportedTerms(agent.messages, summary),
-      userWords: userWords(older),
+      userWords: userWords(said),
     });
+    if (surrounding !== undefined) tell(surrounding.told);
     agent.reads.reset();
     // The path rules met stay: the summary message carries them.
     if (agent.name === undefined) research.reset();
@@ -1527,8 +1537,67 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   /** The user's text with what the model must be told first (`notices`) in front. */
-  const withNotices = (text: string): string =>
-    notices.length > 0 ? `${notices.splice(0).join("\n")}\n\n${text}` : text;
+  const withNotices = (text: string): string => {
+    if (notices.length === 0) return text;
+    const told = notices.splice(0).join("\n");
+    // A picture alone has no words to follow what it is told.
+    return text === "" ? told : `${told}\n\n${text}`;
+  };
+
+  /**
+   * The context reminder for what changed in the main agent's surroundings since the conversation last heard
+   * (everything with `all`, for a summary that replaces the earlier reminders), and what it has been told
+   * once the reminder is sent (`tell`). These never change the system prompt (ADR 0062). The working
+   * directory is told once its rules and skills are loaded (`prepare`); `topic` asks for a chat's topic
+   * while it has none, at a message of the user's own.
+   */
+  const surroundings = (options: {
+    all?: boolean;
+    topic?: boolean;
+  }): { text: string | undefined; told: ToldContext } => {
+    if (consulting) return { text: undefined, told };
+    const all = options.all === true;
+    const here = folder?.cwd === cwd ? folder : undefined;
+    const profile = controls?.profile;
+    const key = profileKey(profile);
+    const mode: ApprovalMode = planning() ? "plan" : controls?.approvals === "yolo" ? "yolo" : "ask";
+    const next: ToldContext = {
+      root: told.root,
+      ...(here !== undefined ? { cwd: here.cwd } : told.cwd === undefined ? {} : { cwd: told.cwd }),
+      date: dateOf(now()),
+      mode,
+      ...(key === "" ? {} : { profile: key }),
+    };
+    const parts: ReminderParts = {};
+    if (next.cwd !== undefined && (all || next.cwd !== told.cwd)) {
+      parts.cwd = next.cwd;
+      // Away from the folder the system prompt was built in, that folder's rules and skills hold; back
+      // there, the system prompt's apply again.
+      if (here !== undefined && here.cwd !== told.root) parts.folder = here.context;
+      else if (!all && told.cwd !== undefined && told.cwd !== told.root) parts.folder = null;
+    }
+    if (all || next.date !== told.date) parts.date = next.date;
+    if (all || next.mode !== told.mode) parts.mode = mode;
+    if ((next.profile ?? "") !== (told.profile ?? "") || (all && profile !== undefined))
+      parts.profile = profile ?? null;
+    const topic = options.topic && session.topic ? topicReminder(session.topic) : undefined;
+    if (topic !== undefined) parts.topic = topic;
+    return { text: contextReminder(parts), told: next };
+  };
+
+  /** The conversation has been told `next` (`surroundings`): journaled for a restored session. */
+  const tell = (next: ToldContext): void => {
+    if (
+      next.root === told.root &&
+      next.cwd === told.cwd &&
+      next.date === told.date &&
+      next.mode === told.mode &&
+      next.profile === told.profile
+    )
+      return;
+    told = next;
+    sink.conversation?.({ kind: "reminded", told });
+  };
 
   /** Adds the user's steering messages to the main agent's conversation; false when there were none. */
   const deliverSteering = (agent: Agent): boolean => {
@@ -1538,6 +1607,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       // A steer that changes the approval mode changes it for the rest of this turn's calls.
       if (message.controls?.approvals !== undefined && message.controls.approvals !== controls?.approvals)
         controls = { ...controls, approvals: message.controls.approvals };
+      // The steer carries what changed meanwhile (that mode, a new day) in front of it.
+      if (agent.name === undefined) {
+        const reminder = surroundings({});
+        tell(reminder.told);
+        if (reminder.text !== undefined) notices.unshift(reminder.text);
+      }
       if (message.fromLoop !== true) cycle.asks.push(message.text);
       // What the user adds mid-turn joins the plan instead of passing as a side note (omp steers the same way).
       const text =
@@ -1635,15 +1710,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     let cutOffs = 0;
     for (;;) {
       const live = agent.name === undefined;
-      // The forced first plan applies to the first model call of its turn only.
-      const forced = live ? forceTool : undefined;
-      if (live) forceTool = undefined;
+      // No forced tool choice: a change of `tool_choice` between calls rewrites the provider's message
+      // cache, so the first plan is asked for in the message alone (`FIRST_PLAN`, ADR 0062).
       const request = (): Context => ({
         systemPrompt: agent.system,
         messages: [...agent.messages],
         tools: agent.tools.map((tool) => tool.definition),
         ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
-        ...(forced === undefined ? {} : { toolChoice: forced }),
         // A helper's prompt is read again only by its own next calls, seconds apart, and dropped when it ends.
         ...(live ? {} : { cacheLifetime: "short" as const }),
       });
@@ -1856,19 +1929,38 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
 
   /** Rules and skills of the working directory, found once per session and again after a `cd`. */
   const prepare = (): Promise<PromptContext> => {
+    const at = cwd;
     promptContext ??= Promise.all([
-      findRules(cwd),
-      findSkills(skillRoots(cwd)),
-      consulting ? { rules: [], problems: [] } : loadHooks(cwd),
+      findRules(at),
+      findSkills(skillRoots(at)),
+      consulting ? { rules: [], problems: [] } : loadHooks(at),
     ]).then(([rules, found, hooks]) => {
       manualSkills = found.filter((skill) => skill.manual);
       skills = found.filter((skill) => !skill.manual);
       hookRules = hooks.rules;
       for (const problem of hooks.problems)
         emit({ kind: "error", message: `The rule ${problem.path} is left out: ${problem.error}` });
-      return { rules, skills };
+      const context = { rules, skills };
+      folder = { cwd: at, context };
+      return context;
     });
     return promptContext;
+  };
+
+  /**
+   * The rules and skills the system prompt carries: those of `told.root`, the folder the conversation
+   * started in, loaded once per session so the prompt stays the same bytes after a `cd` (ADR 0062). A
+   * restored conversation that moved builds them from that first folder again, while it still exists.
+   */
+  const prepareRoot = (): Promise<PromptContext> => {
+    rootContext ??=
+      told.root === cwd || !existsSync(told.root)
+        ? prepare()
+        : Promise.all([findRules(told.root), findSkills(skillRoots(told.root))]).then(([rules, found]) => ({
+            rules,
+            skills: found.filter((skill) => !skill.manual),
+          }));
+    return rootContext;
   };
 
   const loadSkill = skillTool(() => skills);
@@ -1913,7 +2005,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       signal,
       system: helperPrompt(
         cwd,
-        new Date(),
+        now(),
         tools.includes(loadSkill) ? context : { rules: context.rules, skills: [] },
         {
           name: task.name,
@@ -2167,7 +2259,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           get: () => cwd,
           set(path) {
             cwd = path;
-            // The next turn's system prompt names the new folder and carries its rules and skills.
+            // The next user message's context reminder names the new folder with its rules and skills.
             promptContext = undefined;
             sink.conversation?.({ kind: "directory", cwd: path });
           },
@@ -2209,32 +2301,32 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     mounted: mountedTools,
   };
 
-  /** The main agent's tools and system prompt for its declared groups and the turn's profile. */
-  const applyTools = (context: PromptContext, profile: AgentProfile | undefined): void => {
+  /**
+   * The main agent's tools and system prompt for its declared groups and the turn's profile's tool list.
+   * `context` is `told.root`'s: nothing in the prompt changes during the conversation (ADR 0062); only a
+   * profile that narrows the tools changes the tool list and the feature rules that follow it.
+   */
+  const applyTools = (context: PromptContext): void => {
     main.tools = allowed(mainTools);
     main.mounted = allowed(mountedTools);
     const tools = main.tools.map((tool) => tool.definition.name);
     main.system = [
       consulting
         ? consultPrompt(cwd, startedAt, context)
-        : (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, startedAt, context, tools),
+        : (session.mode === "chat" ? chatPrompt : systemPrompt)(context, tools),
       ...groups.flatMap((entry) => (declared.has(entry.name) ? entry.rules : [])),
       ...(session.context ? ["", session.context] : []),
-      ...(session.topic && !consulting
-        ? [topicContext(session.topic)].filter((line) => line !== undefined)
-        : []),
-      ...profileSection(profile),
     ].join("\n");
   };
 
-  /** Applies the turn's controls: its profile's model, tools and instructions. */
+  /** Applies the turn's controls: its profile's model and tools; its instructions go in a context reminder. */
   const startTurn = (context: PromptContext, profile: AgentProfile | undefined): void => {
     turnModel = profile?.model !== undefined && profile.model !== model ? profile.model : undefined;
     modelReason = turnModel === undefined ? undefined : `Agent profile "${profile?.name}".`;
     prewalked = false;
     advisorFailed = false;
     rewindReport = undefined;
-    applyTools(context, profile);
+    applyTools(context);
   };
 
   /** Ends a turn: when it changed files, its checkpoint goes out so the user can undo them. */
@@ -2367,7 +2459,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     try {
       // A message sent right after an undo must see the restored files.
       await undoing;
-      const context = await prepare();
+      const context = await prepareRoot();
       // A new conversation starts with the fixed memory block, once, in its first message (ADR 0028).
       if (!pinnedShown) {
         pinnedShown = true;
@@ -2379,10 +2471,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       for (let next = inbox.shift(); next !== undefined && !halted(); next = inbox.shift()) {
         turn++;
         controls = next.controls ?? session.controls;
-        startTurn(
-          { ...context, autonomous: controls?.approvals === "yolo", planning: planning() },
-          controls?.profile,
-        );
+        // The working directory's rules and skills, loaded again when the last turn moved it.
+        await prepare();
+        startTurn(context, controls?.profile);
         const { text } = next;
         const name = consulting ? undefined : /^\/([a-z\d][\w-]*)(?:\s|$)/i.exec(text)?.[1];
         if (name && manualSkills.some((skill) => skill.name === name)) {
@@ -2396,7 +2487,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         cycle = { asks: [text], changed: [], pictured: [], planned: false, reviews: 0 };
         const firstMessage = !main.messages.some((message) => message.role === "user");
         const firstPlan = consulting ? undefined : planGuard.firstPlan(text, firstMessage, todo.items());
-        if (firstPlan !== undefined && !toolChoiceRefused) forceTool = "todo";
+        const reminder = surroundings({ topic: true });
+        tell(reminder.told);
+        if (reminder.text !== undefined) notices.unshift(reminder.text);
         const content = withNotices(firstPlan === undefined ? text : `${text}\n\n${firstPlan}`);
         // A turn stopped mid-tools (or a replayed history) may leave calls without results.
         main.messages = closeOpenToolCalls(main.messages);
@@ -2588,6 +2681,9 @@ ${renderTodo(todo.items())}`);
       else todo.clear();
       if (notebookText !== "") notebook.write("");
       sink.conversation?.({ kind: "compacted", messages: [] });
+      // The next message tells the agent its surroundings again; the system prompt stays as it was.
+      told = { root: told.root };
+      sink.conversation?.({ kind: "reminded", told });
       emit({ kind: "compacted", messages: removed, tokens, requested: true, cleared: true });
     },
     setPlan(items) {
@@ -2665,6 +2761,7 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
     start: (run, sink) => {
       const items = resumedItems(run.resume);
       const notes = notesFrom(items);
+      const told = toldFrom(items);
       // A resumed run goes on in the folder its agent last moved to, while that folder still exists.
       const moved = directoryFrom(items);
       const {
@@ -2697,6 +2794,7 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
           history: toModelMessages(items),
           turns: run.resume?.turns ?? 0,
           ...(notes === undefined ? {} : { notes }),
+          ...(told === undefined ? {} : { told }),
           ...(jira === undefined ? {} : { jira }),
           ...(mail === undefined ? {} : { mail }),
           ...(github === undefined ? {} : { github }),

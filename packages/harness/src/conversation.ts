@@ -5,6 +5,7 @@
  */
 import type { AssistantMessage, Message, ToolCall, ToolResultMessage, UserMessage } from "@vidar/llm";
 import type { ConversationChange } from "./engine.ts";
+import type { ToldContext } from "./prompt.ts";
 
 /**
  * A stored item of a conversation. `user` and `assistant` items are what people see; `context` items hold
@@ -46,6 +47,7 @@ function isChange(value: unknown): value is ConversationChange {
           isObject(result) && typeof result.toolCallId === "string" && typeof result.text === "string",
       )
     );
+  if (value.kind === "reminded") return isObject(value.told) && typeof value.told.root === "string";
   return value.kind === "compacted" && Array.isArray(value.messages) && value.messages.every(isMessage);
 }
 
@@ -67,6 +69,18 @@ export function notesFrom(history: readonly ChatHistoryItem[]): string | undefin
   return undefined;
 }
 
+/**
+ * What the conversation was last told of its surroundings (context reminders, ADR 0062), from the stored
+ * items; undefined for a conversation from before they were journaled.
+ */
+export function toldFrom(history: readonly ChatHistoryItem[]): ToldContext | undefined {
+  for (let index = history.length - 1; index >= 0; index--) {
+    const { role, payload } = history[index] as ChatHistoryItem;
+    if (role === "context" && isChange(payload) && payload.kind === "reminded") return payload.told;
+  }
+  return undefined;
+}
+
 /** The conversation the model saw, rebuilt from the stored items. */
 export function toModelMessages(history: readonly ChatHistoryItem[]): Message[] {
   let messages: Message[] = [];
@@ -82,7 +96,7 @@ export function toModelMessages(history: readonly ChatHistoryItem[]): Message[] 
         isMessage(payload) && payload.role === "assistant" ? payload : plainAssistant(item.text, timestamp),
       );
     } else if (isChange(payload)) {
-      // Notes and directories are not messages: the loop shows them in the system prompt.
+      // Notes, directories and reminders are not messages: the reminders' text is in the user messages.
       if (payload.kind === "compacted") messages = [...payload.messages];
       else if (payload.kind === "message") messages.push(payload.message);
       else if (payload.kind === "pruned") {
@@ -97,6 +111,27 @@ export function toModelMessages(history: readonly ChatHistoryItem[]): Message[] 
     }
   }
   return closeOpenToolCalls(messages);
+}
+
+const REMINDER_BLOCK = /<system-reminder>[\s\S]*?<\/system-reminder>\s*/g;
+
+/**
+ * The messages with the loop's `<system-reminder>` blocks taken out of user messages (context and plan
+ * reminders): what a summary quotes as the user's words or summarises from a transcript. A summary tells
+ * the surroundings again on its own (`compactedMessages` `lossless.reminder`).
+ */
+export function withoutReminders(messages: readonly Message[]): Message[] {
+  return messages.map((message) => {
+    if (message.role !== "user") return message;
+    if (typeof message.content === "string")
+      return { ...message, content: message.content.replace(REMINDER_BLOCK, "").trim() };
+    return {
+      ...message,
+      content: message.content.map((block) =>
+        block.type === "text" ? { ...block, text: block.text.replace(REMINDER_BLOCK, "").trim() } : block,
+      ),
+    };
+  });
 }
 
 /**
