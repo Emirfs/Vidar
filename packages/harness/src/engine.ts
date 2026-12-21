@@ -165,6 +165,14 @@ const SEQUENTIAL_READS: Record<string, true> = {
 };
 /** The result of a call the model planned before the user steered: it is not run. */
 export const SKIPPED_BY_STEER = "Skipped: the user sent a message.";
+/** The result of a call the user stopped while it ran (`AgentHandle.cancelTool`); the turn goes on. */
+export const CANCELLED_BY_USER =
+  "Cancelled by the user while it ran. Do not count it as done; run it again only if it is still needed.";
+/**
+ * How long a cancelled call may take to end on its signal before the turn goes on without it: a shell's
+ * process tree is gone by then, so nothing it started still holds files when the model goes on.
+ */
+const CANCEL_GRACE_MS = 3_000;
 /**
  * Times in a row the main agent's answer may be cut by the output limit and go on by itself (omp continues the
  * same way): a long answer or file is finished in parts instead of ending the turn half-written.
@@ -345,6 +353,11 @@ export interface AgentHandle extends Required<RunHandle> {
    * model call stop, the part of the answer already written is kept, and the session goes back to idle.
    */
   interrupt(): Promise<void>;
+  /**
+   * Stops one running tool call: its signal fires and the model gets `CANCELLED_BY_USER` as its error
+   * result, while the calls beside it keep their own results. False when it is not running.
+   */
+  cancelTool(callId: string): boolean;
   /** Model and account for the next model calls. */
   setModel(model: string, accountId: string | undefined): void;
   /** Told to the model in front of the user's next message, e.g. what a device did meanwhile. */
@@ -412,6 +425,11 @@ interface Agent {
   pathRules?: Map<string, HookRule>;
   /** The `stream` rule that stopped this agent's latest answer while it was written. */
   caughtBy?: HookRule;
+  /**
+   * A helper's own stop: aborted with the session's and when the user cancels the `task` call that started
+   * it. Its model calls and tool calls end then. Undefined for the session's own agent (the session's signal).
+   */
+  signal?: AbortSignal;
 }
 
 /**
@@ -542,6 +560,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   const caughtThisTurn = new Set<string>();
   /** How long each tool call ran, by its event id, from the run to its `tool_result` event. */
   const toolMs = new Map<string, number>();
+  /** Each tool call while it runs, by its event id: `cancelTool` stops that one alone. */
+  const runningCalls = new Map<string, AbortController>();
   /**
    * The work of one owner message (ADR 0041): their words (the message and steers), the files changed, the
    * widths the page was pictured at, whether the plan changed and how often the completion review ran.
@@ -744,9 +764,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   ): Promise<ToolOutcome> => {
     try {
       const args: Record<string, unknown> = validateArguments(tool.definition, call);
+      // The call's own signal: the session's (or its helper's) stop, and the user cancelling this call alone.
+      const stopped = agent.signal ?? abort.signal;
+      const cancel = new AbortController();
       const context: ToolContext = Object.create(agent.name === undefined ? mainToolContext : toolContext, {
         callId: { value: id },
         approvals: { value: controls?.approvals ?? "always-ask" },
+        signal: { value: AbortSignal.any([stopped, cancel.signal]) },
       });
       const prepared = await tool.prepare(args, context);
       const tier = prepared.tier ?? tool.tier;
@@ -808,14 +832,35 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           });
         }
       }
-      if (abort.signal.aborted) return { ok: false, output: stoppedOutput() };
+      if (stopped.aborted) return { ok: false, output: stoppedOutput() };
       const ranAt = Date.now();
+      // A cancel answers for the tool, even one that does not end on its signal: the turn goes on.
+      const { promise: cancelled, resolve: answer } = Promise.withResolvers<ToolOutcome>();
+      const onCancel = (): void => answer({ ok: false, output: CANCELLED_BY_USER, cancelled: true });
+      cancel.signal.addEventListener("abort", onCancel, { once: true });
+      runningCalls.set(id, cancel);
       let outcome: ToolOutcome;
       try {
-        outcome = await prepared.run();
+        const work = prepared.run();
+        // After a cancel nobody reads the call's own end, a failure included.
+        const ended = work.then(
+          () => undefined,
+          () => undefined,
+        );
+        outcome = await Promise.race([work, cancelled]);
+        if (outcome.cancelled === true) {
+          // A tool that ends on its signal gets a moment to; one that ignores it is left behind.
+          const { promise: waited, resolve: give } = Promise.withResolvers<void>();
+          const grace = setTimeout(give, CANCEL_GRACE_MS);
+          await Promise.race([ended, waited]);
+          clearTimeout(grace);
+        }
       } finally {
+        runningCalls.delete(id);
+        cancel.signal.removeEventListener("abort", onCancel);
         toolMs.set(id, Date.now() - ranAt);
       }
+      if (outcome.cancelled === true) return decided(outcome);
       research.record(name, args, cwd, outcome.ok);
       if (outcome.ok && Object.hasOwn(FILE_CHANGE_TOOLS, name))
         for (const target of changeTargets(name, args))
@@ -883,6 +928,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       output: truncate(outcome.output, EVENT_OUTPUT_CHARS),
       ...(ms === undefined ? {} : { ms }),
       ...(outcome.permission === undefined ? {} : { permission: outcome.permission }),
+      ...(outcome.cancelled === true ? { cancelled: true } : {}),
     });
     if (shadow.on) {
       const args = (call.arguments ?? {}) as Record<string, unknown>;
@@ -1022,7 +1068,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     quiet = false,
   ): Promise<AssistantMessage | undefined> => {
     const switches: string[] = [];
-    const { signal } = abort;
+    const signal = agent.signal ?? abort.signal;
     const { promise: aborted, resolve: wake } = Promise.withResolvers<undefined>();
     const onAbort = (): void => wake(undefined);
     signal.addEventListener("abort", onAbort, { once: true });
@@ -1846,7 +1892,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   let helpersRun = 0;
-  const runHelper = async (task: HelperTask, write: boolean, batchId: string): Promise<string> => {
+  const runHelper = async (
+    task: HelperTask,
+    write: boolean,
+    batchId: string,
+    signal: AbortSignal,
+  ): Promise<string> => {
     const available = write ? helperTools.write : helperTools.read;
     const requested = task.tools && new Set(task.tools);
     const tools = requested ? available.filter((tool) => requested.has(tool.definition.name)) : available;
@@ -1859,6 +1910,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       reads: new RereadGuard(),
       name: task.name,
       batchId,
+      signal,
       system: helperPrompt(
         cwd,
         new Date(),
@@ -1877,6 +1929,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     };
     const answer = await runTurn(helper);
     if (halted()) throw new Error(stoppedOutput());
+    if (signal.aborted) throw new Error(CANCELLED_BY_USER);
     if (!answer) throw new Error("The helper stopped without an answer (see the run's errors).");
     if (answer.length <= HELPER_ANSWER_CHARS) return answer;
     // A long answer costs the main agent its context: the whole of it goes to the archive (ADR 0028).
@@ -2414,6 +2467,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         steering.push(message);
         steer.abort();
       } else inbox.push(message);
+    },
+    cancelTool(callId) {
+      const running = runningCalls.get(callId);
+      if (running === undefined) return false;
+      running.abort();
+      return true;
     },
     unqueue(id) {
       for (const waiting of [steering, inbox]) {

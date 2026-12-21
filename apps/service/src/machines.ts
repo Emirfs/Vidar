@@ -531,6 +531,11 @@ export class Machines implements MachineEngines {
         }),
       reply: (questionId, answer) => send({ type: "run_reply", runId, questionId, answer }),
       undo: (checkpointId) => this.#ask(workerId, { type: "run_undo", requestId: "", runId, checkpointId }),
+      // The worker refuses a call that is not running there; its reason is the rejection.
+      cancelTool: async (callId) => {
+        await this.#ask(workerId, { type: "run_tool_cancel", requestId: "", runId, callId });
+        return true;
+      },
       stop: async () => {
         try {
           // Ends the turn there if one is in progress; at rest the worker releases its engine by itself.

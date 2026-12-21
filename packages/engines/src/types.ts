@@ -98,6 +98,12 @@ export interface RunHandle {
    * engines that queue implement it.
    */
   unqueue?(id: string): boolean;
+  /**
+   * Stops one tool call (`callId` of its `tool_call` event) while it runs; the turn goes on and the model
+   * reads that the call was cancelled. False (or a rejection, for a run on a worker) when no such call is
+   * running. Only engines that run their own tools (Vidar's own) implement it.
+   */
+  cancelTool?(callId: string): boolean | Promise<boolean>;
   answer(approvalId: string, decision: ApprovalDecision): void;
   /**
    * The model (`provider/modelId`) and account (undefined: the provider's rotation) for the next model

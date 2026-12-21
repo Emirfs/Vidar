@@ -31,7 +31,10 @@ export interface ToolContext {
   root: string;
   /** Paths must stay inside `root` (a consultation from another computer); otherwise any path works. */
   confined?: boolean;
-  /** Aborted by `stop()`; long tools end early when it fires. */
+  /**
+   * The call's own signal: aborted by `stop()` and when the user cancels this call alone while it runs
+   * (`cancelTool`). Long tools (shell, fetch, helpers, MCP calls) end early when it fires.
+   */
   signal: AbortSignal;
   /**
    * Aborted when the user steers the turn (the main agent's calls only). A tool that can wait without end
@@ -56,6 +59,8 @@ export interface ToolOutcome {
   images?: { data: string; mimeType: string }[];
   /** How the engine decided whether the call needed the owner (shell commands, `command-rules.ts`). */
   permission?: ShellPermission;
+  /** The user cancelled the call while it ran; `output` tells the model so. Set by the engine only. */
+  cancelled?: boolean;
 }
 
 /**

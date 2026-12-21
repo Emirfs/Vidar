@@ -193,6 +193,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   run_compact: "member",
   run_clear: "member",
   run_stop: "member",
+  // Stopping one call of a turn is as much as stopping the turn: the same people may.
+  run_tool_cancel: "member",
   run_forward: "member",
   // Deletes conversations with their whole history.
   run_remove: "owner",
@@ -201,6 +203,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   chat_plan_approve: "member",
   chat_unqueue: "member",
   chat_stop: "member",
+  chat_tool_cancel: "member",
   chat_rename: "member",
   chat_topic: "member",
   chat_pin: "member",
@@ -606,7 +609,8 @@ export class Team {
       case "run_compact":
       case "run_clear":
       case "run_forward":
-      case "run_stop": {
+      case "run_stop":
+      case "run_tool_cancel": {
         const run = this.#db.getRun(request.runId);
         if (run && run.ownerUserId !== actor.userId)
           throw new RequestError("Only the person who started this run can answer or steer it.");
@@ -624,6 +628,7 @@ export class Team {
         return;
       case "chat_open":
       case "chat_stop":
+      case "chat_tool_cancel":
       case "chat_unqueue":
       case "chat_rename":
       case "chat_topic":
