@@ -7,10 +7,12 @@ import type { Account, AssistantMessage, CallRequest, Llm, Message, ToolResultMe
 import { eventsFor, scriptedAnswer, textBlock, toolCallBlock } from "@vidar/llm/testing";
 import type { RunEvent } from "@vidar/protocol";
 import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
+import { toModelMessages } from "./conversation.ts";
 import { type ShadowRecord, setDecisionLayer } from "./decisions.ts";
 import {
   CANCELLED_BY_USER,
   CONTINUE_AFTER_CUT,
+  type ConversationChange,
   CUT_CALL,
   createVidarEngine,
   MAX_OUTPUT_CONTINUES,
@@ -1274,6 +1276,61 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     expect(compacted).toMatchObject({ messages: 1 });
     expect(compacted?.kind === "compacted" && compacted.tokens).toBeGreaterThan(100_000);
     expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Done." });
+  });
+
+  test("a read superseded by a newer read becomes a stub before the next call, and the estimate drops with it", async () => {
+    await setup();
+    const lines = Array.from({ length: 150 }, (_, i) => `line ${i} of a long file, nothing much in it`);
+    await writeFile(join(project, "big.txt"), `${lines.join("\n")}\n`);
+    const counted = (input: number) => ({ ...scriptedAnswer("").usage, input, totalTokens: input });
+    // 200k window: the threshold is 150k. The call that re-read the file counted 150.5k, the first read
+    // included: past the threshold unless the pruned read comes off the estimate.
+    const { llm, requests } = fakeLlm([
+      scriptedAnswer(toolCallBlock("read", { path: "big.txt" }, { id: "r1" })),
+      async () => {
+        await writeFile(join(project, "big.txt"), "short now\n");
+        return scriptedAnswer(toolCallBlock("read", { path: "big.txt" }, { id: "r2" }), {
+          usage: counted(150_500),
+        });
+      },
+      scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: "r3" }), { usage: counted(147_000) }),
+      scriptedAnswer("Done."),
+    ]);
+    const rec = recorder();
+    const changes: ConversationChange[] = [];
+    const handle = startAgent(
+      llm,
+      {
+        sessionId: "s-1",
+        cwd: project,
+        model: "faux/faux-1",
+        mode: "run",
+        prompt: "Shorten big.txt",
+        gates: () => NO_GATES,
+        contextWindow: 200_000,
+        prepareSummary: false,
+      },
+      { ...rec.sink, conversation: (change) => changes.push(change) },
+    );
+    handles.push(handle);
+    await rec.next(isStatus("idle"));
+    expect(requests).toHaveLength(4);
+    expect(rec.events.some(isKind("compacted"))).toBe(false);
+    const [, first, second, third] = requests.map((request) => request.context.messages);
+    expect(resultText(first?.[2] as ToolResultMessage)).toContain("line 149 of a long file");
+    const stub = resultText(second?.[2] as ToolResultMessage);
+    expect(stub).toStartWith("[Pruned: superseded by the later read result of call r2.");
+    // The prompt before the stub is the same bytes, and the next call starts with this call's whole prompt.
+    expect(JSON.stringify(second?.slice(0, 2))).toBe(JSON.stringify(first?.slice(0, 2)));
+    expect(JSON.stringify(third?.slice(0, second?.length))).toBe(JSON.stringify(second));
+    // Stored as a change of its own, so a restored conversation has the stub too.
+    expect(changes.filter((change) => change.kind === "pruned")).toEqual([
+      { kind: "pruned", results: [{ toolCallId: "r1", text: stub }] },
+    ]);
+    const restored = toModelMessages(
+      changes.map((payload) => ({ role: "context", text: "", at: "", payload })),
+    );
+    expect(restored.slice(0, third?.length)).toEqual(third ?? []);
   });
 
   /** Tokens a provider would count for a call that read `input` prompt tokens. */

@@ -124,6 +124,8 @@ export async function draftSoul(
       sessionId: "soul-draft",
       signal: AbortSignal.timeout(5 * 60_000),
       context: {
+        // One draft: a cache entry would be written and never read.
+        cacheLifetime: "none",
         systemPrompt: SOUL_SYSTEM_PROMPT,
         messages: [{ role: "user", content: soulBrief(sources), timestamp: Date.now() }],
       },

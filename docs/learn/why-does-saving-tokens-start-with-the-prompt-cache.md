@@ -28,6 +28,9 @@ hundreds of calls before it pays back once.
 - **Archiving old tool results** rewrites the conversation from the first stub on. So it happens only when
   it frees at least ~20k tokens, and the newest ~40k tokens of tool output stay whole
   (`pruneToolResults` in `archive.ts`).
+- **Stale results go every call, near the end only.** A read that a newer read of the same file replaced
+  becomes a stub before the next call when at most 8k tokens follow it, or anywhere once the cache has
+  expired (`when-does-an-old-tool-result-leave-the-conversation.md`).
 - **The cache entry must still be there.** A 5-minute entry has usually expired by the time a person
   answers in a chat. A Claude subscription login therefore asks for the one-hour entry, as Claude Code does.
 - **Keep-warm** (per chat; the default for new chats is in Settings › Agent › Behaviour). Shortly before the entry expires, the
@@ -54,7 +57,9 @@ Each provider caches in its own way, and Vidar uses only what its documentation 
 
 ## 3. Extra calls are the other cost
 A call that does not reuse the conversation pays for everything it sends at the full price: the
-compaction summary, the advisor, memory distillation. The distiller (`apps/service/src/distill.ts`)
+compaction summary, the advisor, memory distillation. Such a call writes nothing to the cache
+(`cacheLifetime: "none"`), so it does not pay the write on top; see
+`where-does-a-call-put-its-cache-breakpoints.md`. The distiller (`apps/service/src/distill.ts`)
 reads a chat once after it goes quiet. It once had too little room to answer, so it read the same part
 again at every quiet spell. Now a cut-off answer moves past that part.
 
