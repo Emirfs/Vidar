@@ -1219,7 +1219,7 @@ describe("OpenAI Responses", () => {
       await collect(
         openai.stream({
           model: model("openai-responses", { id: "gpt-6.3-astra" }),
-          context: { ...userContext(), cacheKey: "chat-1:helper-1" },
+          context: { ...userContext(), cacheKey: "chat-1:helpers" },
           credential: { type: "oauth", access: "token", refresh: "refresh", expires: Date.now() + 60_000 },
           signal: new AbortController().signal,
           sessionId: "chat-1",
@@ -1229,8 +1229,8 @@ describe("OpenAI Responses", () => {
     } finally {
       redirect.mockRestore();
     }
-    expect(seen[0]?.headers.get("session-id")).toBe("chat-1:helper-1");
-    expect(sentBody<Record<string, unknown>>(0).prompt_cache_key).toBe("chat-1:helper-1");
+    expect(seen[0]?.headers.get("session-id")).toBe("chat-1:helpers");
+    expect(sentBody<Record<string, unknown>>(0).prompt_cache_key).toBe("chat-1:helpers");
   });
 
   test("a failed response carries the provider's code and message", async () => {

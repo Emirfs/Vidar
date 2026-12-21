@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { release } from "node:os";
 import type { RuleFile, Skill } from "./context.ts";
 import { SHELL_NAME } from "./shell.ts";
+import { HELPER_CALLS } from "./subagents.ts";
 import type { AgentProfile } from "./turn.ts";
 
 /** What the folder contributes to the prompt; found once when the run starts (context.ts). */
@@ -243,30 +244,50 @@ export function consultPrompt(root: string, now: Date, context: PromptContext): 
   ].join("\n");
 }
 
-/** The system prompt of a helper agent started by the `task` tool. */
-export function helperPrompt(
-  root: string,
-  now: Date,
-  context: PromptContext,
-  helper: { name: string; access: "none" | "read" | "write" },
-): string {
-  if (helper.access === "none") {
-    return [
-      `You are "${helper.name}", a Vidar helper. Answer the assigned task using the supplied evidence only. No tools are available. If evidence is missing, say so. Use the requested answer format.`,
-      ...contextSections({ rules: context.rules, skills: [] }),
-    ].join("\n");
-  }
+/**
+ * The system prompt of a helper agent started by the `task` tool. Nothing in it is about one helper: every
+ * helper with the same access gets the same bytes, so siblings read one cached prefix (ADR 0063). Its name,
+ * where and when it works, the tools its task allows and the task itself come in its first message
+ * (`helperBrief`).
+ */
+export function helperPrompt(context: PromptContext, access: "read" | "write"): string {
   return [
-    `You are "${helper.name}", a helper agent of Vidar's coding agent. The main agent gave you one task; nobody else reads your messages until you finish.`,
+    "You are a helper agent of Vidar's coding agent. The main agent gave you one task, in your first message; nobody else reads your messages until you finish.",
     "",
-    ...environment(root, now),
+    ...COMPUTER,
     "",
     ...TOOL_RULES,
-    helper.access === "write"
+    access === "write"
       ? "- You may change files when the task asks for it; every change waits for the user's approval."
       : "- You can only read and search; you cannot change files or run commands.",
-    "- Work on your task only, then end with one answer for the main agent: your findings with file paths and line numbers, or what you changed. That answer is all the main agent sees.",
+    "- A <system-reminder> in front of your task gives your name, the working directory and today's date, and the only tools your task allows when it limits them: a call to any other is refused.",
+    "- Work on your task only, then end with one answer for the main agent: your findings with file paths and line numbers, or what you changed. That answer is all the main agent sees. If evidence is missing, say so; use the answer format the task asks for.",
     "- Keep that answer short (well under 8000 characters): findings, not logs or whole files. Read outlines and ranges, not whole files, and stop once you can answer.",
+    `- You have ${HELPER_CALLS} model calls for the task; past them your tool calls are refused and you must answer.`,
     ...contextSections(context),
   ].join("\n");
+}
+
+/**
+ * A helper's first message: a reminder with what is particular to this helper, then its task. `tools`: the
+ * only tools its task allows; undefined when it may call all it was sent.
+ */
+export function helperBrief(
+  helper: { name: string; prompt: string; tools?: readonly string[] | undefined },
+  cwd: string,
+  now: Date,
+): string {
+  const { name, prompt, tools } = helper;
+  const lines = [
+    `You are the helper "${name}".`,
+    `Working directory: ${cwd}`,
+    `Today's date: ${dateOf(now)}`,
+  ];
+  if (tools !== undefined)
+    lines.push(
+      tools.length === 0
+        ? "Your task allows no tool calls: answer from what this message gives you."
+        : `Your task allows only these tools: ${tools.join(", ")}.`,
+    );
+  return ["<system-reminder>", ...lines, "</system-reminder>", "", prompt].join("\n");
 }

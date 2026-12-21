@@ -101,6 +101,7 @@ import {
   consultPrompt,
   contextReminder,
   dateOf,
+  helperBrief,
   helperPrompt,
   MORE_RULES,
   type PromptContext,
@@ -113,7 +114,7 @@ import { askTool, type Question } from "./questions.ts";
 import { RereadGuard } from "./reread.ts";
 import { reviewCompletion } from "./review.ts";
 import { rewindTool, rewoundMessages } from "./rewind.ts";
-import { type HelperTask, taskTool } from "./subagents.ts";
+import { HELPER_BUDGET_SPENT, HELPER_CALLS, type HelperTask, notAssigned, taskTool } from "./subagents.ts";
 import { TESTER_RULES, type TesterAccess, testerTools } from "./tester.ts";
 import { createTodo, renderTodo } from "./todo.ts";
 import {
@@ -431,11 +432,28 @@ interface Agent {
   /** The tools the model calls are declared with; this list stays the same for a whole session. */
   tools: readonly HarnessTool[];
   /**
-   * A helper's own prompt-cache key (`Context.cacheKey`): its prompt shares nothing with the session's, and on
-   * the session's key its calls would take the session's cache routing for prefixes no one reuses. Undefined
-   * for the session's own agent; a copy of an agent (a summary on its conversation) keeps its key.
+   * A helper's prompt-cache key (`Context.cacheKey`): one per session for all its helpers, whose prompts and
+   * tools are the same bytes (ADR 0063), apart from the session's own prefix. Undefined for the session's own
+   * agent; a copy of an agent (a summary on its conversation) keeps its key.
    */
   cacheKey?: string;
+  /**
+   * The only tools a helper's task lets it call (`HelperTask.tools`): every helper is sent the same set, and a
+   * call outside this one is refused (`notAssigned`). Undefined: all it was sent.
+   */
+  callable?: ReadonlySet<string>;
+  /** A helper's model calls left (`HELPER_CALLS`); at 0 its tool calls are refused, below it fails. */
+  callsLeft?: number;
+  /**
+   * A helper's thinking: its parent turn's when it started, so it never thinks harder than that turn and every
+   * call of it sends the same level. The session's own agent follows the turn's controls.
+   */
+  thinking?: TurnControls["thinking"];
+  /**
+   * The account a helper's calls try first: the one its parent's latest call went to, which holds the cached
+   * prefix. A preference: a limited one gives way to the provider's rotation (`CallRequest.accountId`).
+   */
+  account?: Account;
   /** Tools it may run through `call_tool` without them being declared (ADR 0028). */
   mounted?: readonly HarnessTool[];
   /**
@@ -705,6 +723,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
    * (`warm.ts`); undefined once the conversation changed between turns (a compaction, a clear, a new model).
    */
   let cached: CachedRequest | undefined;
+  /** The account the main agent's latest answer came from; its helpers and its review go there too. */
+  let answeredBy: Account | undefined;
   let cachePrices: { readPrice?: number; writePrice?: number } = {};
   let keepWarmMs = Math.max(0, session.keepWarmMs ?? 0);
   /** When the latest turn ended. */
@@ -969,9 +989,14 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       ...tagOf(agent),
     });
     const tool = toolOf(agent, call.name);
+    const refusal =
+      refused ??
+      (agent.callable === undefined || agent.callable.has(call.name)
+        ? undefined
+        : notAssigned(call.name, agent.callable));
     const outcome: ToolOutcome =
-      refused !== undefined
-        ? { ok: false, output: refused }
+      refusal !== undefined
+        ? { ok: false, output: refusal }
         : tool === undefined
           ? {
               ok: false,
@@ -1106,6 +1131,34 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   /**
+   * The account a call on `active` tries first: `pinned` (a helper's parent's) when it is that provider's,
+   * else the session's, which belongs to the session model's provider; another provider rotates its own.
+   */
+  const accountFor = (active: string, pinned: Account | undefined): string | undefined => {
+    const provider = active.split("/")[0];
+    if (pinned !== undefined && pinned.provider === provider) return pinned.id;
+    return provider === model.split("/")[0] ? accountId : undefined;
+  };
+
+  /**
+   * The agent's next request as it stands. No forced tool choice: a change of `tool_choice` between calls
+   * rewrites the provider's message cache, so the first plan is asked for in the message alone (`FIRST_PLAN`,
+   * ADR 0062). Side turns on the conversation (a summary, the completion review) start from these same bytes.
+   */
+  const requestOf = (agent: Agent): Context => {
+    // A helper's own thinking (capped at its parent turn's), else the turn's.
+    const thinking = agent.name === undefined ? controls?.thinking : agent.thinking;
+    return {
+      systemPrompt: agent.system,
+      messages: [...agent.messages],
+      tools: agent.tools.map((tool) => tool.definition),
+      ...(thinking === undefined ? {} : { thinking }),
+      // A helper's prompt is read again only by its own next calls and its siblings', seconds apart.
+      ...(agent.name === undefined ? {} : { cacheLifetime: "short" as const }),
+    };
+  };
+
+  /**
    * One model call with `context`; undefined when it failed (reported) or the session stops. `live`
    * marks the main agent's answer, whose text streams to the sink. With `onOverflow`, a refusal for being
    * too long for the context window goes there instead of being reported: the caller shortens and retries.
@@ -1155,8 +1208,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           };
     if (live) liveText = "";
     const active = agent.model ?? turnModel ?? model;
-    // The session's account belongs to the session model's provider; another provider rotates its own.
-    const account = active.split("/")[0] === model.split("/")[0] ? accountId : undefined;
+    const account = accountFor(active, agent.account);
     const why = quiet ? undefined : modelReason;
     if (!quiet) modelReason = undefined;
     let call: ModelCall;
@@ -1267,6 +1319,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     }
     // The main agent's answer calls are what the cache holds and the next turn reads back.
     if (live && agent.name === undefined) {
+      answeredBy = answering;
       cachePrices = { ...cachePrices, ...pricesOf(usage) };
       cached = {
         context,
@@ -1348,14 +1401,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const onPrefix = (messages: Message[]) =>
       callModel(
         agent,
-        {
-          systemPrompt: agent.system,
-          messages,
-          tools: agent.tools.map((tool) => tool.definition),
-          ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
-          // The draft and its check read the agent's cached prefix; what they add only the check reads again.
-          cacheLifetime: "short",
-        },
+        // The draft and its check read the agent's cached prefix; what they add only the check reads again.
+        { ...requestOf(agent), messages, cacheLifetime: "short" },
         false,
         undefined,
         quiet,
@@ -1770,16 +1817,6 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     let cutOffs = 0;
     for (;;) {
       const live = agent.name === undefined;
-      // No forced tool choice: a change of `tool_choice` between calls rewrites the provider's message
-      // cache, so the first plan is asked for in the message alone (`FIRST_PLAN`, ADR 0062).
-      const request = (): Context => ({
-        systemPrompt: agent.system,
-        messages: [...agent.messages],
-        tools: agent.tools.map((tool) => tool.definition),
-        ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
-        // A helper's prompt is read again only by its own next calls, seconds apart, and dropped when it ends.
-        ...(live ? {} : { cacheLifetime: "short" as const }),
-      });
       pruneStale(agent);
       // What this call would carry, the tool results just added included: past the threshold it compacts
       // first, instead of finding out from the provider's refusal.
@@ -1809,6 +1846,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       let streaming = true;
       const startEarly = (event: ToolCallEnd): void => {
         if (!streaming || halted() || (agent.name === undefined && steering.length > 0)) return;
+        // A helper's last budgeted call: its calls are refused once the answer is in (HELPER_BUDGET_SPENT).
+        if (agent.callsLeft !== undefined && agent.callsLeft <= 1) return;
         // Only a run of reads at the start: a read after a change must see what the change did.
         const before = event.partial.content.slice(0, event.contentIndex);
         if (before.some((block) => block.type === "toolCall" && !early.has(block.id))) return;
@@ -1830,7 +1869,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         answer.resolve(halted() ? stoppedOutput() : ANSWER_DROPPED);
         await Promise.allSettled(early.values());
       };
-      let message = await callModel(agent, request(), live, onOverflow, false, startEarly);
+      let message = await callModel(agent, requestOf(agent), live, onOverflow, false, startEarly);
       // From here the loop runs the answer's calls itself; a late stream event starts nothing more.
       streaming = false;
       if (overflow !== undefined && !halted()) {
@@ -1840,7 +1879,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         overflow = undefined;
         const outcome = await compact(agent, Math.max(pendingTokens(agent), window), "overflow");
         if (halted()) return undefined;
-        if (outcome === "compacted") message = await callModel(agent, request(), live, onOverflow);
+        if (outcome === "compacted") message = await callModel(agent, requestOf(agent), live, onOverflow);
         if (outcome !== "compacted" || overflow !== undefined) {
           report(
             agent,
@@ -1889,6 +1928,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         .filter((block): block is ToolCall => block.type === "toolCall")
         .map((call) => unwrapCall(call, (name) => toolOf(agent, name) !== undefined));
       const steerable = agent.name === undefined;
+      // A helper past its budget: this answer's calls are refused, and the one after it must be the answer.
+      if (agent.callsLeft !== undefined && --agent.callsLeft < 0 && toolCalls.length > 0)
+        throw new Error(`The helper made its ${HELPER_CALLS} model calls and still did not answer.`);
+      const spent = (agent.callsLeft ?? 1) <= 0;
       const cut = message.stopReason === "length";
       cutOffs = cut ? cutOffs + 1 : 0;
       if (cut && toolCalls.length === 0) {
@@ -1917,7 +1960,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           continue;
         }
         // The plan is closed: the completion review compares it with what the owner asked (ADR 0041 §5).
-        const gaps = steerable && !halted() && !planning() ? await completionReview(text) : undefined;
+        const gaps = steerable && !halted() && !planning() ? await completionReview(agent, text) : undefined;
         if (gaps !== undefined) {
           keep(agent, { role: "user", content: gaps, timestamp: Date.now() });
           continue;
@@ -1971,10 +2014,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
                 // The call the model was writing when the output limit cut it has incomplete arguments.
                 cut && call === toolCalls.at(-1)
                   ? CUT_CALL
-                  : // Folding the turn would also fold away the results of calls made next to it.
-                    call.name === "rewind" && toolCalls.length > 1
-                    ? "Call rewind alone, in a message with no other tool calls."
-                    : undefined,
+                  : spent
+                    ? HELPER_BUDGET_SPENT
+                    : // Folding the turn would also fold away the results of calls made next to it.
+                      call.name === "rewind" && toolCalls.length > 1
+                      ? "Call rewind alone, in a message with no other tool calls."
+                      : undefined,
               ),
           ),
         );
@@ -2092,39 +2137,53 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     return tools.filter((tool) => always(tool.definition.name) || names.includes(tool.definition.name));
   };
 
-  let helpersRun = 0;
+  /**
+   * Runs one helper of a `task` call. Its system prompt and tools are those of every helper with the same
+   * access, so siblings share one cached prefix on the parent's account (ADR 0063); what is its own (name,
+   * place, date, task, the tools its task allows) is in its first message.
+   */
   const runHelper = async (
     task: HelperTask,
     write: boolean,
     batchId: string,
     signal: AbortSignal,
   ): Promise<string> => {
-    const available = write ? helperTools.write : helperTools.read;
-    const requested = task.tools && new Set(task.tools);
-    const tools = requested ? available.filter((tool) => requested.has(tool.definition.name)) : available;
-    if (requested && tools.length !== requested.size)
+    // A helper may not do what the turn's profile keeps from the main agent.
+    const tools = allowed(write ? helperTools.write : helperTools.read);
+    const unknown = task.tools?.filter((name) => !tools.some((tool) => tool.definition.name === name)) ?? [];
+    if (unknown.length > 0)
       throw new Error(
-        `Unavailable helper tool. Allowed: ${available.map((tool) => tool.definition.name).join(", ")}.`,
+        `Unavailable helper tool ${unknown.join(", ")}. Allowed: ${tools.map((tool) => tool.definition.name).join(", ")}.`,
       );
+    // A limited helper still reaches what the loop archived of its own results.
+    const callable =
+      task.tools === undefined || task.tools.length === 0
+        ? task.tools
+        : [...new Set([...task.tools, "context_get"])];
     const context = await prepare();
+    const thinking = controls?.thinking;
     const helper: Agent = {
       reads: new RereadGuard(),
       name: task.name,
       batchId,
       signal,
       system: helperPrompt(
-        cwd,
-        now(),
         tools.includes(loadSkill) ? context : { rules: context.rules, skills: [] },
-        {
-          name: task.name,
-          access: tools.length === 0 ? "none" : tools.some((tool) => tool.tier !== "read") ? "write" : "read",
-        },
+        tools.some((tool) => tool.tier !== "read") ? "write" : "read",
       ),
-      messages: [{ role: "user", content: task.prompt, timestamp: Date.now() }],
-      cacheKey: `${session.sessionId}:helper-${++helpersRun}`,
-      // A helper may not do what the turn's profile keeps from the main agent.
-      tools: allowed(tools),
+      messages: [
+        {
+          role: "user",
+          content: helperBrief({ name: task.name, prompt: task.prompt, tools: callable }, cwd, now()),
+          timestamp: Date.now(),
+        },
+      ],
+      cacheKey: `${session.sessionId}:helpers`,
+      tools,
+      ...(callable === undefined ? {} : { callable: new Set(callable) }),
+      callsLeft: HELPER_CALLS,
+      ...(thinking === undefined ? {} : { thinking }),
+      ...(answeredBy === undefined ? {} : { account: answeredBy }),
       // The profile's helper model, when it names one: a helper starts empty, so it loses no prompt cache.
       ...(controls?.profile?.helpers === undefined ? {} : { model: controls.profile.helpers }),
     };
@@ -2166,7 +2225,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
    * owner's words. Its gaps become open steps and the returned reminder sends the agent back to them;
    * undefined lets the turn end. At most `REVIEWS_PER_MESSAGE` times per owner message.
    */
-  const completionReview = async (answer: string): Promise<string | undefined> => {
+  const completionReview = async (agent: Agent, answer: string): Promise<string | undefined> => {
     if (
       !gates().review ||
       consulting ||
@@ -2178,11 +2237,17 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const items = todo.items();
     if (items.length === 0 || items.some(isOpenStep) || awaitingAnswer(answer)) return undefined;
     cycle.reviews++;
-    const reviewer = controls?.profile?.reviewer ?? controls?.profile?.advisor ?? turnModel ?? model;
+    const chatModel = turnModel ?? model;
+    const reviewer = controls?.profile?.reviewer ?? controls?.profile?.advisor ?? chatModel;
+    const account = accountFor(reviewer, answeredBy);
     const { gaps, error } = await reviewCompletion({
       llm,
       model: reviewer,
       sessionId: session.sessionId,
+      ...(account === undefined ? {} : { accountId: account }),
+      // On the conversation's model, a side turn on it: its next request, which starts with the bytes of its
+      // latest one. Another model has no cache of it and gets the brief alone.
+      ...(reviewer === chatModel ? { chat: requestOf(agent) } : {}),
       asks: cycle.asks,
       plan: items,
       changed: cycle.changed,

@@ -85,9 +85,12 @@ anyway, see "What happens when the conversation does not fit?".
 ## 6. Helpers (`subagents.ts`)
 
 The `task` tool starts **helper agents**: each gets its own fresh conversation, a prompt the main agent
-wrote, and the same model and account. Every helper whose prerequisites are done runs at once. By default they get only the
+wrote, and the same model and account. Helpers whose prerequisites are done run side by side, four at most;
+each has 60 model calls before it must answer. By default they get only the
 tools that need no approval (read, search and the like); with `write: true` they also get the tools
-that change files, and every change still waits for your approval in the parent run. Their tool calls
+that change files, and every change still waits for your approval in the parent run. A helper's `tools`
+list limits what it may call, not what it is sent, so all helpers share one cached prompt
+("Why do helpers share one cached prompt?"). Their tool calls
 appear in the run's timeline tagged with the helper's name. They cannot ask you questions, plan, or start
 helpers of their own. The `task` tool returns each helper's final answer to the main agent, which is the
 only one that talks to you.

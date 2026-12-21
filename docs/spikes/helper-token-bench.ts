@@ -8,13 +8,8 @@ const tools = [...TOOLS.filter((tool) => !tool.needsApproval), skillTool(() => [
   type: "function",
   function: definition,
 }));
-const system = (scoped: boolean) =>
-  helperPrompt(
-    "/fixture",
-    new Date("2026-01-01T12:00:00Z"),
-    { rules: [], skills: [] },
-    { name: "triage", access: scoped ? "none" : "read" },
-  );
+// Since ADR 0063 every read-only helper gets the same system prompt; only the tools sent differ here.
+const system = (_scoped: boolean) => helperPrompt({ rules: [], skills: [] }, "read");
 const cases = [
   {
     id: "failed-job",

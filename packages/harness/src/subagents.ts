@@ -1,11 +1,26 @@
 /**
  * The `task` tool: the agent hands independent pieces of work to helper agents. Each helper is a fresh
- * loop with its own messages (the engine runs it); every helper whose prerequisites are done runs at
- * once, and the tool returns every helper's final answer.
+ * loop with its own messages (the engine runs it); helpers whose prerequisites are done run side by side,
+ * `HELPERS_AT_ONCE` at most, and the tool returns every helper's final answer.
  */
 import type { RunEvent } from "@vidar/protocol";
 import { ToolError } from "./paths.ts";
 import type { HarnessTool, ToolOutcome } from "./tools.ts";
+
+/** Helpers of one `task` call that run at once; the others wait for a free place (omp's task.maxConcurrency). */
+export const HELPERS_AT_ONCE = 4;
+/**
+ * Model calls one helper may make (omp's request budget). Past them its tool calls are refused with
+ * `HELPER_BUDGET_SPENT` and it has one more call to answer; a helper that still calls tools then fails.
+ */
+export const HELPER_CALLS = 60;
+export const HELPER_BUDGET_SPENT = `Not run: you have used your ${HELPER_CALLS} model calls. Answer now with what you found, without calling tools.`;
+
+/** What a helper gets back for a call its task's `tools` list leaves out; the tool itself was declared. */
+export function notAssigned(name: string, callable: ReadonlySet<string>): string {
+  const allowed = [...callable].join(", ");
+  return `Not run: your task allows ${allowed === "" ? "no tool calls" : `only these tools: ${allowed}`}, not "${name}". Do the work with those, or answer with what you have.`;
+}
 
 export interface HelperTask {
   name: string;
@@ -71,6 +86,7 @@ async function runBatch(
   };
   while (results.size < tasks.length) {
     for (const [index, task] of tasks.entries()) {
+      if (running.size >= HELPERS_AT_ONCE) break;
       if (running.has(index) || results.has(index) || !task.dependsOn.every((dep) => results.has(dep)))
         continue;
       running.set(
@@ -91,10 +107,10 @@ export function taskTool(runHelper: RunHelper, emit?: (event: RunEvent) => void)
     definition: {
       name: "task",
       description:
-        "Start helper agents for independent work; every helper whose prerequisites are done runs at once. " +
+        `Start helper agents for independent work; helpers whose prerequisites are done run side by side, ${HELPERS_AT_ONCE} at most, the others wait. ` +
         "Each starts with an empty context: its prompt must say everything it needs (goal, paths, what to " +
         "report). Helpers read and search only, unless write is true; then their changes need the user's " +
-        "approval like yours. Returns each helper's final answer.",
+        `approval like yours. Each has ${HELPER_CALLS} model calls, then must answer. Returns each helper's final answer.`,
       parameters: {
         type: "object",
         properties: {
@@ -110,7 +126,7 @@ export function taskTool(runHelper: RunHelper, emit?: (event: RunEvent) => void)
                   type: "array",
                   items: { type: "string", minLength: 1 },
                   description:
-                    "Send only these tool schemas to this helper. Use [] for reasoning without tools. Never grants permissions.",
+                    "The only tools this helper may call; its other calls are refused. Every helper is sent the same tool set, so this list does not shrink its prompt. Use [] for reasoning without tool calls. Never grants permissions.",
                 },
                 dependsOn: {
                   type: "array",

@@ -180,7 +180,7 @@ test("runs that failed without a token go after a week at rest; a used one stays
   expect(db.getRun(used.id)).toBeDefined();
 });
 
-test("helpers appear on a task call and end on its result", async () => {
+test("helpers show once they start, not while they wait, and end on their own state", async () => {
   const { promise: called, resolve: onCalled } = Promise.withResolvers<() => void>();
   turns = [
     (emit) => {
@@ -192,19 +192,31 @@ test("helpers appear on a task call and end on its result", async () => {
         input: {
           tasks: [
             { name: "find config", prompt: "…" },
-            { name: "find config", prompt: "…" },
+            { name: "check build", prompt: "…" },
+            { name: "write notes", prompt: "…" },
           ],
         },
       });
-      // A helper's own events carry its name; they start no helper, and its errors are not the turn's.
-      emit({ kind: "tool_call", callId: "find-config:x", name: "read", input: {}, agent: "find-config" });
-      emit({ kind: "error", message: "find-config-2: The model call failed: boom" });
+      const assignments = ["find config", "check build", "write notes"].map((name) => ({
+        name,
+        dependsOn: [],
+      }));
+      emit({ kind: "helper_batch", batchId: "b1", assignments });
+      // The first starts; the others wait for a free place.
+      emit({ kind: "helper_state", batchId: "b1", name: "find config", state: "working" });
+      // A helper's own events carry its name; they start no helper.
+      emit({ kind: "tool_call", callId: "find config:x", name: "read", input: {}, agent: "find config" });
       onCalled(() => {
+        emit({ kind: "helper_state", batchId: "b1", name: "check build", state: "working" });
+        // A working helper's errors are not the turn's.
+        emit({ kind: "error", message: "check build: The model call failed: boom" });
+        emit({ kind: "helper_state", batchId: "b1", name: "check build", state: "failed" });
+        emit({ kind: "helper_state", batchId: "b1", name: "find config", state: "done" });
         emit({
           kind: "tool_result",
           callId: "c1",
           ok: true,
-          output: "## find-config\nIt is in config.ts.\n\n## find-config-2\nThe helper failed: boom",
+          output: "## find config\nIt is in config.ts.\n\n## check build\nboom\n\n## write notes\nBlocked.",
         });
         emit({ kind: "status", status: "idle" });
       });
@@ -218,14 +230,13 @@ test("helpers appear on a task call and end on its result", async () => {
   const finish = await called;
   expect(summary(runId).helpers).toEqual([
     { name: "find-config", status: "working", startedAt: expect.any(String) },
-    { name: "find-config-2", status: "working", startedAt: expect.any(String) },
   ]);
 
   finish();
   const run = await rest;
   expect(run.helpers.map(({ name, status }) => ({ name, status }))).toEqual([
     { name: "find-config", status: "done" },
-    { name: "find-config-2", status: "failed" },
+    { name: "check-build", status: "failed" },
   ]);
   expect(run.helpers.every((helper) => helper.endedAt !== undefined)).toBe(true);
   expect(run.failure).toBeUndefined();
@@ -236,6 +247,7 @@ test("finished helpers drop off the list after a while", async () => {
   const helpers = new HelperTracker(resolve, 0);
   const at = new Date().toISOString();
   helpers.event({ kind: "tool_call", callId: "c1", name: "task", input: { tasks: [{ name: "a" }] } }, at);
+  helpers.event({ kind: "helper_state", batchId: "b1", name: "a", state: "working" }, at);
   helpers.event({ kind: "tool_result", callId: "c1", ok: false, output: "Stopped." }, at);
   expect(helpers.list()).toMatchObject([{ name: "a", status: "failed" }]);
   await dropped;
