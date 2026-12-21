@@ -2126,15 +2126,17 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const items = todo.items();
     if (items.length === 0 || items.some(isOpenStep) || awaitingAnswer(answer)) return undefined;
     cycle.reviews++;
-    const reviewer = controls?.profile?.reviewer ?? controls?.profile?.advisor ?? turnModel ?? model;
+    const chatModel = turnModel ?? model;
+    const reviewer = controls?.profile?.reviewer ?? controls?.profile?.advisor ?? chatModel;
     const account = accountFor(reviewer, answeredBy);
     const { gaps, error } = await reviewCompletion({
       llm,
       model: reviewer,
       sessionId: session.sessionId,
       ...(account === undefined ? {} : { accountId: account }),
-      // A side turn on the conversation: its next request, which starts with the bytes of its latest one.
-      chat: requestOf(agent),
+      // On the conversation's model, a side turn on it: its next request, which starts with the bytes of its
+      // latest one. Another model has no cache of it and gets the brief alone.
+      ...(reviewer === chatModel ? { chat: requestOf(agent) } : {}),
       asks: cycle.asks,
       plan: items,
       changed: cycle.changed,

@@ -33,7 +33,7 @@ through `Context.cacheKey`: the chat's helpers share `<chat>:helpers` (`runHelpe
 `packages/harness/src/engine.ts`; their prompts match each other, ADR 0063) and the advisor uses
 `<chat>:advisor` (`advisor.ts`). On the chat's key they would only crowd its machine. A summary and the
 completion review are written on the conversation itself, so they keep the conversation's key and read
-that cache.
+that cache. A review on another model gets the brief alone, under `<chat>:review`.
 
 ## 3. Checking it
 `packages/llm/src/wire/wire.test.ts` ("each call's input is the last call's input plus what came since")

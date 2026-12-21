@@ -52,8 +52,18 @@ A cache entry lives with one account, and on OpenAI on the machines one key lead
   (`Agent.thinking`).
 
 ## 5. The completion review does the same
-The review at the end of a planned turn used to be a fresh prompt. Now `completionReview` takes the
-conversation's next request (`requestOf`) and adds one user message: `REVIEW_INSTRUCTIONS` from `review.ts`
-and the brief (the owner's words, the plan, the files). Everything before that message is read from the cache,
-the same way a summary is written. The test "the completion review turns a gap into an open step" checks
-that the review's messages start with the previous request's messages, byte for byte.
+The review at the end of a planned turn used to be a fresh prompt. Now, when it runs on the conversation's
+own model, `completionReview` takes the conversation's next request (`requestOf`) and adds one user message:
+`REVIEW_SIDE_TURN`, `REVIEW_INSTRUCTIONS` from `review.ts` and the brief (the owner's words, the plan, the
+files). Everything before that message is read from the cache, the same way a summary is written. The test
+"the completion review turns a gap into an open step" checks that the review's messages start with the
+previous request's messages, byte for byte.
+
+A profile's `reviewer` (or `advisor`) model has no cache of the conversation, so sending it the whole
+conversation would cost its full price. That model gets the brief alone, under `REVIEW_INSTRUCTIONS` as its
+system prompt, and writes no cache (`cacheLifetime: "none"`).
+
+## 6. The helper list
+The conversation list follows each helper's `helper_state` event (`HelperTracker` in
+`apps/service/src/helpers.ts`), so a helper still waiting for one of the four places is not shown as working
+("How do helper agents show up in the conversation list?").

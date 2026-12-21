@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AssistantMessage, CallRequest, Context, Llm } from "@vidar/llm";
 import { scriptedAnswer } from "@vidar/llm/testing";
-import { parseGaps, REVIEW_INSTRUCTIONS, reviewBrief, reviewCompletion } from "./review.ts";
+import { parseGaps, REVIEW_INSTRUCTIONS, REVIEW_SIDE_TURN, reviewBrief, reviewCompletion } from "./review.ts";
 
 function fakeLlm(answer: AssistantMessage | Error) {
   const requests: CallRequest[] = [];
@@ -89,7 +89,31 @@ test("the review is the conversation's own request with one more user message, a
   expect(head).toEqual(chatHead);
   expect(messages.slice(0, before.length)).toEqual(before);
   expect(messages).toHaveLength(before.length + 1);
-  expect(String(messages.at(-1)?.content)).toStartWith(`${REVIEW_INSTRUCTIONS}\n\n## The owner's messages`);
+  expect(String(messages.at(-1)?.content)).toStartWith(
+    `${REVIEW_SIDE_TURN}\n${REVIEW_INSTRUCTIONS}\n\n## The owner's messages`,
+  );
+});
+
+test("a reviewer on another model gets the brief alone, under the instructions, and writes no cache", async () => {
+  const { llm, requests } = fakeLlm(scriptedAnswer('{"gaps": []}'));
+  const result = await reviewCompletion({
+    llm,
+    model: "faux/other-reviewer",
+    sessionId: "chat-1",
+    asks: ["Fix the dialog on every page"],
+    plan,
+    changed: [],
+    signal: new AbortController().signal,
+  });
+  expect(result).toEqual({ gaps: [] });
+  const context = requests[0]?.context;
+  expect(context?.systemPrompt).toBe(REVIEW_INSTRUCTIONS);
+  expect(context?.tools).toBeUndefined();
+  expect(context?.cacheLifetime).toBe("none");
+  expect(context?.cacheKey).toBe("chat-1:review");
+  expect(context?.messages).toHaveLength(1);
+  expect(String(context?.messages[0]?.content)).toStartWith("## The owner's messages");
+  expect(JSON.stringify(context)).not.toContain("Done.");
 });
 
 test("a garbled answer or a failed call is no gaps with the reason, never a throw", async () => {

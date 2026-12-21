@@ -510,7 +510,7 @@ The approval mode (Plan first in the message box) in which Vidar's agent only re
 _Avoid_: dry run, read-only mode, preview mode
 
 **Completion review**:
-The model call at the end of a turn that compares the owner's messages with the plan and its proofs and turns what is missing into new open steps. A side turn on the conversation (ADR 0063).
+The model call at the end of a turn that compares the owner's messages with the plan and its proofs and turns what is missing into new open steps. On the conversation's own model it is a side turn on the conversation (ADR 0063); another model gets the brief alone.
 _Avoid_: self-check, critique, advisor (the advisor judges calls before they run)
 
 **Side turn**:

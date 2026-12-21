@@ -1,11 +1,16 @@
 /**
  * Helper agents of one run or chat as the conversation list shows them, followed from the events Vidar's
- * own engine already emits: a `task` tool call starts its helpers, the call's result ends them.
+ * own engine already emits: a `task` tool call names its helpers, each one is listed once its `helper_state`
+ * says it started (a helper waiting for a free place or a prerequisite is not working yet), its own state
+ * ends it, and the call's result ends any still listed as working.
  */
 import type { HelperView, RunEvent } from "@vidar/protocol";
 
 /** How long a finished helper stays listed, so the list can fade it out before it goes. */
 export const HELPER_LINGER_MS = 90_000;
+
+/** A helper's name as the list shows it: trimmed, spaces made dashes. */
+const listName = (raw: string): string => raw.trim().replace(/\s+/g, "-") || "helper";
 
 /**
  * The names the `task` tool gives its helpers (`packages/harness/src/subagents.ts`): trimmed, spaces made
@@ -18,7 +23,7 @@ function helperNames(input: unknown): string[] {
   return tasks.flatMap((task: unknown) => {
     const raw = (task as { name?: unknown } | null | undefined)?.name;
     if (typeof raw !== "string") return [];
-    const base = raw.trim().replace(/\s+/g, "-") || "helper";
+    const base = listName(raw);
     let name = base;
     for (let n = 2; taken.has(name); n++) name = `${base}-${n}`;
     taken.add(name);
@@ -40,10 +45,16 @@ function failedIn(output: string, name: string): boolean {
   return at >= 0 && FAILED_ANSWER.test(text.slice(at + header.length));
 }
 
+/** One `task` call waiting for its result: the helpers it named, and those that started. */
+interface TaskCall {
+  names: string[];
+  started: Map<string, HelperView>;
+}
+
 export class HelperTracker {
   #helpers: HelperView[] = [];
-  /** Helpers of each `task` call still waiting for its result, by call id. */
-  readonly #calls = new Map<string, HelperView[]>();
+  /** Each `task` call still waiting for its result, by call id. */
+  readonly #calls = new Map<string, TaskCall>();
   #prune?: ReturnType<typeof setTimeout>;
 
   constructor(
@@ -55,24 +66,41 @@ export class HelperTracker {
   /** Follows one event of the conversation at `at`; true when the list changed. */
   event(event: RunEvent, at: string): boolean {
     if (event.kind === "tool_call" && event.name === "task") {
-      const started = helperNames(event.input).map(
-        (name): HelperView => ({ name, status: "working", startedAt: at }),
-      );
-      if (started.length === 0) return false;
-      this.#calls.set(event.callId, started);
-      this.#helpers.push(...started);
+      const names = helperNames(event.input);
+      if (names.length > 0) this.#calls.set(event.callId, { names, started: new Map() });
+      // Nothing is listed yet: each helper shows once it starts.
+      return false;
+    }
+    if (event.kind === "helper_state") {
+      const name = listName(event.name);
+      // `task` runs one call at a time, so the newest call naming the helper is its batch.
+      const call = [...this.#calls.values()].findLast((candidate) => candidate.names.includes(name));
+      if (call === undefined) return false;
+      let helper = call.started.get(name);
+      if (helper === undefined) {
+        helper = { name, status: "working", startedAt: at };
+        call.started.set(name, helper);
+        this.#helpers.push(helper);
+      }
+      if (event.state === "working") return true;
+      helper.status = event.state === "done" ? "done" : "failed";
+      helper.endedAt = at;
+      this.#schedule();
       return true;
     }
     if (event.kind === "tool_result") {
-      const ended = this.#calls.get(event.callId);
-      if (ended === undefined) return false;
+      const call = this.#calls.get(event.callId);
+      if (call === undefined) return false;
       this.#calls.delete(event.callId);
-      for (const helper of ended) {
+      let changed = false;
+      for (const helper of call.started.values()) {
+        if (helper.status !== "working") continue;
         helper.status = event.ok && !failedIn(event.output, helper.name) ? "done" : "failed";
         helper.endedAt = at;
+        changed = true;
       }
-      this.#schedule();
-      return true;
+      if (changed) this.#schedule();
+      return changed;
     }
     return false;
   }
@@ -80,8 +108,9 @@ export class HelperTracker {
   /** The turn ended at rest: helpers still working never got their result, so they failed. */
   endTurn(at: string): boolean {
     let changed = false;
-    for (const helpers of this.#calls.values()) {
-      for (const helper of helpers) {
+    for (const call of this.#calls.values()) {
+      for (const helper of call.started.values()) {
+        if (helper.status !== "working") continue;
         helper.status = "failed";
         helper.endedAt = at;
         changed = true;
@@ -108,9 +137,10 @@ export class HelperTracker {
 
   /** Whether an error is a working helper's own (the harness puts `<name>: ` in front of those). */
   owns(message: string): boolean {
-    return this.#helpers.some(
-      (helper) => helper.status === "working" && message.startsWith(`${helper.name}: `),
-    );
+    const colon = message.indexOf(": ");
+    if (colon <= 0) return false;
+    const name = listName(message.slice(0, colon));
+    return this.#helpers.some((helper) => helper.status === "working" && helper.name === name);
   }
 
   /** Arms one timer for the finished helper that is due to go first. */

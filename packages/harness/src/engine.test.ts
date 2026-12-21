@@ -34,7 +34,7 @@ import type { JiraAccess } from "./jira.ts";
 import type { McpAccess } from "./mcp.ts";
 import { STEER_TO_PLAN } from "./plan-reminders.ts";
 import type { ToldContext } from "./prompt.ts";
-import { REVIEW_INSTRUCTIONS } from "./review.ts";
+import { REVIEW_INSTRUCTIONS, REVIEW_SIDE_TURN } from "./review.ts";
 import { HELPER_BUDGET_SPENT, HELPER_CALLS, HELPERS_AT_ONCE, notAssigned } from "./subagents.ts";
 import type { TopicAccess } from "./topic.ts";
 import type { AgentProfile, TurnControls } from "./turn.ts";
@@ -112,9 +112,10 @@ function recorder() {
   };
 }
 
-/** The completion review: the conversation's request with the review asked for at its end. */
+/** The completion review: on its own prompt, or the conversation's request with the review asked for at its end. */
 const isReview = (request: CallRequest) =>
-  String(request.context.messages.at(-1)?.content).startsWith(REVIEW_INSTRUCTIONS);
+  request.context.systemPrompt === REVIEW_INSTRUCTIONS ||
+  String(request.context.messages.at(-1)?.content).startsWith(REVIEW_SIDE_TURN);
 const isStatus = (status: string) => (event: RunEvent) => event.kind === "status" && event.status === status;
 const isKind = (kind: RunEvent["kind"]) => (event: RunEvent) => event.kind === kind;
 const statuses = (events: RunEvent[]) =>
@@ -599,6 +600,12 @@ describe("Vidar engine", () => {
     await rec.next(isStatus("idle"));
     const review = requests.find(isReview);
     expect(review?.model).toBe("faux/review-1");
+    // Another model has no cache of the conversation: it gets the brief alone, on a prompt of its own.
+    expect(review?.context.systemPrompt).toBe(REVIEW_INSTRUCTIONS);
+    expect(review?.context.tools).toBeUndefined();
+    expect(review?.context.cacheLifetime).toBe("none");
+    expect(review?.context.messages).toHaveLength(1);
+    expect(String(review?.context.messages[0]?.content)).toStartWith("## The owner's messages");
     expect(requests.filter((request) => !isReview(request)).map((r) => r.model)).toEqual([
       "faux/faux-1",
       "faux/faux-1",
@@ -625,7 +632,7 @@ describe("Vidar engine", () => {
     await rec.next(isStatus("idle"));
     const review = requests[3];
     const asked = String(review?.context.messages.at(-1)?.content);
-    expect(asked).toStartWith(REVIEW_INSTRUCTIONS);
+    expect(asked).toStartWith(`${REVIEW_SIDE_TURN}\n${REVIEW_INSTRUCTIONS}`);
     expect(asked).toContain("## The owner's messages\n\n### 1\nChange beta");
     expect(asked).toContain("1. [done] Change beta");
     // A side turn on the cached prefix: the chat's previous request, its answer, then the review.

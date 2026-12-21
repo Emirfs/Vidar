@@ -60,13 +60,24 @@ the provider's rotation.
   that turn, a steer that raises the level reaches only the main agent, and every call of the helper sends
   the same level, so its own cache holds.
 
-### 4. The completion review is a side turn
+### 4. The completion review is a side turn on the conversation's own model
 
-The review is the conversation's next request (`requestOf`: its system prompt, tools, messages, thinking and
-cache settings) with one more user message: `REVIEW_INSTRUCTIONS` (the former system prompt's rules,
-addressed to the agent, saying not to call tools) and the brief. It goes to the parent's account. Its cache
-lifetime and key are the conversation's, so it reads everything before its own message from the cache, as a
-summary does. Its answer does not join the conversation; its gaps come back as before.
+When the reviewer is the conversation's model, the review is the conversation's next request (`requestOf`:
+its system prompt, tools, messages, thinking and cache settings) with one more user message:
+`REVIEW_SIDE_TURN` (not the user, do not call tools, do not go on with the work), `REVIEW_INSTRUCTIONS` (the
+former system prompt's rules) and the brief. It goes to the parent's account. Its cache lifetime and key are
+the conversation's, so it reads everything before its own message from the cache, as a summary does. Its
+answer does not join the conversation; its gaps come back as before.
+
+A profile's `reviewer` or `advisor` model has no cache of the conversation: sent the whole conversation, it
+would pay full price for all of it. It gets the brief alone, with `REVIEW_INSTRUCTIONS` as its system prompt,
+`cacheLifetime: "none"` and the key `<session>:review`, as before this decision.
+
+### 5. The helper list follows each helper's state
+
+`HelperTracker` (`apps/service/src/helpers.ts`) lists a helper when its `helper_state` says `working`, not
+when the `task` call names it, so a helper waiting for a place or a prerequisite is not shown as working. Its
+`done`, `failed` or `blocked` state ends it; the call's result ends any still working. No protocol change.
 
 ## Consequences
 
@@ -75,10 +86,10 @@ summary does. Its answer does not join the conversation; its gaps come back as b
   "helpers share a cached prefix" in `engine.test.ts` shows the bytes match. A helper with a short `tools`
   list now sends the whole set; that costs cache reads, not writes.
 - A helper may waste a call on a tool its task does not allow; the refusal tells it which ones it has.
-- The review pays a cache read for the conversation plus its brief, instead of the full price of its brief
-  and the agent's words. Its reviewer is the conversation's model unless a profile's `reviewer` or `advisor`
-  names another; another model has no cache of this conversation and reads it at full price.
-- The review now sees the whole conversation, not only the brief. Its instructions tell it to judge the
-  plan and proofs against the owner's words, and not to go on with the work.
-- ADR 0061 §4's keys `<session>:helper-<n>` and `<session>:review` are replaced: helpers use
-  `<session>:helpers`, the review the conversation's own key.
+- On the conversation's model the review pays a cache read for the conversation plus its brief, instead of
+  the full price of its brief. Another reviewer model costs what it cost before.
+- On the conversation's model the review sees the whole conversation, not only the brief. Its instructions
+  tell it to judge the plan and proofs against the owner's words, and not to go on with the work.
+- ADR 0061 §4's key `<session>:helper-<n>` is replaced by `<session>:helpers`; the review uses the
+  conversation's key on its model and `<session>:review` on another.
+- A helper that never started (its batch was stopped while it waited) is never listed.

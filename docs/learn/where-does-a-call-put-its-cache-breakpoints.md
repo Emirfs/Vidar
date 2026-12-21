@@ -19,7 +19,8 @@ Reading it back costs a tenth. So a write pays off only if something reads it be
   `packages/harness/src/engine.ts`). The head they share with the chat is already cached for an hour, and
   those entries are read, not written again.
 - **`none`**. No breakpoint at all, so nothing is written. Used by calls whose prompt is sent once: the
-  advisor (`advisor.ts`), distillation (`distill.ts`), the retro
+  completion review on a model other than the conversation's (`review.ts`), the advisor (`advisor.ts`),
+  distillation (`distill.ts`), the retro
   (`retro.ts`), the soul draft (`soul.ts`), memory selection, shadow decisions (`decide.ts`) and the summary
   written from a transcript. On a subscription such a call used to pay 2× for its whole prompt. Now it
   pays 1×.
