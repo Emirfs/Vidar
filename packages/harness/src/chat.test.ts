@@ -21,6 +21,7 @@ import type { DeviceAccess } from "./devices.ts";
 import type { AgentHandle, ConversationChange } from "./engine.ts";
 import { NO_GATES } from "./gates.ts";
 import type { JiraAccess } from "./jira.ts";
+import type { ToolGroupName } from "./tool-groups.ts";
 import type { AgentProfile, MemoryAccess } from "./turn.ts";
 
 const oauthAccount: Account = {
@@ -906,45 +907,75 @@ test("mounted tool groups run through call_tool while the tool list and system p
   expect(second.requests[0]?.context.tools).toEqual(before?.context.tools);
 });
 
-/**
- * The tool schemas of the chat below, measured on main before the `more` group (e34c72c): every core tool
- * declared, and the catalog listing each mounted tool's name twice.
- */
-const OWNER_CHAT_TOOLS_BEFORE = 29_641;
-
 test("a chat's seldom used core tools stay out of its requests: 8,000 characters fewer of tool schemas", async () => {
-  // Opened the way the service opens the owner's chat: the app declared, every other group mounted.
+  // Opened the way the service opens the owner's chat: the app declared, every other group mounted. With
+  // `more` declared too, it has every core tool in its list, as every chat had before the group.
   const stub = {} as never;
-  const { handle, store, requests } = openChat([scriptedAnswer("Hi.")], [], {
-    memory: stub,
-    topic: { current: () => undefined, existing: () => [], set() {} },
-    handover: stub,
-    jira: stub,
-    devices: stub,
-    field: stub,
-    agents: stub,
-    mail: stub,
-    github: stub,
-    cad: { boards: stub } as never,
-    ui: stub,
-    vidar: stub,
-    toolGroups: ["vidar"],
-  });
+  const ownerChat = (toolGroups: ToolGroupName[], steps: AssistantMessage[]) =>
+    openChat(steps, [], {
+      memory: stub,
+      topic: { current: () => undefined, existing: () => [], set() {} },
+      handover: stub,
+      jira: stub,
+      devices: stub,
+      field: stub,
+      agents: stub,
+      mail: stub,
+      github: stub,
+      cad: { boards: stub } as never,
+      ui: stub,
+      vidar: stub,
+      toolGroups,
+    });
+  // The old shape also asks call_tool for a name it lacks: the answer lists every mounted tool's name.
+  const old = ownerChat(
+    ["vidar", "more"],
+    [scriptedAnswer(toolCallBlock("call_tool", { tool: "?" }, { id: "c1" })), scriptedAnswer("Hi.")],
+  );
+  old.handle.send("Hello");
+  await old.store.idle(2);
+  const { handle, store, requests } = ownerChat(["vidar"], [scriptedAnswer("Hi.")]);
   handle.send("Hello");
   await store.idle(2);
+  const before = old.requests[0]?.context.tools ?? [];
   const tools = requests[0]?.context.tools ?? [];
-  expect(JSON.stringify(tools).length).toBeLessThanOrEqual(OWNER_CHAT_TOOLS_BEFORE - 8_000);
-  const names = tools.map((tool) => tool.name);
-  for (const name of ["ast_grep", "move", "delete", "lsp", "artifact", "handover", "rewind", "chat_topic"])
-    expect(names).not.toContain(name);
+  const chars = (list: readonly unknown[]) => JSON.stringify(list).length;
+
+  // The moved tools leave the list, nothing else does, and the only other change is the catalog's `more` line.
+  const seldom = ["ast_grep", "move", "delete", "lsp", "artifact", "handover", "rewind", "chat_topic"];
+  const moved = before.filter((tool) => seldom.includes(tool.name));
+  expect(moved.map((tool) => tool.name).sort()).toEqual([...seldom].sort());
+  const kept = before.filter((tool) => !seldom.includes(tool.name));
+  const load = tools.find((tool) => tool.name === "load_tools");
+  const oldLoad = before.find((tool) => tool.name === "load_tools");
+  expect(tools).toEqual(kept.map((tool) => (tool.name === "load_tools" ? (load ?? tool) : tool)));
+  const moreLine = chars([load]) - chars([oldLoad]);
+  expect(moreLine).toBeGreaterThan(0);
+  // Each moved schema and its comma, less the line that names them.
+  const saved = chars(before) - chars(tools);
+  expect(saved).toBe(moved.reduce((sum, tool) => sum + chars([tool]) - 1, 0) - moreLine);
+
+  // The catalog no longer carries the mounted tools' names: before, load_tools listed each one and call_tool's
+  // enum listed it again. Twice the bare list is the least those two copies took.
+  const known = resultText(old.requests[1]?.context.messages.at(-1)).match(/Tools: (.*)\. Call/)?.[1] ?? "";
+  const mounted = known.split(", ");
+  expect(mounted).toContain("device_status");
+  const catalog = JSON.stringify(
+    tools.filter((tool) => tool.name === "load_tools" || tool.name === "call_tool"),
+  );
+  // No enum entry, and no compound name (a plain one like `site` may be a word of a summary).
+  for (const name of mounted) {
+    expect(catalog).not.toContain(`"${name}"`);
+    if (name.includes("_")) expect(catalog).not.toContain(name);
+  }
+  expect(catalog).not.toContain("enum");
+  expect(saved + 2 * known.length).toBeGreaterThanOrEqual(8_000);
+
   // The tools most conversations call stay in the list.
+  const names = tools.map((tool) => tool.name);
   for (const name of ["read", "edit", "shell", "memory", "cd", "notes", "run_code", "vidar_do"])
     expect(names).toContain(name);
-  // The catalog names the groups with a summary, not every tool; call_tool takes any name.
-  const load = tools.find((tool) => tool.name === "load_tools");
   expect(load?.description).toContain("- more: core tools used less often: ast_grep, move, delete, lsp");
-  expect(load?.description).not.toContain("device_status");
-  expect(JSON.stringify(tools.find((tool) => tool.name === "call_tool"))).not.toContain("enum");
   // The moved tools' rules are the group's: shown with it, not in the system prompt.
   expect(requests[0]?.context.systemPrompt).not.toContain("call rewind alone");
   // The topic reminder says how to reach the mounted chat_topic without loading its group first.
