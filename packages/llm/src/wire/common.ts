@@ -27,7 +27,7 @@ export interface WireRequest {
   headers: Record<string, string>;
   context: Context;
   signal: AbortSignal;
-  /** Stable per run; used as a prompt-cache key where the protocol has one. */
+  /** Stable per run; the prompt-cache key where the protocol has one, unless `context.cacheKey` names another. */
   sessionId: string;
   /** See `SendOptions.maxRetryDelayMs`. */
   maxRetryDelayMs: number;
@@ -42,6 +42,13 @@ export interface StreamHandler {
 }
 
 export const ABORTED_TEXT = "The request was aborted.";
+
+/**
+ * The key a protocol's prompt cache groups this call under: `context.cacheKey`, else the session id. At most
+ * 64 characters, OpenAI's limit for `prompt_cache_key`.
+ */
+export const cacheKeyOf = (context: Context, sessionId: string): string =>
+  (context.cacheKey ?? sessionId).slice(0, 64);
 
 /** Sends `body` to `url` and streams the answer through `handler`; always ends with `done` or `error`. */
 export async function* runStream(

@@ -343,6 +343,19 @@ export class RunManager {
     this.listener.changed();
   }
 
+  /** Stops one running tool call of the run's turn; the turn goes on (`run_tool_cancel`). */
+  async cancelTool(runId: string, callId: string): Promise<void> {
+    const loaded = this.#loaded.get(runId);
+    if (!loaded) {
+      if (!this.db.getRun(runId)) throw new RequestError("This conversation no longer exists.");
+      throw new RequestError("This tool call is no longer running.");
+    }
+    if (loaded.handle.cancelTool === undefined)
+      throw new RequestError("Only Vidar's own agent can stop one tool call; stop the turn instead.");
+    if ((await loaded.handle.cancelTool(callId)) !== true)
+      throw new RequestError("This tool call is no longer running.");
+  }
+
   /** Starts a turn with `text` on the loaded engine, which is at rest. */
   #deliver(loaded: LoadedRun, text: string, controls: unknown, files?: readonly Attachment[]): void {
     clearTimeout(loaded.release);

@@ -174,7 +174,8 @@ export const RunEvent = z.discriminatedUnion("kind", [
   /**
    * `output` is truncated by the adapter to a few KiB. `ms`: how long the tool itself ran, without the wait
    * for an approval (Vidar's own engine, protocol 117); absent for a call that never ran. `permission`: how
-   * Vidar's engine decided whether a shell command needed the owner (protocol 120).
+   * Vidar's engine decided whether a shell command needed the owner (protocol 120). `cancelled`: the user
+   * stopped this call while it ran (`run_tool_cancel`, `chat_tool_cancel`; protocol 122); `ok` is false.
    */
   z.object({
     kind: z.literal("tool_result"),
@@ -183,6 +184,7 @@ export const RunEvent = z.discriminatedUnion("kind", [
     output: z.string(),
     ms: z.number().int().nonnegative().optional(),
     permission: ShellPermission.optional(),
+    cancelled: z.literal(true).optional(),
   }),
   /**
    * The advisor model's finding about the agent's next step. A `blocker` on a pending call (`callId`) makes

@@ -250,7 +250,16 @@ const DESTRUCTIVE = /_(delete|remove|clear|forget)(_many)?$/;
 const ABOUT_CHAT = /^chat_/;
 const ABOUT_RUN = /^run_/;
 /** What an agent may not do to its own conversation: the user ends, clears or rewinds it; its plan is its todo tool. */
-const SELF_CHANGES = new Set(["delete", "clear", "compact", "undo", "stop", "unqueue", "plan_set"]);
+const SELF_CHANGES = new Set([
+  "delete",
+  "clear",
+  "compact",
+  "undo",
+  "stop",
+  "tool_cancel",
+  "unqueue",
+  "plan_set",
+]);
 
 /** State the agent never reads: pairing codes and connections, window layout, and what it reads elsewhere. */
 const HIDDEN_SECTIONS: ReadonlySet<string> = new Set([

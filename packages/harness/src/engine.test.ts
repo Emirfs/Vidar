@@ -10,6 +10,7 @@ import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
 import { type ChatHistoryItem, toldFrom, toModelMessages } from "./conversation.ts";
 import { type ShadowRecord, setDecisionLayer } from "./decisions.ts";
 import {
+  CANCELLED_BY_USER,
   CONTINUE_AFTER_CUT,
   type ConversationChange,
   CUT_CALL,
@@ -22,6 +23,7 @@ import {
 import { lineHash, textTag } from "./files/text.ts";
 import { DEFAULT_GATES, type GateSettings, NO_GATES } from "./gates.ts";
 import type { JiraAccess } from "./jira.ts";
+import type { McpAccess } from "./mcp.ts";
 import { STEER_TO_PLAN } from "./plan-reminders.ts";
 import type { ToldContext } from "./prompt.ts";
 import { REVIEW_SYSTEM_PROMPT } from "./review.ts";
@@ -1289,6 +1291,61 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Done." });
   });
 
+  test("a read superseded by a newer read becomes a stub before the next call, and the estimate drops with it", async () => {
+    await setup();
+    const lines = Array.from({ length: 150 }, (_, i) => `line ${i} of a long file, nothing much in it`);
+    await writeFile(join(project, "big.txt"), `${lines.join("\n")}\n`);
+    const counted = (input: number) => ({ ...scriptedAnswer("").usage, input, totalTokens: input });
+    // 200k window: the threshold is 150k. The call that re-read the file counted 150.5k, the first read
+    // included: past the threshold unless the pruned read comes off the estimate.
+    const { llm, requests } = fakeLlm([
+      scriptedAnswer(toolCallBlock("read", { path: "big.txt" }, { id: "r1" })),
+      async () => {
+        await writeFile(join(project, "big.txt"), "short now\n");
+        return scriptedAnswer(toolCallBlock("read", { path: "big.txt" }, { id: "r2" }), {
+          usage: counted(150_500),
+        });
+      },
+      scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: "r3" }), { usage: counted(147_000) }),
+      scriptedAnswer("Done."),
+    ]);
+    const rec = recorder();
+    const changes: ConversationChange[] = [];
+    const handle = startAgent(
+      llm,
+      {
+        sessionId: "s-1",
+        cwd: project,
+        model: "faux/faux-1",
+        mode: "run",
+        prompt: "Shorten big.txt",
+        gates: () => NO_GATES,
+        contextWindow: 200_000,
+        prepareSummary: false,
+      },
+      { ...rec.sink, conversation: (change) => changes.push(change) },
+    );
+    handles.push(handle);
+    await rec.next(isStatus("idle"));
+    expect(requests).toHaveLength(4);
+    expect(rec.events.some(isKind("compacted"))).toBe(false);
+    const [, first, second, third] = requests.map((request) => request.context.messages);
+    expect(resultText(first?.[2] as ToolResultMessage)).toContain("line 149 of a long file");
+    const stub = resultText(second?.[2] as ToolResultMessage);
+    expect(stub).toStartWith("[Pruned: superseded by the later read result of call r2.");
+    // The prompt before the stub is the same bytes, and the next call starts with this call's whole prompt.
+    expect(JSON.stringify(second?.slice(0, 2))).toBe(JSON.stringify(first?.slice(0, 2)));
+    expect(JSON.stringify(third?.slice(0, second?.length))).toBe(JSON.stringify(second));
+    // Stored as a change of its own, so a restored conversation has the stub too.
+    expect(changes.filter((change) => change.kind === "pruned")).toEqual([
+      { kind: "pruned", results: [{ toolCallId: "r1", text: stub }] },
+    ]);
+    const restored = toModelMessages(
+      changes.map((payload) => ({ role: "context", text: "", at: "", payload })),
+    );
+    expect(restored.slice(0, third?.length)).toEqual(third ?? []);
+  });
+
   /** Tokens a provider would count for a call that read `input` prompt tokens. */
   const read = (input: number) => ({
     input,
@@ -1789,6 +1846,98 @@ describe("message queue and parallel reads", () => {
       input: { key: "ABC-1" },
       step: "Read the issues",
     });
+  });
+});
+
+describe("cancelling one tool call", () => {
+  test("a cancelled call reads as cancelled to the model; the read beside it keeps its output and the turn goes on", async () => {
+    await setup();
+    const started = Promise.withResolvers<void>();
+    let heard: AbortSignal | undefined;
+    // A tool that ends only on its signal, as an MCP server's call that would not answer.
+    const mcp: McpAccess = {
+      servers: () => [
+        {
+          id: "own-1",
+          name: "Tracker",
+          trust: "read",
+          tools: [{ name: "search", inputSchema: { type: "object", properties: {} } }],
+        },
+      ],
+      call(_server, _tool, _args, signal) {
+        heard = signal;
+        started.resolve();
+        return new Promise((_, reject) =>
+          signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true }),
+        );
+      },
+    };
+    const { llm, requests } = fakeLlm([
+      scriptedAnswer(toolCallBlock("load_tools", { group: "mcp_tracker" }, { id: "l1" })),
+      scriptedAnswer([
+        toolCallBlock("call_tool", { tool: "mcp_tracker_search", arguments: {} }, { id: "c1" }),
+        toolCallBlock("read", { path: "note.txt" }, { id: "r1" }),
+      ]),
+      scriptedAnswer("Went on without the search."),
+    ]);
+    const rec = recorder();
+    const handle = createVidarEngine(llm, () => ({ mcp, gates: () => NO_GATES })).start(
+      { runId: "run-1", cwd: project, prompt: "Search the tracker", model: "faux/faux-1" },
+      rec.sink,
+    );
+    handles.push(handle);
+    await started.promise;
+    expect(await handle.cancelTool?.("c1")).toBe(true);
+    await rec.next(isStatus("idle"));
+
+    expect(heard?.aborted).toBe(true);
+    // Once ended, the call cannot be cancelled again.
+    expect(await handle.cancelTool?.("c1")).toBe(false);
+    const results = (requests[2]?.context.messages ?? []).filter(
+      (message): message is ToolResultMessage => message.role === "toolResult",
+    );
+    const cancelled = results.find((message) => message.toolCallId === "c1");
+    const read = results.find((message) => message.toolCallId === "r1");
+    expect(cancelled?.isError).toBe(true);
+    expect(cancelled && resultText(cancelled)).toBe(CANCELLED_BY_USER);
+    expect(read?.isError).toBe(false);
+    expect(read && resultText(read)).toContain("beta");
+    expect(rec.events).toContainEqual(
+      expect.objectContaining({ kind: "tool_result", callId: "c1", ok: false, cancelled: true }),
+    );
+    expect(
+      rec.events.find((event) => event.kind === "tool_result" && event.callId === "r1"),
+    ).not.toHaveProperty("cancelled");
+    // One turn: it went on to the model's next answer.
+    expect(statuses(rec.events)).toEqual(["starting", "working", "idle"]);
+    expect(rec.events.filter(isKind("message")).at(-1)).toMatchObject({
+      text: "Went on without the search.",
+    });
+  });
+
+  test("cancelling a task call stops its helper's model call", async () => {
+    await setup();
+    const asked = Promise.withResolvers<AbortSignal | undefined>();
+    const { handle, rec, requests } = startRun([
+      scriptedAnswer(
+        toolCallBlock("task", { tasks: [{ name: "slow", prompt: "Take forever" }] }, { id: "t1" }),
+      ),
+      (request) => {
+        asked.resolve(request.signal);
+        // The helper's model never answers: only the cancel ends its call.
+        return new Promise<AssistantMessage>(() => {});
+      },
+      scriptedAnswer("Went on."),
+    ]);
+    const signal = await asked.promise;
+    expect(await handle.cancelTool?.("t1")).toBe(true);
+    await rec.next(isStatus("idle"));
+
+    expect(signal?.aborted).toBe(true);
+    expect(requests).toHaveLength(3);
+    const result = lastToolResult(requests[2]?.context.messages ?? []);
+    expect(result).toMatchObject({ toolCallId: "t1", isError: true });
+    expect(resultText(result)).toBe(CANCELLED_BY_USER);
   });
 });
 

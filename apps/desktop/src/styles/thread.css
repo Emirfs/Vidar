@@ -235,6 +235,23 @@ details[open] > summary > .turn-chevron {
   overflow-wrap: anywhere;
 }
 
+/* A running call's stop: it ends that call alone, and the turn goes on. */
+.turn-step-stop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 6px;
+}
+
+.turn-step-stop .button {
+  gap: 5px;
+}
+
+.turn-cancelled {
+  color: var(--meta);
+}
+
 .turn-step-reason {
   display: block;
   padding: 0 10px 6px;

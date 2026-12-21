@@ -380,11 +380,13 @@ export class WorkerLink {
         this.#try(message.runId, (runId) => runs.reply(runId, message.questionId, message.answer));
         return;
       case "run_undo":
+      case "run_tool_cancel":
       case "run_stop": {
         try {
           if (!this.#forwarded.has(message.runId))
             throw new RequestError("This conversation is not running on this computer.");
           if (message.type === "run_undo") await runs.undo(message.runId, message.checkpointId);
+          else if (message.type === "run_tool_cancel") await runs.cancelTool(message.runId, message.callId);
           else await runs.stop(message.runId);
           this.#send({ type: "result", requestId: message.requestId, ok: true });
         } catch (error) {

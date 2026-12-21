@@ -13,8 +13,16 @@ export interface HelperTask {
   tools?: string[];
 }
 
-/** Runs one helper to its end and returns its final answer. */
-export type RunHelper = (task: HelperTask, write: boolean, batchId: string) => Promise<string>;
+/**
+ * Runs one helper to its end and returns its final answer. `signal` is the `task` call's: when it fires the
+ * helper's model calls and tool calls stop.
+ */
+export type RunHelper = (
+  task: HelperTask,
+  write: boolean,
+  batchId: string,
+  signal: AbortSignal,
+) => Promise<string>;
 
 interface Assignment extends HelperTask {
   dependsOn: number[];
@@ -54,7 +62,7 @@ async function runBatch(
       const prompt = context.length
         ? `${task.prompt}\n\nPrerequisite results:\n${context.join("\n\n")}`
         : task.prompt;
-      results.set(index, { ok: true, output: await runHelper({ ...task, prompt }, write, batchId) });
+      results.set(index, { ok: true, output: await runHelper({ ...task, prompt }, write, batchId, signal) });
       state("done");
     } catch (error) {
       results.set(index, { ok: false, output: error instanceof Error ? error.message : String(error) });

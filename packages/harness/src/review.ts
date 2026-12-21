@@ -95,6 +95,10 @@ export async function reviewCompletion(request: ReviewRequest): Promise<ReviewRe
       sessionId,
       signal,
       context: {
+        // Each brief is new: a cache entry would be written and never read.
+        cacheLifetime: "none",
+        // Its prompt shares nothing with the chat's: its own prompt-cache key keeps it off the chat's cache.
+        cacheKey: `${sessionId}:review`,
         systemPrompt: REVIEW_SYSTEM_PROMPT,
         messages: [{ role: "user", content: reviewBrief(request), timestamp: Date.now() }],
       },

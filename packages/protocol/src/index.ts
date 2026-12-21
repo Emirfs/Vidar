@@ -306,7 +306,7 @@ export * from "./updates.ts";
  *   becomes required or changes shape, a new value in an enum an older client parses (its whole message
  *   would then fail to parse there).
  */
-export const PROTOCOL_VERSION = 121;
+export const PROTOCOL_VERSION = 122;
 
 /**
  * The oldest client protocol the service still serves: a `hello` from `MIN_CLIENT_PROTOCOL` up to
@@ -315,8 +315,9 @@ export const PROTOCOL_VERSION = 121;
  * `health_dismiss`, `schedule_check`), 116 (`Look.crisp`, `Look.places`), 117 (step timing: `ms` and
  * `firstMs` on `usage`, `ms` on `tool_result`), 118 (model slots `helpers`, `summarizer` and
  * `reviewer` on the agent profile), 119 (`chat_fork`, `ChatSummary.forkedFrom`), 120
- * (`command_rules_set`, `WorkspaceState.commandRules`, `tool_result.permission`) and 121
- * (`mcpServers`, `mcp_server_*`) only add.
+ * (`command_rules_set`, `WorkspaceState.commandRules`, `tool_result.permission`), 121
+ * (`mcpServers`, `mcp_server_*`) and 122 (`run_tool_cancel`, `chat_tool_cancel`, `tool_result.cancelled`)
+ * only add.
  */
 export const MIN_CLIENT_PROTOCOL = 113;
 
@@ -481,6 +482,11 @@ export const RunAnswer = request("run_answer", {
 });
 /** Stops the run's current turn (status `cancelled`) and empties its queue; the run takes the next message. */
 export const RunStop = request("run_stop", { runId: z.string() });
+/**
+ * Stops one tool call of the run's turn while it runs (`callId` of its `tool_call` event); the turn goes on
+ * and the model reads that the call was cancelled. Vidar's own engine only; refused once the call ended.
+ */
+export const RunToolCancel = request("run_tool_cancel", { runId: z.string(), callId: z.string().min(1) });
 /** Asks for a run's stored events; answered with `run_history`. */
 export const RunOpen = request("run_open", { runId: z.string() });
 /** Turns the raw frame stream of one run on or off for this client. */
@@ -595,6 +601,8 @@ export const ChatSend = request("chat_send", {
 export const ChatUnqueue = request("chat_unqueue", { chatId: z.string(), queuedId: z.string() });
 /** Ends the turn being worked on and empties its queue; the part of the answer written so far is kept. */
 export const ChatStop = request("chat_stop", { chatId: z.string() });
+/** Stops one tool call of the chat's turn while it runs, like `run_tool_cancel`. */
+export const ChatToolCancel = request("chat_tool_cancel", { chatId: z.string(), callId: z.string().min(1) });
 /** Asks for a chat's messages; answered with `chat_history`. */
 export const ChatOpen = request("chat_open", { chatId: z.string() });
 export const ChatRename = request("chat_rename", { chatId: z.string(), title: z.string().trim().min(1) });
@@ -1206,6 +1214,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   RunUnqueue,
   RunAnswer,
   RunStop,
+  RunToolCancel,
   RunOpen,
   RawWatch,
   RunReplyQuestion,
@@ -1229,6 +1238,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ChatSend,
   ChatUnqueue,
   ChatStop,
+  ChatToolCancel,
   ChatOpen,
   ChatRename,
   ChatTopic,

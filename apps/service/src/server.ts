@@ -2982,6 +2982,9 @@ export function startService({
       case "run_stop":
         await runs.stop(request.runId);
         return undefined;
+      case "run_tool_cancel":
+        await runs.cancelTool(request.runId, request.callId);
+        return undefined;
       case "run_remove":
         await runs.remove(request.runIds);
         for (const runId of request.runIds) runControls.unpin(runId);
@@ -3126,6 +3129,9 @@ export function startService({
         return undefined;
       case "chat_stop":
         await chats.stop(request.chatId);
+        return undefined;
+      case "chat_tool_cancel":
+        chats.cancelTool(request.chatId, request.callId);
         return undefined;
       case "chat_open": {
         const chat = chats.summary(request.chatId);

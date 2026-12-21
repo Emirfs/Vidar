@@ -221,6 +221,10 @@ _Avoid_: interrupt (Stop ends the turn), inject
 A queued message that waits for the turn to end and then starts the next one. Alt+Enter while the agent works.
 _Avoid_: next prompt
 
+**Cancelled call**:
+A tool call the user stopped alone while it ran (the stop under a running call in the turn's fold): it ends, the model reads that it was cancelled and not done, and the turn goes on. Only Vidar's own agent; whoever may stop the turn may cancel a call.
+_Avoid_: skipped (a call a steer kept from starting), stop (ends the whole turn), killed
+
 **Tier**:
 What a tool call can do, as omp grades it: read (changes nothing), write (changes files, in any folder), exec (runs code or acts beyond files: shell, devices, Jira).
 _Avoid_: risk level, permission level
@@ -580,6 +584,14 @@ _Avoid_: trusted project
 **Prompt cache**:
 The provider's copy of a request's beginning (tools, system prompt, earlier messages), read back on the next call at a twentieth to a tenth of the price. Any change in that beginning has everything after it written again at 1.25× (2× for the one-hour entry a Claude subscription uses).
 
+**Cache lifetime**:
+How long a call asks the provider to keep what it writes to the prompt cache (`Context.cacheLifetime`): `long`, the default, an hour on a Claude subscription for the main loop, whose next call may come much later; `short`, five minutes, for a prompt read again only within minutes (a helper's loop, a summary's draft and its check); `none` for a prompt sent once (review, advisor, distillation, retro, soul draft), which then writes nothing.
+_Avoid_: TTL (the wire's word), cache retention
+
+**Prompt-cache key**:
+The name a provider groups calls under so they reach the machine that holds their prompt cache: OpenAI's `prompt_cache_key`, sent by a ChatGPT sign-in as the `session-id` header too, and OpenRouter's `x-session-id`. A conversation's key is its session id; a call with a prompt of its own (a helper, the completion review, the advisor) has its own key (`Context.cacheKey`, ADR 0061).
+_Avoid_: session id (the id the ledger and budgets know a chat by, which stays the same)
+
 **Context reminder**:
 A `<system-reminder>` block the loop puts in front of a user message to tell the agent its surroundings and what changed in them: working directory, today's date, approval mode, agent profile, the rules and skills of a folder it moved to with `cd`, and a chat's missing topic. It stands in for lines that would otherwise change the system prompt, which stays the same bytes for the whole conversation so the prompt cache holds (ADR 0062). It is stored with the message, so a restored conversation sends it again as it was.
 _Avoid_: system prompt update, notice (a notice is a desktop notification)
@@ -590,6 +602,10 @@ _Avoid_: ping, heartbeat
 
 **Idle compaction**:
 Compacting a conversation of 200k tokens or more while it waits, right before its prompt cache would expire, so the summary still reads the cache and the next message starts small.
+
+**Stale result**:
+A tool result the conversation no longer needs: *superseded* by a later result of the same call (the same file and line range, the same search, a newer picture of the same page, design or board view), or *useless* because an earlier result still in the conversation holds the same text. Before every model call, *per-call pruning* puts a one-line stub in its place that names the result to use instead and its `ctx:` reference, but only where that is cheap for the prompt cache: at most 8k tokens after it and within the provider's 20-block lookback, or anywhere once the cache has expired. `load_tools` and `skill` results never go.
+_Avoid_: pruning (alone, which also names archiving large results before a compaction), truncation
 
 ## Devices
 

@@ -39,6 +39,14 @@ function isChange(value: unknown): value is ConversationChange {
   if (value.kind === "message") return isMessage(value.message);
   if (value.kind === "notes") return typeof value.text === "string";
   if (value.kind === "directory") return typeof value.cwd === "string";
+  if (value.kind === "pruned")
+    return (
+      Array.isArray(value.results) &&
+      value.results.every(
+        (result) =>
+          isObject(result) && typeof result.toolCallId === "string" && typeof result.text === "string",
+      )
+    );
   if (value.kind === "reminded") return isObject(value.told) && typeof value.told.root === "string";
   return value.kind === "compacted" && Array.isArray(value.messages) && value.messages.every(isMessage);
 }
@@ -91,6 +99,15 @@ export function toModelMessages(history: readonly ChatHistoryItem[]): Message[] 
       // Notes, directories and reminders are not messages: the reminders' text is in the user messages.
       if (payload.kind === "compacted") messages = [...payload.messages];
       else if (payload.kind === "message") messages.push(payload.message);
+      else if (payload.kind === "pruned") {
+        const stubs = new Map(payload.results.map(({ toolCallId, text }) => [toolCallId, text]));
+        messages = messages.map((message) => {
+          const text = message.role === "toolResult" ? stubs.get(message.toolCallId) : undefined;
+          return text === undefined || message.role !== "toolResult"
+            ? message
+            : { ...message, content: [{ type: "text", text }] };
+        });
+      }
     }
   }
   return closeOpenToolCalls(messages);
