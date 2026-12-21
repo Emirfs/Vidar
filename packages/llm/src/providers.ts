@@ -86,9 +86,12 @@ interface BuiltinSpec {
  * an entry lives and that a read renews it. Anthropic does; OpenAI does for GPT-5.6 and later (30 minutes).
  * Google's implicit cache and the Chat Completions providers document no lifetime, so they are left as they are.
  */
-function warmable(request: WireRequest): boolean {
+function warmable(request: WireRequest, chatGpt: boolean): boolean {
   if (request.model.api === "anthropic-messages") return true;
-  return request.model.api === "openai-responses" && openAiCacheControls(request.provider, request.model.id);
+  return (
+    request.model.api === "openai-responses" &&
+    openAiCacheControls(request.provider, request.model.id, chatGpt)
+  );
 }
 
 /**
@@ -120,9 +123,9 @@ async function* refused(request: WireRequest, errorMessage: string): AsyncIterab
 
 function streamWire(
   request: WireRequest,
-  options: { claudeCode?: boolean; replayReasoning?: boolean },
+  options: { claudeCode?: boolean; chatGpt?: boolean; replayReasoning?: boolean },
 ): AsyncIterable<AssistantMessageEvent> {
-  if (request.context.cacheWarm && !warmable(request))
+  if (request.context.cacheWarm && !warmable(request, options.chatGpt === true))
     return refused(
       request,
       "Keeping the prompt cache warm works with Anthropic's Messages API and OpenAI's GPT-5.6 and later only.",
@@ -139,7 +142,7 @@ function streamWire(
     case "openai-completions":
       return streamCompletions({ ...request, replayReasoning: options.replayReasoning });
     case "openai-responses":
-      return streamResponses(request);
+      return streamResponses({ ...request, chatGpt: options.chatGpt });
     case "google-generative-ai":
       return streamGemini(request);
   }
@@ -171,6 +174,7 @@ function builtin(spec: BuiltinSpec): Provider {
       return streamWire(request, {
         // A Claude subscription login is served only to requests shaped like Claude Code's.
         claudeCode: spec.id === "anthropic" && call.credential?.type === "oauth",
+        chatGpt: spec.id === "openai" && call.credential?.type === "oauth",
         replayReasoning: spec.replayReasoning,
       });
     },

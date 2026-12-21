@@ -55,7 +55,8 @@ hundreds of calls before it pays back once.
 ## 2b. Other providers (ADR 0057)
 Each provider caches in its own way, and Vidar uses only what its documentation promises:
 
-- **OpenAI GPT-5.6 and later** (`openai-responses.ts`): the system prompt goes in the first developer message
+- **OpenAI GPT-5.6 and later, with an API key** (`openai-responses.ts`; a ChatGPT sign-in refuses these
+  fields): the system prompt goes in the first developer message
   with a cache breakpoint after it (from GPT-6.2 top-level instructions are billed uncached on every call),
   `prompt_cache_options` asks for the 30-minute entry, and written tokens are counted as cache writes. A read
   renews the entry for 30 minutes, so keep-warm works here too: the refresh is the same request asking for
