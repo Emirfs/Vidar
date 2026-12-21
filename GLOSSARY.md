@@ -566,7 +566,7 @@ _Avoid_: branch, copy, clone (a working copy is a bot's checkout)
 A line number plus a short hash of the line (`12#a3f`) that `read` shows and `edit` uses, so an edit never lands on a line that changed.
 
 **Tool group**:
-A set of tools for one area (devices, field, Jira, CAD, PCB, UI preview, the app…). A session *declares* the groups its context needs from its first call; the others are *mounted*: `load_tools` shows a mounted group's rules and schemas, and `call_tool` runs its tools. The tool list never changes during a session, so the prompt cache holds.
+A set of tools for one area (devices, field, Jira, CAD, PCB, UI preview, the app…), or the *more* group: the core tools the agent seldom uses (`move`, `delete`, `lsp`, `artifact`, `rewind`… ADR 0064). A session *declares* the groups its context needs from its first call; the others are *mounted*: `load_tools` names each with a one-line summary and shows a group's rules and schemas, and `call_tool` runs its tools (wrong arguments bring the tool's schema back). The tool list never changes during a session, so the prompt cache holds.
 _Avoid_: loading a group into the tool list (the first design, which broke the cache)
 
 **Code mode**:

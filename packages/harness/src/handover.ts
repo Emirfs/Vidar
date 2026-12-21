@@ -21,8 +21,12 @@ export function handoverThreshold(window: number): number {
   return (compactThreshold(window) * HANDOVER_AT) / COMPACT_AT;
 }
 
-export const HANDOVER_NUDGE =
-  "[Vidar] This conversation's context is getting full. Finish the step you are on, save what must last (notes, memory), then call handover with a short handover so a fresh conversation goes on with the work. Do not start new large reads first.";
+/**
+ * What the loop tells the agent once its context is getting full. `call` is how it calls `handover`: by name, or
+ * through `call_tool` while its group is mounted (`callFor`, ADR 0064).
+ */
+export const handoverNudge = (call: string): string =>
+  `[Vidar] This conversation's context is getting full. Finish the step you are on, save what must last (notes, memory), then write a short handover and call ${call}, so a fresh conversation goes on with the work. Do not start new large reads first.`;
 
 export function handoverTool(handover: Handover, notes: () => string, onDone: () => void): HarnessTool {
   return {
