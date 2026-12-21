@@ -51,6 +51,8 @@ export async function advise(request: AdviceRequest): Promise<AdvisorResult> {
       sessionId,
       signal,
       context: {
+        // Each brief is new: a cache entry would be written and never read.
+        cacheLifetime: "none",
         systemPrompt: ADVISOR_SYSTEM_PROMPT,
         messages: [{ role: "user", content: brief(request), timestamp: Date.now() }],
       },

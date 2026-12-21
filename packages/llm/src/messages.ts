@@ -125,6 +125,14 @@ export interface Context {
    * was read. Anthropic's Messages API only; other protocols fail the call at once.
    */
   cacheWarm?: boolean;
+  /**
+   * How long the provider keeps this request's prompt in its cache, where the protocol lets the caller choose
+   * (Anthropic's Messages API). `long`, the default: an hour on a Claude subscription, where a chat's next
+   * message often comes more than five minutes later (API keys keep five minutes, whose writes cost less).
+   * `short`: five minutes, for a prompt sent again within minutes and then dropped (a helper's loop, a
+   * summary's draft and check). `none`: nothing is written, for a prompt sent once.
+   */
+  cacheLifetime?: "long" | "short" | "none";
 }
 
 /** What a call streams while it runs; `done` or `error` comes last and carries the final message. */

@@ -350,6 +350,8 @@ export class Distiller {
       sessionId: `distill:${ref}`,
       signal: stop ? AbortSignal.any([AbortSignal.timeout(180_000), stop]) : AbortSignal.timeout(180_000),
       context: {
+        // Each part is read once: a cache entry would be written and never read.
+        cacheLifetime: "none",
         systemPrompt: DISTILL_PROMPT,
         // Thinking counts against the output limit, and some models always think: a small limit cut every
         // answer off, so the same part was read again at every quiet spell and never became cards.

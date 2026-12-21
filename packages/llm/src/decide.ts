@@ -185,6 +185,8 @@ export function chatBackend(llm: Pick<Llm, "call">, model: string, sessionId = "
         sessionId,
         signal: signal ?? new AbortController().signal,
         context: {
+          // Each state is new: a cache entry would be written and never read.
+          cacheLifetime: "none",
           systemPrompt: CHAT_SYSTEM,
           messages: [
             {

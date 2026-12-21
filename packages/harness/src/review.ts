@@ -95,6 +95,8 @@ export async function reviewCompletion(request: ReviewRequest): Promise<ReviewRe
       sessionId,
       signal,
       context: {
+        // Each brief is new: a cache entry would be written and never read.
+        cacheLifetime: "none",
         systemPrompt: REVIEW_SYSTEM_PROMPT,
         messages: [{ role: "user", content: reviewBrief(request), timestamp: Date.now() }],
       },

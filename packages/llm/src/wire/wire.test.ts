@@ -5,7 +5,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import type { ModelSpec, WireApi } from "../catalog.ts";
 import { classifyFailure } from "../failures.ts";
-import type { AssistantMessage, AssistantMessageEvent, Context } from "../messages.ts";
+import type { AssistantMessage, AssistantMessageEvent, Context, Message } from "../messages.ts";
 import { anthropicBody, streamAnthropic } from "./anthropic.ts";
 import type { WireRequest } from "./common.ts";
 import { geminiBody, streamGemini } from "./google.ts";
@@ -322,6 +322,161 @@ describe("Anthropic Messages", () => {
     };
     expect(body.system.at(-1)?.cache_control).toEqual({ type: "ephemeral" });
     expect(body.tools?.at(-1)?.cache_control ?? { type: "ephemeral" }).toEqual({ type: "ephemeral" });
+  });
+
+  describe("prompt-cache layout", () => {
+    type WireBlock = { type: string; cache_control?: unknown };
+    type Body = { system?: WireBlock[]; tools?: WireBlock[]; messages: { content: WireBlock[] }[] };
+    const subscription = (context: Context): Body =>
+      anthropicBody({
+        ...request("anthropic-messages", { provider: "anthropic", context }),
+        claudeCode: true,
+      }) as unknown as Body;
+    /** Every block of the body that may carry a breakpoint, in prefix order: tools, system, then messages. */
+    const blocks = (body: Body): WireBlock[] => [
+      ...(body.tools ?? []),
+      ...(body.system ?? []),
+      ...body.messages.flatMap((turn) => turn.content),
+    ];
+    const marks = (body: Body) => blocks(body).filter((block) => block.cache_control !== undefined);
+    /** Positions of the message blocks that carry a breakpoint, counted over all turns' blocks. */
+    const messageMarks = (body: Body) =>
+      body.messages
+        .flatMap((turn) => turn.content)
+        .flatMap((block, index) => (block.cache_control === undefined ? [] : [index]));
+    const unmarked = (body: Body) =>
+      JSON.stringify(body.messages, (key, value) => (key === "cache_control" ? undefined : value));
+
+    const answer = (content: AssistantMessage["content"]): AssistantMessage => ({
+      role: "assistant",
+      content,
+      api: "anthropic-messages",
+      provider: "anthropic",
+      model: "m-1",
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "toolUse",
+      timestamp: 1,
+    });
+    const thought = (text: string) => ({
+      type: "thinking" as const,
+      thinking: text,
+      thinkingSignature: "sig",
+    });
+    const call = (id: string) => ({ type: "toolCall" as const, id, name: "read", arguments: { path: id } });
+    const result = (id: string): Message => ({
+      role: "toolResult",
+      toolCallId: id,
+      toolName: "read",
+      content: [{ type: "text", text: `contents of ${id}` }],
+      isError: false,
+      timestamp: 1,
+    });
+    /** One step of a tool loop: the model's answer with `calls` parallel tool calls, then their results. */
+    const step = (name: string, calls: number): Message[] => {
+      const ids = Array.from({ length: calls }, (_, index) => `${name}_${index}`);
+      return [answer([thought(`Plan ${name}.`), ...ids.map(call)]), ...ids.map(result)];
+    };
+
+    test("a one-off call writes no cache entry, and a short one no hour-long entry", () => {
+      const once = subscription({ ...userContext(), cacheLifetime: "none" });
+      expect(marks(once)).toEqual([]);
+      expect(JSON.stringify(once)).not.toContain("cache_control");
+
+      const loop = { ...userContext(), messages: [...userContext().messages, ...step("a", 2)] };
+      const short = subscription({ ...loop, cacheLifetime: "short" });
+      expect(marks(short).length).toBeGreaterThan(0);
+      for (const block of marks(short)) expect(block.cache_control).toEqual({ type: "ephemeral" });
+      expect(JSON.stringify(short)).not.toContain('"ttl"');
+    });
+
+    test("the main loop keeps the hour-long entry on every breakpoint", () => {
+      const loop = { ...userContext(), messages: [...userContext().messages, ...step("a", 2)] };
+      for (const body of [subscription(loop), subscription({ ...loop, cacheLifetime: "long" })]) {
+        expect(marks(body)).toHaveLength(4);
+        for (const block of marks(body))
+          expect(block.cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+      }
+    });
+
+    test("a step of 25 new blocks still reads the previous call's newest entry", () => {
+      const before = { ...userContext(), messages: [...userContext().messages, ...step("a", 1)] };
+      // The model's answer: its thinking and 24 parallel calls (25 blocks), then 24 results.
+      const after = { ...before, messages: [...before.messages, ...step("b", 24)] };
+      const first = subscription(before);
+      const second = subscription(after);
+
+      // The earlier conversation is a byte-identical prefix of the later one.
+      const earlier = unmarked(first);
+      expect(unmarked(second).startsWith(earlier.slice(0, -1))).toBe(true);
+
+      const previous = messageMarks(first).at(-1) as number;
+      const now = messageMarks(second);
+      expect(now.at(-1) as number).toBeGreaterThan(previous + 20);
+      // Anthropic looks about 20 blocks back from a breakpoint: one sits within that of the previous entry.
+      expect(now.some((at) => at > previous && at - previous <= 20)).toBe(true);
+
+      // And the step after it reads this call's newest entry the same way.
+      const third = subscription({ ...after, messages: [...after.messages, ...step("c", 3)] });
+      const latest = now.at(-1) as number;
+      expect(messageMarks(third).some((at) => at > latest && at - latest <= 20)).toBe(true);
+    });
+
+    test("never more than four breakpoints", () => {
+      const conversations: Context[] = [
+        userContext(),
+        { ...userContext(), messages: [...userContext().messages, ...step("a", 1)] },
+        {
+          ...userContext(),
+          messages: [...userContext().messages, ...step("a", 3), ...step("b", 30), ...step("c", 2)],
+        },
+      ];
+      for (const context of conversations) {
+        expect(marks(subscription(context)).length).toBeLessThanOrEqual(4);
+        expect(
+          marks(anthropicBody({ ...request("anthropic-messages"), context }) as unknown as Body).length,
+        ).toBeLessThanOrEqual(4);
+      }
+    });
+
+    test("thinking blocks are never marked", () => {
+      // Interleaved thinking puts a thinking block where the second breakpoint would go (16 blocks in).
+      const ids = Array.from({ length: 24 }, (_, index) => `t_${index}`);
+      const messages: Message[] = [
+        ...userContext().messages,
+        ...step("a", 1),
+        answer([
+          thought("First."),
+          ...ids.slice(0, 14).map(call),
+          thought("Then."),
+          ...ids.slice(14).map(call),
+        ]),
+        ...ids.map(result),
+      ];
+      const body = subscription({ ...userContext(), messages });
+      const answerTurn = body.messages.at(-2)?.content ?? [];
+      expect(answerTurn[15]?.type).toBe("thinking");
+      expect(answerTurn[14]?.cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+      for (const block of blocks(body)) {
+        if (block.type === "thinking" || block.type === "redacted_thinking")
+          expect(block.cache_control).toBeUndefined();
+      }
+      // A newest turn that is the model's answer ending in thinking is marked on the block before it.
+      const trailing = subscription({
+        ...userContext(),
+        messages: [...userContext().messages, answer([{ type: "text", text: "Done." }, thought("Hm.")])],
+      });
+      expect(trailing.messages.at(-1)?.content.map((block) => block.cache_control)).toEqual([
+        { type: "ephemeral", ttl: "1h" },
+        undefined,
+      ]);
+    });
   });
 
   test("replays its own signed thinking and pairs tool results; reasoning of other models is dropped", async () => {
