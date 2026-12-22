@@ -1,7 +1,8 @@
 /**
  * Home (ADR 0045): where the app starts, as cards in three lanes (`HomeCards`). Waiting for you: what a
  * conversation's agent asks with its buttons in place (approvals, questions, Jira comments when you asked to approve them), goals in
- * review, held agent conversations, stopped bots, open incidents, box faults, budgets, a downloaded update.
+ * review, held agent conversations, stopped bots, open incidents, an online box's faults not marked seen,
+ * budgets, a downloaded update.
  * Working: each conversation whose agent works now, with its live thinking, its last steps and its plan.
  * Done: those that answered lately. The Home page is the board, with the owner's day in one line folded
  * over its flow; the sidebar's foot carries its summary (`SideHome.tsx`).
@@ -9,6 +10,7 @@
 import {
   type BotView,
   type BudgetView,
+  type DeviceFault,
   type DeviceSummary,
   type Incident,
   isBusy,
@@ -28,6 +30,7 @@ import { budgetScopeLabel } from "./budgetScope.ts";
 import { DayFlow, dayLine, dayOf } from "./DayFlow.tsx";
 import { faultTitle } from "./DeviceFaults.tsx";
 import { botHue, boxState, deviceHue, Face } from "./Face.tsx";
+import { type FaultsSeen, markFaultsSeen, unseenFaults, useFaultsSeen } from "./faultsSeen.ts";
 import { formatDuration } from "./format.ts";
 import { HealthStrip } from "./HealthStrip.tsx";
 import { firstLine, type Source, whoOf } from "./homeWho.ts";
@@ -49,7 +52,7 @@ export type Waiting =
   | { kind: "talk"; thread: TalkThread }
   | { kind: "stuck"; bot: BotView }
   | { kind: "incident"; incident: Incident }
-  | { kind: "fault"; device: DeviceSummary }
+  | { kind: "fault"; device: DeviceSummary; faults: DeviceFault[] }
   | { kind: "budget"; budget: BudgetView }
   | { kind: "update"; version: string };
 
@@ -78,9 +81,14 @@ const waitingKey = (item: Waiting): string => {
 /**
  * Everything that waits for you, the loudest first: what an agent asks (you may answer only your own
  * conversations, the owner any), goals in review, held conversations, stopped bots, the field, money and
- * the app. The status bar, the sidebar and the window title count it.
+ * the app. A box waits with the faults it reports while online that are not marked seen (`faultsSeen.ts`).
+ * The status bar, the sidebar and the window title count it.
  */
-export function waitingFor(workspace: WorkspaceState | undefined, update: UpdateState): Waiting[] {
+export function waitingFor(
+  workspace: WorkspaceState | undefined,
+  update: UpdateState,
+  seen: FaultsSeen,
+): Waiting[] {
   if (!workspace) return [];
   const me = workspace.team.me;
   const mine = (ownerUserId: string) => me.role === "owner" || ownerUserId === me.userId;
@@ -108,8 +116,8 @@ export function waitingFor(workspace: WorkspaceState | undefined, update: Update
       .filter((incident) => incident.status !== "resolved")
       .map((incident) => ({ kind: "incident" as const, incident })),
     ...workspace.devices.list
-      .filter((device) => (device.info?.faults?.length ?? 0) > 0)
-      .map((device) => ({ kind: "fault" as const, device })),
+      .map((device) => ({ kind: "fault" as const, device, faults: unseenFaults(seen, device) }))
+      .filter((item) => item.faults.length > 0),
     ...workspace.budgets
       .filter((budget) => budget.state !== "ok")
       .map((budget) => ({ kind: "budget" as const, budget })),
@@ -121,7 +129,7 @@ export function waitingFor(workspace: WorkspaceState | undefined, update: Update
 export function useWaitingCount(): number {
   const { workspace } = useStore();
   const update = useUpdate();
-  return waitingFor(workspace, update).length;
+  return waitingFor(workspace, update, useFaultsSeen()).length;
 }
 
 /** The rest of a text after its first line, as one line. */
@@ -667,8 +675,7 @@ function OtherCard({ item, workspace }: { item: Other; workspace: WorkspaceState
       );
     }
     case "fault": {
-      const { device } = item;
-      const faults = device.info?.faults ?? [];
+      const { device, faults } = item;
       const first = faults[0];
       return card(
         <Face hue={deviceHue(devices, device.id)} mood={boxState(device).mood} size={size} />,
@@ -678,7 +685,16 @@ function OtherCard({ item, workspace }: { item: Other; workspace: WorkspaceState
           ? plural(faults.length - 1, "and {count} more fault", "and {count} more faults")
           : undefined,
         { page: "device", deviceId: device.id },
-        <OpenButton label={t("Open the box")} view={{ page: "device", deviceId: device.id }} />,
+        <>
+          <OpenButton label={t("Open the box")} view={{ page: "device", deviceId: device.id }} />
+          <button
+            type="button"
+            className="button button-small button-secondary"
+            onClick={() => markFaultsSeen(device)}
+          >
+            {t("Seen")}
+          </button>
+        </>,
       );
     }
     case "budget": {
@@ -736,8 +752,9 @@ export function HomeCards({ children }: { children?: ReactNode }) {
   const { workspace } = useStore();
   const update = useUpdate();
   const now = useNow(1000);
+  const seen = useFaultsSeen();
   if (!workspace) return <p className="muted empty-line">{t("Connecting…")}</p>;
-  const waiting = waitingFor(workspace, update);
+  const waiting = waitingFor(workspace, update, seen);
   const lanes = lanesOf(workspace, waiting, now);
   const cards: Record<Lane, ReactNode[]> = {
     wait: lanes.waiting.map((card) =>

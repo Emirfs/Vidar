@@ -8,7 +8,6 @@
 import type { BotRole, BotState, BotView, GithubPost, GithubWake, ModelView } from "@vidar/protocol";
 import { useEffect, useMemo, useState } from "react";
 import { BotRepository } from "./BotRepository.tsx";
-import { distinctModels } from "./botWork.ts";
 import { LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
 import {
   type ConversationRef,
@@ -20,6 +19,7 @@ import {
 import { requestOpenDevice } from "./DevicesPage.tsx";
 import { locale, msg, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
+import { offeredModels, startingModel } from "./offeredModels.ts";
 import { useStore } from "./store.tsx";
 import { TesterFindings, TesterSetup, TesterSoul } from "./TesterPanels.tsx";
 import { PRIORITY_LABEL, TASK_STATUS_LABEL, useAction } from "./ui.tsx";
@@ -70,13 +70,9 @@ const GITHUB_WAKES: readonly { wake: GithubWake; label: string }[] = [
   { wake: "issue", label: msg("A new issue") },
 ];
 
-/** The model a new bot or team starts with: the last chat's, else the first offered. */
+/** The model a new bot or team starts with: the newest of the last chat's line, else the first offered. */
 function useDefaultModel(models: readonly ModelView[]): string {
-  return useMemo(() => {
-    const last = localStorage.getItem(LAST_CHAT_MODEL_KEY);
-    const offered = distinctModels(models);
-    return last && offered.some((m) => m.ref === last) ? last : (offered[0]?.ref ?? "");
-  }, [models]);
+  return useMemo(() => startingModel(models, localStorage.getItem(LAST_CHAT_MODEL_KEY)) ?? "", [models]);
 }
 
 function ModelSelect({
@@ -89,7 +85,7 @@ function ModelSelect({
   label?: string;
 }) {
   const { models } = useStore();
-  const offered = distinctModels(models, value);
+  const offered = offeredModels(models, value);
   return (
     <label className="field">
       <span className="field-label">{label}</span>

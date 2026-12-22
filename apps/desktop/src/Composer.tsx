@@ -44,6 +44,7 @@ import {
 import { KEEP_WARM, KEEP_WARM_HINT } from "./KeepWarmSettings.tsx";
 import { IconButton } from "./keys.tsx";
 import { useNav } from "./nav.tsx";
+import { offeredModels } from "./offeredModels.ts";
 import { matchesQuery, Picker } from "./Picker.tsx";
 import { quotaSummary } from "./quota.ts";
 import { type Ack, type Request, useStore } from "./store.tsx";
@@ -938,7 +939,8 @@ export function Composer({
       disabled: true,
       pick: () => undefined,
     });
-  for (const m of models) {
+  const offered = offeredModels(models, model);
+  for (const m of offered) {
     if (!matchesQuery(`${m.name} ${m.id} ${providerName(m.provider)}`, modelQuery)) continue;
     const hint = held(m.provider);
     modelRows.push({
@@ -1289,7 +1291,7 @@ export function Composer({
           role="menu"
           aria-label={t("Model")}
         >
-          {withModel && models.length > 8 && (
+          {withModel && offered.length > 8 && (
             <input
               className="composer-pop-search"
               // biome-ignore lint/a11y/noAutofocus: the menu opened for this search.

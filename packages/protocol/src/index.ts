@@ -277,6 +277,7 @@ export * from "./machines.ts";
 export * from "./mail.ts";
 export * from "./mcp.ts";
 export * from "./memory.ts";
+export * from "./model-lines.ts";
 export * from "./notes.ts";
 export * from "./pool.ts";
 export * from "./preferences.ts";

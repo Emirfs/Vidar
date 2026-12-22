@@ -66,6 +66,8 @@ export interface ScheduleWorld {
    * undefined while it cannot list them, so a failed listing never fails a fire.
    */
   models(): Promise<readonly { ref: string }[] | undefined>;
+  /** The model a run or task of Vidar's own agent takes when its schedule names none; undefined when none is offered. */
+  defaultModel(): Promise<string | undefined>;
 }
 
 /** What a schedule can do; the service's run, chat and task managers. */
@@ -206,7 +208,8 @@ export class Scheduler {
    * What would make a fire fail before it does anything, each in words the owner can act on; starts
    * nothing. The engine is installed and available; Vidar's model layer (a Vidar run or task, a new chat
    * each time) has a `provider/model` it offers and an account of that provider, and a pinned account
-   * exists and matches; the folder exists; a chat target's chat exists.
+   * exists and matches; the folder exists; a chat target's chat exists. A Vidar run or task that names no
+   * model is checked with the one it would take (`ScheduleWorld.defaultModel`).
    */
   async preflight(schedule: Schedule): Promise<string[]> {
     const { target } = schedule;
@@ -220,13 +223,14 @@ export class Scheduler {
     if (target.kind === "chat" && target.chatId !== undefined) {
       if (!this.db.getChat(target.chatId)) problems.push("That chat no longer exists.");
     } else if (target.kind === "chat" || target.engine === "vidar") {
-      if (target.model === undefined)
+      const model = target.model ?? (target.kind === "chat" ? undefined : await this.world.defaultModel());
+      if (model === undefined)
         problems.push(
           target.kind === "chat"
             ? "Pick the chat to write to, or a model for a new chat each time."
-            : "Vidar's own agent needs a model.",
+            : "Vidar's own agent needs a model: add an account in Settings › Accounts.",
         );
-      else problems.push(...(await this.#modelProblems(target.model, target.accountId)));
+      else problems.push(...(await this.#modelProblems(model, target.accountId)));
     }
     const cwd = target.kind === "chat" && target.chatId !== undefined ? undefined : target.cwd;
     if (cwd !== undefined) {

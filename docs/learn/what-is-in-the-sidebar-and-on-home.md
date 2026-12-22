@@ -70,11 +70,17 @@ own, one chat per tab. Ctrl or ⌘ opens a new tab and Shift a pane to the right
 
 ## Home
 
-`waitingFor(workspace, update)` collects what waits for you, loudest first: approvals and questions of the
-runs and chats you may answer, bots whose goal is in review, held agent conversations, stopped bots, open
+`waitingFor(workspace, update, seen)` collects what waits for you, loudest first: approvals and questions of
+the runs and chats you may answer, bots whose goal is in review, held agent conversations, stopped bots, open
 incidents, boxes with faults, budgets past 80 %, a downloaded update. The rail's badge, the Home summary at
 the list's foot, the status bar and the window title count that list (`useWaitingCount`); so does the tab
 strip's sidebar button while the list is out of sight.
+
+A box's fault is the one thing in that list nothing in the app can end: the box reports it for as long as it
+holds. So a box waits only while it is online (an offline box's faults are its last words) and only with
+faults you have not marked: **Seen** on its card takes it out until the box reports another fault, the same
+one once more, or the same one begun again (`faultsSeen.ts`, kept on this device). The fault stays on the
+box's page and its face.
 
 Home draws it as cards in three lanes (`HomeCards`): **Waiting for you** (a conversation's asks gathered on
 one card, then the other kinds, each with its own buttons, which send the same requests the conversation

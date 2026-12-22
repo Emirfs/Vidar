@@ -141,6 +141,8 @@ export interface RunManagerOptions {
    * Vidar's ignore them.
    */
   controls?: (runId: string) => unknown;
+  /** The model a run of Vidar's own agent on this computer takes when its starter names none. */
+  defaultModel?: () => string | undefined;
 }
 
 const MODEL_REF = /^[^/\s]+\/\S+$/;
@@ -211,6 +213,7 @@ export class RunManager {
   readonly #releaseAfterMs: number;
   readonly #retryAfterMs: number;
   readonly #controls: (runId: string) => unknown;
+  readonly #defaultModel: () => string | undefined;
   /** Each run's last failure; null once known to have none (`#failureOf` reads older runs' back once). */
   readonly #failures = new Map<string, RunFailure | null>();
   /** Each run's latest main-agent usage; null when it reported none (`#contextOf`). */
@@ -233,6 +236,7 @@ export class RunManager {
     this.#releaseAfterMs = options.releaseAfterMs ?? RELEASE_AFTER_MS;
     this.#retryAfterMs = options.retryAfterMs ?? RETRY_AFTER_MS;
     this.#controls = options.controls ?? (() => undefined);
+    this.#defaultModel = options.defaultModel ?? (() => undefined);
   }
 
   start(params: RunParams): string {
@@ -256,8 +260,12 @@ export class RunManager {
       }
       cwd = resolveFolder(folder ?? this.homeDir);
     }
+    // Vidar's own agent with no model named takes the default one; another computer picks from its own.
+    const model =
+      params.model ??
+      (params.engine === "vidar" && params.machineId === undefined ? this.#defaultModel() : undefined);
     // Refused before a row exists: a run that can only fail would sit in the list as a dead conversation.
-    const refused = engine.refuse?.({ model: params.model });
+    const refused = engine.refuse?.({ model });
     if (refused !== undefined) throw new RequestError(refused);
 
     const now = new Date().toISOString();
@@ -269,8 +277,8 @@ export class RunManager {
       ...(params.machineId === undefined ? {} : { machineId: params.machineId }),
       title: params.prompt.trim().split("\n")[0]?.slice(0, 120) || "Untitled run",
       status: "starting",
-      model: params.model,
-      ...(params.model === undefined ? {} : { requestedModel: params.model }),
+      model,
+      ...(model === undefined ? {} : { requestedModel: model }),
       ...(params.accountId === undefined ? {} : { accountId: params.accountId }),
       createdAt: now,
       updatedAt: now,
@@ -283,7 +291,7 @@ export class RunManager {
       ...(params.unattended ? { unattended: true as const } : {}),
     };
     this.db.insertRun(row);
-    this.#load(row, engine, params.prompt, 0, params.model);
+    this.#load(row, engine, params.prompt, 0, model);
     return row.id;
   }
 

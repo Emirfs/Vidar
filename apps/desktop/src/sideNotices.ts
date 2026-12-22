@@ -1,7 +1,7 @@
 /**
  * What the sidebar's Home summary lists (`SideHome.tsx`): one line per thing that needs the owner, the
  * loudest first. A notice is what Home's "Waiting for you" lane holds (a conversation's approvals and
- * questions as one line, goals in review, held talks, stopped bots, incidents, box faults, budgets, a
+ * questions as one line, goals in review, held talks, stopped bots, incidents, unseen box faults, budgets, a
  * downloaded update) or an item of Health (errors before warnings). Agents at work and finished answers are
  * not notices: they never make the summary grow.
  */
@@ -55,7 +55,7 @@ function waitingNotice(item: Waiting, workspace: WorkspaceState): SideNotice {
       return wait(`incident:${item.incident.id}`, device?.label ?? t("Incident"), item.incident.title);
     }
     case "fault": {
-      const first = item.device.info?.faults?.[0];
+      const first = item.faults[0];
       return wait(`fault:${item.device.id}`, item.device.label, first ? faultTitle(first) : t("has a fault"));
     }
     case "budget":

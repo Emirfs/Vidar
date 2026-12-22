@@ -19,7 +19,7 @@ import {
 } from "@vidar/protocol";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { BotMore } from "./BotSetup.tsx";
-import { clockTime, distinctModels, formatSpan } from "./botWork.ts";
+import { clockTime, formatSpan } from "./botWork.ts";
 import {
   type CrewAsk,
   type CrewEdge,
@@ -36,6 +36,7 @@ import { GoalForm, GoalReview } from "./GoalCard.tsx";
 import { AskBody } from "./Home.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { ArrowUpIcon, CrewIcon, MoonIcon, PenIcon, SettingsIcon, SunIcon, TargetIcon } from "./icons.tsx";
+import { offeredModels } from "./offeredModels.ts";
 import { showPanelView } from "./panelViews.ts";
 import { type Request, useStore } from "./store.tsx";
 import { stopwatch, useAction, useNow } from "./ui.tsx";
@@ -550,7 +551,7 @@ function QuickSettings({ bot }: { bot: BotView }) {
         label={t("Model")}
         value={bot.model}
         busy={set.busy}
-        options={distinctModels(models, bot.model).map((m) => [m.ref, m.name] as const)}
+        options={offeredModels(models, bot.model).map((m) => [m.ref, m.name] as const)}
         // Another provider's model leaves this provider's account: back to the rotation.
         onChange={(model) =>
           void set.trigger({ model, ...(providerOf(model) !== provider ? { accountId: "" } : {}) })

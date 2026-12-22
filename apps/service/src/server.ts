@@ -26,6 +26,7 @@ import {
   ClientMessage,
   type ClientRequest,
   clientFrameProblem,
+  currentModels,
   DEFAULT_ENGINEERING_SETTINGS,
   DEFAULT_FIELD_SETTINGS,
   DEFAULT_INFRA_SETTINGS,
@@ -40,6 +41,7 @@ import {
   type MachineInfo,
   type MachineModel,
   MIN_CLIENT_PROTOCOL,
+  newestModel,
   OWNER_USER_ID,
   PROTOCOL_VERSION,
   type Preferences,
@@ -613,15 +615,36 @@ export function startService({
 
   /** The model list depends on accounts; recomputed (local servers are queried) only when accounts change. */
   let modelsCache: Promise<ServiceMessage> | undefined;
+  /** The models last listed, for what is decided without waiting (`defaultModel`). */
+  let knownModels: readonly { ref: string }[] = [];
   const modelsMessage = () => {
     modelsCache ??= llm
       .models()
-      .then((models): ServiceMessage => ({ type: "models", models }))
+      .then((models): ServiceMessage => {
+        knownModels = models;
+        return { type: "models", models };
+      })
       .catch((error: unknown): ServiceMessage => {
         console.error("Listing models failed:", error);
         return { type: "models", models: [] };
       });
     return modelsCache;
+  };
+  /**
+   * The model Vidar's own agent takes when none is named (a schedule or a task an agent made without one, a
+   * new device chat or bot): the newest version of the line the owner's latest chat runs on, else the first
+   * model offered (`model-lines.ts`). Undefined while no account offers a model.
+   */
+  const defaultModel = (): string | undefined => {
+    const last = db.listChats(1, OWNER_USER_ID)[0]?.model;
+    // Not listed yet (the service just started): the latest chat's model as it is.
+    if (knownModels.length === 0) return last;
+    return (last ? newestModel(knownModels, last) : undefined) ?? currentModels(knownModels)[0]?.ref;
+  };
+  /** The same once the models are listed; with nothing to go by, the accounts are asked again. */
+  const listedDefaultModel = async (): Promise<string | undefined> => {
+    await modelsMessage();
+    return defaultModel() ?? currentModels(await llm.models())[0]?.ref;
   };
   const accountsChanged = () => {
     modelsCache = undefined;
@@ -643,6 +666,8 @@ export function startService({
       })
       .catch((error: unknown) => console.warn("Refreshing models failed:", error));
   refreshModels();
+  // Listed once at start: a run that names no model is given one without waiting (`defaultModel`).
+  void modelsMessage();
   const modelRefresh = setInterval(refreshModels, MODEL_REFRESH_HOURS * 3_600_000);
 
   const send = (ws: ServerWebSocket<Connection>, message: ServiceMessage) => ws.send(JSON.stringify(message));
@@ -1252,7 +1277,7 @@ export function startService({
     homeDir,
     () => forwardByDefault,
     machines,
-    { ...runsOptions, controls: (runId) => runControls.controls(runId) },
+    { ...runsOptions, controls: (runId) => runControls.controls(runId), defaultModel },
   );
 
   /**
@@ -1357,10 +1382,9 @@ export function startService({
     // Its bot's chat is the device's chat (ADR 0032): the bot makes it with its own model and folder.
     const bot = text === undefined ? bots.botOfDevice(deviceId) : undefined;
     if (bot) return bots.chatOf(bot.id);
-    // Only the latest chat's model: its account was picked for that chat, and copying it would pin every
+    // Only the model: the latest chat's account was picked for that chat, and copying it would pin every
     // device chat to one account instead of the provider's rotation.
-    const latest = db.listChats(1, OWNER_USER_ID)[0];
-    const source = { model: latest?.model ?? (await llm.models())[0]?.ref, accountId: undefined };
+    const source = { model: await listedDefaultModel(), accountId: undefined };
     if (!source.model)
       throw new RequestError(
         "No model to use yet: add an account in Settings › Accounts, then open this chat again.",
@@ -1585,15 +1609,13 @@ export function startService({
     get bots() {
       return bots;
     },
-    // A new device bot takes its device chat's model, else the latest chat's, else the first one offered.
+    // A new device bot takes its device chat's model, else the default one (`defaultModel`).
     modelFor: async (deviceId) => {
       const device = espDevices.get(deviceId);
       const own = device?.chatId ? db.getChat(device.chatId) : undefined;
       if (own) return { model: own.model, ...(own.accountId ? { accountId: own.accountId } : {}) };
-      // Another chat's account was picked for that chat: the bot takes its model and the provider's rotation.
-      const latest = db.listChats(1, OWNER_USER_ID)[0];
-      if (latest) return { model: latest.model };
-      const model = (await llm.models())[0]?.ref;
+      // Another chat's account was picked for that chat: the bot takes the model and the provider's rotation.
+      const model = await listedDefaultModel();
       return model ? { model } : undefined;
     },
     changed: publishState,
@@ -2221,6 +2243,7 @@ export function startService({
       engines: () => engineCheck,
       models: () =>
         modelsMessage().then((m) => (m.type === "models" && m.models.length > 0 ? m.models : undefined)),
+      defaultModel: listedDefaultModel,
     },
   );
   const health = new Health({ db, accounts: () => llm.accounts(), changed: publishState });

@@ -1,4 +1,4 @@
-import type { EngineId } from "@vidar/protocol";
+import { currentModels, type EngineId, newestModel } from "@vidar/protocol";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   ControlPickers,
@@ -11,6 +11,7 @@ import {
 import { FolderInput, lastFolder, rememberFolder } from "./FolderInput.tsx";
 import { t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
+import { offeredModels } from "./offeredModels.ts";
 import { useStore } from "./store.tsx";
 import { MachinePicker, useAction } from "./ui.tsx";
 
@@ -33,7 +34,7 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
   const folderListId = useId();
   const [model, setModel] = useState(() => {
     const last = localStorage.getItem(LAST_MODEL_KEY);
-    return last && models.some((m) => m.ref === last) ? last : "";
+    return (last && newestModel(models, last)) || "";
   });
   const [accountId, setAccountId] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -47,7 +48,9 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
   // A second PC runs Vidar's engine with its own accounts: its models, when it says which.
   const machineModels = machine?.info?.models;
   const remoteModel = machineModels?.find((m) => m.ref === model.trim());
-  const listedModels = machine ? (machineModels ?? []) : models;
+  const listedModels = machine
+    ? currentModels(machineModels ?? [], model.trim())
+    : offeredModels(models, model.trim());
   const modelOk = machine
     ? machineModels
       ? remoteModel !== undefined

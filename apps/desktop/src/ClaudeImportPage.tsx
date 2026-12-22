@@ -12,6 +12,7 @@ import { takeClaudeExports, uploadExport } from "./claudeImport.ts";
 import { isClaudeExport } from "./dropRoute.ts";
 import { locale, plural, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
+import { offeredModels, startingModel } from "./offeredModels.ts";
 import { useStore } from "./store.tsx";
 
 /** What a chat imported with no account set up yet is continued with; the composer can change it. */
@@ -34,7 +35,7 @@ export function ClaudeImportPage() {
   const [step, setStep] = useState<Step>({ kind: "idle" });
   const [model, setModel] = useState(() => {
     const last = localStorage.getItem(LAST_CHAT_MODEL_KEY);
-    return last && models.some((m) => m.ref === last) ? last : (models[0]?.ref ?? FALLBACK_MODEL);
+    return startingModel(models, last) ?? FALLBACK_MODEL;
   });
   const [projects, setProjects] = useState(true);
   const [query, setQuery] = useState("");
@@ -42,7 +43,8 @@ export function ClaudeImportPage() {
 
   // Models arrive after the page may have opened: take the first one then.
   useEffect(() => {
-    if (model === FALLBACK_MODEL && models[0]) setModel(models[0].ref);
+    const first = startingModel(models, undefined);
+    if (model === FALLBACK_MODEL && first) setModel(first);
   }, [model, models]);
 
   const read = useCallback(
@@ -138,7 +140,7 @@ export function ClaudeImportPage() {
                 <span className="field-label">{t("Go on with")}</span>
                 <select value={model} onChange={(event) => setModel(event.target.value)}>
                   {!models.some((m) => m.ref === model) && <option value={model}>{model}</option>}
-                  {models.map((m) => (
+                  {offeredModels(models, model).map((m) => (
                     <option key={m.ref} value={m.ref}>
                       {m.name}
                     </option>
@@ -324,7 +326,7 @@ function ClaudeCodeImport({ model, setModel }: { model: string; setModel: (model
                 <span className="field-label">{t("Go on with")}</span>
                 <select value={model} disabled={busy} onChange={(event) => setModel(event.target.value)}>
                   {!models.some((m) => m.ref === model) && <option value={model}>{model}</option>}
-                  {models.map((m) => (
+                  {offeredModels(models, model).map((m) => (
                     <option key={m.ref} value={m.ref}>
                       {m.name}
                     </option>

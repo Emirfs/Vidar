@@ -1,6 +1,7 @@
 import type { MemoryExcerpt, MemoryRoute } from "@vidar/protocol";
 import { useId, useState } from "react";
 import { t } from "./i18n.tsx";
+import { offeredModels } from "./offeredModels.ts";
 import { useStore } from "./store.tsx";
 
 export function MemorySelection({
@@ -85,7 +86,7 @@ export function MemorySelection({
               onChange={(e) => setModel(e.target.value)}
             />
             <datalist id={id}>
-              {models
+              {offeredModels(models, model.trim())
                 .filter((m) => m.provider === selected?.provider)
                 .map((m) => (
                   <option key={m.ref} value={m.ref} />

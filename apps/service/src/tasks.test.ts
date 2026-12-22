@@ -110,15 +110,11 @@ test("starting a task runs its engine in its folder, and the end of the turn put
   client.close();
 });
 
-test("Vidar's engine needs a model, and a turn's checkpoints become the item's changed files", async () => {
+test("a turn's checkpoints become the item's changed files", async () => {
   const client = await connect(service.port);
   client.send(hello);
-  const task: Task = { ...fixLogin, engine: "vidar" };
-  expect(await client.request({ type: "task_set", task })).toMatchObject({
-    ok: false,
-    error: expect.stringContaining("needs a model"),
-  });
-  await client.request({ type: "task_set", task: { ...task, model: "fake/echo-1" } });
+  const task: Task = { ...fixLogin, engine: "vidar", model: "fake/echo-1" };
+  await client.request({ type: "task_set", task });
   const runId = (await client.request({ type: "task_start", taskId: "t1" })).createdId;
   await client.next("state", (s) => s.state.runs[0]?.pendingQuestions.length === 1);
   await client.request({ type: "run_reply_question", runId, questionId: "q1", answer: "A" });

@@ -219,8 +219,8 @@ const MODEL_REF = /^[^/\s]+\/\S+$/;
 function modelProblem(model: string): string | undefined {
   if (MODEL_REF.test(model)) return undefined;
   return model === ""
-    ? "The Vidar engine needs a model: pick one as provider/model, e.g. anthropic/claude-sonnet-4-5."
-    : `"${model}" is not a model reference; use provider/model, e.g. anthropic/claude-sonnet-4-5.`;
+    ? "The Vidar engine needs a model: add an account in Settings › Accounts, or name one as provider/model."
+    : `"${model}" is not a model reference; use provider/model, as the model list shows them.`;
 }
 
 /** Archiving old tool results is enough when it brings the prompt under this share of the threshold. */

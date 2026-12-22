@@ -18,7 +18,8 @@ way while all is well and grows when something needs you.
 `sideNotices(workspace, waiting)` in `sideNotices.ts` builds the list from two sources:
 
 1. Everything in Home's Waiting for you lane, which `waitingFor` in `Home.tsx` collects: approvals and
-   questions, goals in review, held agent conversations, stopped bots, open incidents, box faults, budgets
+   questions, goals in review, held agent conversations, stopped bots, open incidents, an online box's
+   faults not marked seen, budgets
    and a downloaded update. A conversation with several asks is one line, its first ask: each notice has a
    key (`chat:<id>`, `goal:<bot>`, `budget:<id>`) and a key is listed once.
 2. Every Health item (`WorkspaceState.health`), errors before warnings.
