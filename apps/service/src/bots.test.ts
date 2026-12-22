@@ -7,6 +7,7 @@ import { MAX_ATTEMPTS, retryDelay } from "./agent-waker.ts";
 import { BotManager, LESSONS_IN_PROMPT } from "./bots.ts";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { NewInboxItem } from "./inbox.ts";
+import type { CheckResult, RunCheck } from "./wake-check.ts";
 
 let dir: string;
 let db: ServiceDatabase;
@@ -58,7 +59,7 @@ beforeEach(() => {
 });
 
 /** A bot manager over the test's fakes; `extra` sets the turn gate and the retry wait. */
-function makeBots(extra: { maxTurns?: number; retryBaseMs?: number } = {}): BotManager {
+function makeBots(extra: { maxTurns?: number; retryBaseMs?: number; runCheck?: RunCheck } = {}): BotManager {
   return new BotManager({
     ...extra,
     db,
@@ -144,6 +145,72 @@ test("a new bot starts off, in its own folder, with its own chat", () => {
       model: "fake/echo-1",
     }),
   ).toThrow("@support is taken");
+});
+
+test("a bot with a check command is woken only when the command prints something new", async () => {
+  const results: CheckResult[] = [
+    { quiet: true, failed: false, text: "NONE" },
+    { quiet: false, failed: false, text: 'NEW 1\n{"key":"pr:acme/firmware#2@abc"}' },
+    { quiet: false, failed: true, text: "The check command ended with exit code 1.\ngh: not logged in" },
+    { quiet: false, failed: true, text: "The check command ended with exit code 1.\ngh: not logged in" },
+    { quiet: true, failed: false, text: "" },
+  ];
+  const ran: string[] = [];
+  bots.stop();
+  bots = makeBots({
+    runCheck: async (check, cwd) => {
+      ran.push(`${check.command} in ${cwd}`);
+      return results.shift() as CheckResult;
+    },
+  });
+  bots.start();
+  const id = bots.create({
+    name: "Reviewer",
+    handle: "reviewer",
+    role: "custom",
+    job: "Review pull requests.",
+    instructions: "",
+    model: "fake/echo-1",
+  });
+  expect(() => bots.set({ botId: id, check: { command: "python check.py", quiet: "(" } })).toThrow(
+    "not a regular expression",
+  );
+  bots.set({ botId: id, check: { command: "python check.py", quiet: "^NONE" } });
+  const { chatId, workspace } = bots.view(id);
+
+  // Off: its check command does not even run.
+  await bots.check(id);
+  expect(ran).toEqual([]);
+
+  bots.set({ botId: id, enabled: true });
+  await bots.check(id);
+  expect(ran).toEqual([`python check.py in ${workspace}`]);
+  expect(sent).toEqual([]);
+  expect(bots.view(id).quietAt).toBeDefined();
+
+  await bots.check(id);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.text).toContain("[Periodic check] Your check command found something.");
+  expect(sent[0]?.text).toContain('Its check (`python check.py`) printed:\nNEW 1\n{"key"');
+  endTurn(chatId as string);
+  await flush();
+
+  // A failing command wakes it with the failure, once for the same failure in a row.
+  await bots.check(id);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.text).toContain("gh: not logged in");
+  endTurn(chatId as string);
+  await flush();
+  await bots.check(id);
+  await bots.check(id);
+  expect(ran).toHaveLength(5);
+  expect(sent).toHaveLength(2);
+
+  // Without a command every periodic check wakes it, as before.
+  bots.set({ botId: id, check: null });
+  await bots.check(id);
+  expect(sent).toHaveLength(3);
+  expect(sent[2]?.text).toContain("[Periodic check] Look over your job");
 });
 
 test("the field operations team is a lead with four bots that report to it, all off", () => {

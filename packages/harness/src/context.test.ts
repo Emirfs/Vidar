@@ -99,11 +99,12 @@ test("in YOLO the reminder tells the agent to go on without asking; otherwise to
   expect(supervised).toContain("wait for the user's approval");
   expect(supervised).toContain("ask with the ask tool before you build, instead of guessing");
   expect(supervised).not.toContain("Ask rarely");
-  // The gates' rules reach every agent (ADR 0041): one step per place, a check per step, proof for done.
+  // The plan's rules reach every agent: one step per place, done only after checking; proof is a gate's ask.
   for (const prompt of [chatPrompt, systemPrompt]) {
     const text = prompt({ rules: [], skills: [] });
     expect(text).toContain("gets one step per place you found");
-    expect(text).toContain("Mark it done only with proof");
+    expect(text).toContain("Mark a step done only when it is finished and you checked it");
+    expect(text).not.toContain("proof");
     // The prompt holds nothing that changes during a conversation (ADR 0062).
     expect(text).not.toContain("Working directory:");
     expect(text).not.toContain("Today's date");

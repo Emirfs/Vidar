@@ -98,15 +98,18 @@ const ENGINE_HINT: Record<EngineId, string> = {
 const MODELS_SHOWN = 20;
 const APPROVAL_RANK: Record<ApprovalMode, number> = { plan: 0, "always-ask": 1, write: 2, yolo: 3 };
 
-/** The approval mode a handed-over task gets: the one asked for, never looser than the asking turn's. */
+/**
+ * The approval mode a handed-over task gets: the asking turn's, or a stricter one asked for; never looser.
+ * A task handed over in YOLO does not stop to ask about every change.
+ */
 export function cappedApprovals(
   asked: ApprovalMode | undefined,
   session: ApprovalMode | undefined,
 ): ApprovalMode {
   const own = session ?? "always-ask";
-  const wanted = asked ?? "always-ask";
   // A plan-mode turn changes nothing itself; its tasks would only ask, so they ask.
   const ceiling: ApprovalMode = own === "plan" ? "always-ask" : own;
+  const wanted = asked ?? ceiling;
   return APPROVAL_RANK[wanted] <= APPROVAL_RANK[ceiling] ? wanted : ceiling;
 }
 
@@ -327,7 +330,7 @@ export function peerTools(access: PeerAccess): HarnessTool[] {
           approvals: {
             type: "string",
             enum: ["always-ask", "write", "yolo", "plan"],
-            description: "Its approval mode; never looser than this turn's (capped). Default always-ask.",
+            description: "Its approval mode; never looser than this turn's (capped). Default: this turn's.",
           },
           thinking: { type: "string", enum: ["low", "medium", "high"], description: "vidar only." },
         },

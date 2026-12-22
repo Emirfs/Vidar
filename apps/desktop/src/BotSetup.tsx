@@ -321,6 +321,8 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
       accountId: bot.accountId ?? "",
       leadId: bot.leadId ?? "",
       interval: bot.intervalMinutes ? String(bot.intervalMinutes) : "",
+      checkCommand: bot.check?.command ?? "",
+      checkQuiet: bot.check?.quiet ?? "",
       workspace: bot.workspace,
       mail: [...(bot.mailAccounts ?? [])].sort(),
       githubRepos: [...(bot.github?.repositories ?? [])].sort(),
@@ -374,6 +376,17 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
           }
         : {}),
       intervalMinutes: Number.isFinite(minutes) && minutes > 0 ? minutes : null,
+      ...(form.checkCommand.trim() !== (bot.check?.command ?? "") ||
+      form.checkQuiet.trim() !== (bot.check?.quiet ?? "")
+        ? {
+            check: form.checkCommand.trim()
+              ? {
+                  command: form.checkCommand.trim(),
+                  ...(form.checkQuiet.trim() ? { quiet: form.checkQuiet.trim() } : {}),
+                }
+              : null,
+          }
+        : {}),
     });
   });
   const changed = JSON.stringify(form) !== JSON.stringify(initial);
@@ -442,6 +455,38 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
           onChange={(e) => setForm({ ...form, interval: e.target.value })}
         />
       </label>
+      <label className="field bots-form-wide">
+        <span className="field-label">{t("Before each look, run this command (empty: none)")}</span>
+        <input
+          value={form.checkCommand}
+          spellCheck={false}
+          placeholder="python check.py"
+          onChange={(e) => setForm({ ...form, checkCommand: e.target.value })}
+        />
+        <span className="field-hint">
+          {t(
+            "Vidar runs it in the bot's folder. The bot is woken only when it prints something new, with what it printed; no model is called to find that nothing changed.",
+          )}
+          {bot.quietAt &&
+            ` ${t("Last found nothing new at {time}.", {
+              time: new Date(bot.quietAt).toLocaleTimeString(locale()),
+            })}`}
+        </span>
+      </label>
+      {form.checkCommand.trim() !== "" && (
+        <label className="field bots-form-wide">
+          <span className="field-label">
+            {t("Nothing new when the output matches (regular expression, optional)")}
+          </span>
+          <input
+            value={form.checkQuiet}
+            spellCheck={false}
+            placeholder="^(NONE|OK)"
+            onChange={(e) => setForm({ ...form, checkQuiet: e.target.value })}
+          />
+          <span className="field-hint">{t("Empty output always means nothing new.")}</span>
+        </label>
+      )}
       <label className="field bots-form-wide">
         <span className="field-label">{t("Folder it works in")}</span>
         <input value={form.workspace} onChange={(e) => setForm({ ...form, workspace: e.target.value })} />

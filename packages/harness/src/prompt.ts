@@ -70,7 +70,7 @@ const LOOP_RULES = [
   "- When the user asks for several things, each gets its own step, including what they send while you work; never drop one silently: a step you will not do now is marked dropped, with the reason in your answer. Done means every requested behaviour works end to end: narrow the scope only with the user's approval, and say in your answer what is left and why.",
   "- Keep small work inline. Split substantial work into distinct assignments in one task call. Give each helper its scope and expected evidence, not the whole conversation. Set tools to the smallest useful list (include skill for specialized workflows). Use dependsOn only for actual prerequisites; request concise findings, not repeated logs.",
   '- Before you change code, read the code around it and find every place the request reaches (other screens, the phone, the service, bots, the Turkish text): a broad ask ("everywhere", "on the phone too") gets one step per place you found.',
-  "- Every step names its surfaces and a check: how it will be shown to work. Mark it done only with proof: a test's result, a picture at the width (ui_responsive for desktop and phone steps), a file and line, the user's words. A step you built but could not check is untried, with the reason; never call it done.",
+  "- Mark a step done only when it is finished and you checked it the way the work allows: a test's result, a command's output, the page itself. A step you built but could not check is untried, with the reason; never call it done.",
   "- In a long session, earlier messages may be replaced by a summary. Trust it, and read files again when you need their exact content.",
 ];
 
@@ -79,7 +79,7 @@ function autonomyRules(mode: ApprovalMode): string[] {
   if (mode === "plan")
     return [
       "- The user chose plan mode: nothing that changes files, runs commands or acts outside this computer runs in this turn; such calls are refused. The user approves your plan before anything changes.",
-      "- Research first: read the code the request touches and find every place it reaches. Then write the whole plan with the todo tool, each step with its surfaces and a check, ask with the ask tool what only the user can decide, and end your turn with a short summary of the plan and anything you are unsure of.",
+      "- Research first: read the code the request touches and find every place it reaches. Then write the whole plan with the todo tool, ask with the ask tool what only the user can decide, and end your turn with a short summary of the plan and anything you are unsure of.",
     ];
   return mode === "yolo"
     ? [
@@ -92,6 +92,10 @@ function autonomyRules(mode: ApprovalMode): string[] {
       ];
 }
 
+/** What the system prompt says about the memory tool; an agent outside the loop is told the same (`served.ts`). */
+export const MEMORY_RULE =
+  "- The memory tool keeps facts across sessions: recall when earlier sessions may know something useful, retain lasting facts (the user's preferences, project conventions) they should not have to repeat, forget what turned out wrong.";
+
 /** Rules for the F10 tools in the tool list, each only when the agent has that tool this turn. */
 const FEATURE_RULES: Record<string, string> = {
   cd: "- When the work is in another project or folder, move there with the cd tool and go on; never ask the user to open or pick a folder for you.",
@@ -99,8 +103,7 @@ const FEATURE_RULES: Record<string, string> = {
     "- Keep what you must not lose in this session (the user's goal and preferences, decisions, key paths) in your notes with the notes tool. They survive summaries and rewinds; keep them short and current.",
   context_get:
     "- A part of the conversation named ctx:<id> was archived to save context, word for word; context_get brings it back when you need its details.",
-  memory:
-    "- The memory tool keeps facts across sessions: recall when earlier sessions may know something useful, retain lasting facts (the user's preferences, project conventions) they should not have to repeat, forget what turned out wrong.",
+  memory: MEMORY_RULE,
 };
 
 /**
@@ -258,8 +261,9 @@ export function helperPrompt(context: PromptContext, access: "read" | "write"): 
     "",
     ...TOOL_RULES,
     access === "write"
-      ? "- You may change files when the task asks for it; every change waits for the user's approval."
+      ? "- You may change files when the task asks for it. In some approval modes a change waits for the user's approval; a denied call comes back with the reason."
       : "- You can only read and search; you cannot change files or run commands.",
+    "- Nobody answers questions while you work: ask none. When something is open, pick the most reasonable option and go on; say in your answer what you chose and what is still open.",
     "- A <system-reminder> in front of your task gives your name, the working directory and today's date, and the only tools your task allows when it limits them: a call to any other is refused.",
     "- Work on your task only, then end with one answer for the main agent: your findings with file paths and line numbers, or what you changed. That answer is all the main agent sees. If evidence is missing, say so; use the answer format the task asks for.",
     "- Keep that answer short (well under 8000 characters): findings, not logs or whole files. Read outlines and ranges, not whole files, and stop once you can answer.",

@@ -1,6 +1,6 @@
 /**
- * The owner's gate settings for Vidar's agent (ADR 0041, `@vidar/harness` `gates.ts`): every gate on until
- * the owner turns one off. Kept as a `ui_state` value; every chat and run reads them at each check, so a
+ * The owner's gate settings for Vidar's agent (ADR 0041, `@vidar/harness` `gates.ts`): `DEFAULT_GATES` until
+ * the owner changes one. Kept as a `ui_state` value; every chat and run reads them at each check, so a
  * change applies at once without a restart.
  */
 import { DEFAULT_GATES, type GateSettings } from "@vidar/harness";

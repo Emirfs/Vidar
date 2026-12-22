@@ -8,6 +8,7 @@
  * for approval as the approval mode says; a deletion or a message to other people waits in every mode; and
  * secrets, sign-ins, pairing, team membership, remote access and what needs a window are never sent.
  */
+import type { ApprovalMode } from "@vidar/protocol";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, optionalString, stringArg } from "./tools.ts";
 
@@ -25,8 +26,15 @@ export interface VidarControl {
   kindOf(request: Record<string, unknown>): { kind: ControlKind; reason?: string };
   /** Checks the request against the protocol; a message for the model when it does not fit. */
   check(request: Record<string, unknown>): string | undefined;
-  /** Sends it as the owner; resolves with what the service answered, as text for the model. */
-  send(request: Record<string, unknown>, signal: AbortSignal): Promise<string>;
+  /**
+   * Sends it as the owner; resolves with what the service answered, as text for the model. `approvals`: the
+   * approval mode of the turn that sends it, which a conversation the request starts works in.
+   */
+  send(
+    request: Record<string, unknown>,
+    signal: AbortSignal,
+    approvals: ApprovalMode | undefined,
+  ): Promise<string>;
 }
 
 /** Longest answer handed to the model at once; `offset` pages through the rest of a state section. */
@@ -44,7 +52,7 @@ function page(text: string, offset: number): string {
 export const VIDAR_RULES: readonly string[] = [
   "The vidar_* tools are the Vidar app itself, in the user's name: vidar_read shows its state (chats, runs, tasks, schedules, inbox, spend, accounts, memory, designs…), vidar_catalog lists what you can ask the app to do and each request's fields, vidar_do sends one request exactly as a window would.",
   'When the user wants work done in a folder on this computer (code, files, a build), start Vidar\'s agent there with vidar_do {"type":"run_start","engine":"vidar","cwd":…,"prompt":…} and a prompt that carries everything it needs from this conversation; ask for the folder if it is not clear. Then say that it runs and where to find it.',
-  "Reads run unasked; changes wait for the user's approval as their approval mode says; deletions and messages to other people always ask. Secrets, sign-ins, pairing devices or phones, team membership and remote access are never done through these tools: tell the user where in the app to do it.",
+  "Reads run unasked; changes wait for the user's approval as their approval mode says; deletions and messages to other people always ask. A run or chat you start works in this turn's approval mode unless its controls name another. Secrets, sign-ins, pairing devices or phones, team membership and remote access are never done through these tools: tell the user where in the app to do it.",
 ];
 
 export function vidarControlTools(control: VidarControl): HarnessTool[] {
@@ -124,7 +132,7 @@ export function vidarControlTools(control: VidarControl): HarnessTool[] {
       },
     },
     tier: "exec",
-    async prepare(args, { signal }) {
+    async prepare(args, { signal, approvals }) {
       const raw = args.request;
       if (typeof raw !== "object" || raw === null || Array.isArray(raw))
         throw new ToolError("request must be an object with a type.");
@@ -142,7 +150,7 @@ export function vidarControlTools(control: VidarControl): HarnessTool[] {
         ...(kind === "ask" ? { alwaysAsk: true } : {}),
         run: async () => {
           try {
-            return { ok: true, output: page(await control.send(request, signal), 0) };
+            return { ok: true, output: page(await control.send(request, signal, approvals), 0) };
           } catch (error) {
             throw new ToolError(error instanceof Error ? error.message : String(error));
           }

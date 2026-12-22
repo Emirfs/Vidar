@@ -25,7 +25,8 @@ export interface PlanReminderSettings {
   firstPlan: boolean;
 }
 
-export const DEFAULT_PLAN_REMINDERS: PlanReminderSettings = { enabled: true, max: 3, firstPlan: true };
+/** As omp's todo tracker starts: reminders and nudges on, a first plan only when the owner asks for one. */
+export const DEFAULT_PLAN_REMINDERS: PlanReminderSettings = { enabled: true, max: 3, firstPlan: false };
 export const PLAN_REMINDERS_MAX = 5;
 
 /**
@@ -145,27 +146,39 @@ export class PlanGuard {
   /**
    * The instruction that makes the first message of a conversation start with a plan, or undefined: only with
    * `firstPlan`, before any earlier user message, while the plan is empty, and not for a plain question or
-   * exclamation.
+   * exclamation. `checks`: the gate that refuses a step without a check is on, so the plan is asked for them.
    */
-  firstPlan(text: string, firstMessage: boolean, items: readonly TodoItem[]): string | undefined {
+  firstPlan(
+    text: string,
+    firstMessage: boolean,
+    items: readonly TodoItem[],
+    checks: boolean,
+  ): string | undefined {
     const settings = this.#settings();
     if (!settings.enabled || !settings.firstPlan || !firstMessage || items.length > 0) return undefined;
     const trimmed = text.trimEnd();
     if (trimmed === "" || trimmed.endsWith("?") || trimmed.endsWith("!")) return undefined;
-    return FIRST_PLAN;
+    return checks ? FIRST_PLAN_CHECKED : FIRST_PLAN;
   }
 }
 
+const firstPlan = (step: string): string =>
+  [
+    "<system-reminder>",
+    "Before substantive work, set a plan.",
+    "You MUST call todo first in this turn, with items that cover the entire request, from investigation through implementation and verification, not just the next step.",
+    "Give every separate thing the user asked for its own step, so that none of them is lost.",
+    step,
+    "After todo succeeds, continue the request in the same turn. Call todo again only when the state of a step changes.",
+    "</system-reminder>",
+  ].join("\n");
+
 /** Makes the first model call of a conversation set the plan. */
-export const FIRST_PLAN = [
-  "<system-reminder>",
-  "Before substantive work, set a plan.",
-  "You MUST call todo first in this turn, with items that cover the entire request, from investigation through implementation and verification, not just the next step.",
-  "Give every separate thing the user asked for its own step, so that none of them is lost.",
+export const FIRST_PLAN = firstPlan("Each step is a concise, specific label of 5-10 words.");
+/** The same with the checks gate on: a step without a check would be refused. */
+export const FIRST_PLAN_CHECKED = firstPlan(
   "Each step is a concise, specific label of 5-10 words, with its surfaces (desktop, phone, service, bot, device, text, docs) and a check: how it will be shown to work.",
-  "After todo succeeds, continue the request in the same turn. Call todo again only when the state of a step changes.",
-  "</system-reminder>",
-].join("\n");
+);
 
 /** Added to a message the user sent while the agent worked. */
 export const STEER_TO_PLAN =

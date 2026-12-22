@@ -254,18 +254,14 @@ export class AgentWaker {
   }
 
   /**
-   * A periodic wake every `minutes` (undefined: none) with `trigger` and `text`; the first after `firstMs`
-   * when given (a pace kept across restarts), else after one interval.
+   * The agent's periodic check: `check` is called every `minutes` (undefined: never); the first time after
+   * `firstMs` when given (a pace kept across restarts), else after one interval.
    */
-  every(id: string, minutes: number | undefined, trigger: WakeTrigger, text: string, firstMs?: number): void {
+  every(id: string, minutes: number | undefined, check: () => void, firstMs?: number): void {
     clearInterval(this.#intervals.get(id));
     this.#intervals.delete(id);
     if (minutes === undefined || !this.deps.target(id)?.enabled) return;
-    const repeat = () =>
-      this.#intervals.set(
-        id,
-        setInterval(() => void this.wake(id, trigger, text), minutes * 60_000),
-      );
+    const repeat = () => this.#intervals.set(id, setInterval(check, minutes * 60_000));
     if (firstMs === undefined) {
       repeat();
       return;
@@ -274,10 +270,56 @@ export class AgentWaker {
     this.#intervals.set(
       id,
       setTimeout(() => {
-        void this.wake(id, trigger, text);
+        check();
         repeat();
       }, firstMs) as unknown as ReturnType<typeof setInterval>,
     );
+  }
+
+  /**
+   * Whether a wake of the agent's own initiative would go out now: it is on and not paused, and nothing
+   * holds its slow triggers (an offline board, an error being retried, its hours, a nearly spent plan
+   * window). Asked before work that is only worth doing when the wake follows (a wake check's command).
+   */
+  async passes(id: string, trigger: WakeTrigger): Promise<boolean> {
+    const target = this.deps.target(id);
+    if (!target?.enabled || target.paused) return false;
+    return (await this.#pass(id, trigger, target, false)) !== undefined;
+  }
+
+  /**
+   * The gates of a slow trigger; the agent's chat when the wake may go on. A goal step that is held is
+   * scheduled again for when the hold ends.
+   */
+  async #pass(
+    id: string,
+    trigger: WakeTrigger,
+    target: WakeTarget,
+    force: boolean,
+  ): Promise<string | undefined> {
+    const chatId = await this.deps.chatOf(id);
+    if (!this.deps.slow.has(trigger)) return chatId;
+    if (target.unreachable) {
+      this.deps.changed();
+      return undefined;
+    }
+    // Its own initiative waits out an error that is being retried: the retry goes on with the goal.
+    if (!force && this.#retrying(id)) return undefined;
+    const rest = force ? undefined : this.deps.restUntil?.(id);
+    if (rest !== undefined) {
+      if (trigger === "goal") this.scheduleGoal(id, rest - this.#now());
+      this.deps.changed();
+      return undefined;
+    }
+    const until = this.#slowUntil(chatId);
+    if (until !== undefined) {
+      this.#slowed.set(id, until);
+      if (trigger === "goal") this.scheduleGoal(id, until - this.#now() + 60_000);
+      this.deps.changed();
+      return undefined;
+    }
+    this.#slowed.delete(id);
+    return chatId;
   }
 
   /**
@@ -302,29 +344,8 @@ export class AgentWaker {
       this.deps.changed();
       return;
     }
-    const chatId = await this.deps.chatOf(id);
-    if (this.deps.slow.has(trigger)) {
-      if (target.unreachable) {
-        this.deps.changed();
-        return;
-      }
-      // Its own initiative waits out an error that is being retried: the retry goes on with the goal.
-      if (!force && this.#retrying(id)) return;
-      const rest = force ? undefined : this.deps.restUntil?.(id);
-      if (rest !== undefined) {
-        if (trigger === "goal") this.scheduleGoal(id, rest - this.#now());
-        this.deps.changed();
-        return;
-      }
-      const until = this.#slowUntil(chatId);
-      if (until !== undefined) {
-        this.#slowed.set(id, until);
-        if (trigger === "goal") this.scheduleGoal(id, until - this.#now() + 60_000);
-        this.deps.changed();
-        return;
-      }
-      this.#slowed.delete(id);
-    }
+    const chatId = await this.#pass(id, trigger, target, force);
+    if (chatId === undefined) return;
     const line = `[${this.deps.title(trigger)}] ${text}`;
     const pending = this.#pending.get(id);
     if (pending) {

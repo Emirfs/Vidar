@@ -147,3 +147,23 @@ ADR brings that idea to every turn of Vidar's agent. The rules move out of the p
   Vidar, so that it can turn `untried` into proof.
 - **Learn notes:** "How does the agent move through its gates?" and "Why did the agent mark a step not
   tried?".
+
+## Amendment (2026-12-22): the plan starts as omp's does
+
+The owner's chats of 15–22 December showed what the gates cost. The completion review found nothing in 49
+of 61 runs, each a model call more. The read-first gate refused 101 of 1,107 `edit` and `write` calls. A
+plan step without a check, or a `done` without proof, was refused and written again. The owner's words for it:
+the plan is reviewed all the time. omp, whose todo tracker the plan reminders come from, asks none of
+this: its plan is the agent's own list, kept honest by the stop reminder and the mid-run nudge, and a
+second model (its advisor) reviews only when the owner turns it on.
+
+- **§6 Defaults** now reads: reading before a change is on; checks, proof and the completion review are
+  off until the owner turns them on in Settings. The forced first plan (plan reminders) is off the same
+  way. Stop reminders and nudges stay on.
+- **The prompt** no longer asks every step for surfaces, a check and proof. It says: mark a step done only
+  when it is finished and checked the way the work allows; a step that could not be checked is `untried`.
+  The `todo` tool calls check and proof optional and says a refused change names what is missing, so a
+  gate the owner turned on still teaches the model in one refusal. The first-plan instruction asks for
+  surfaces and checks only while the checks gate is on.
+- **Plan mode** writes the plan without asking each step for surfaces and a check.
+- Nothing is removed: every gate works as §1–§5 describe once it is on.

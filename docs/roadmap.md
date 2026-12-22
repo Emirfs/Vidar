@@ -1344,6 +1344,8 @@ before it is built and checked in the installed app. No new pages are added duri
 4. The harness: Vidar's own engine stays and takes omp's useful ideas in its own way (MCP client, eval,
    forking a session). The omp engine gets Vidar's approval mode, live text, its questions and Vidar's tools
    through host tools.
+   On hold since 2026-12-22 (ADR 0067): the own engine gets no new features until step 4b's test says it
+   stays. What is listed below as built stays built; what is not built waits.
    The loop's own steps, each its own pull request, each shown on the eval set before it is called lossless:
    - step timing on the events (`timingOf`) and the eval set with an A/B runner (`bun run eval`);
    - the summary prepared in the background before the threshold, and `context_get` for helpers;
@@ -1381,6 +1383,27 @@ before it is built and checked in the installed app. No new pages are added duri
    without a self-check when it passes; cancelling one tool call; reads started from the stream and eager
    tool input. Demo pending: the ledger's cache reads and rewrites on the installed app, a week before and
    after.
+   The plan and approvals as omp has them (2026-12-22): reminders and nudges stay; the forced first plan
+   and the check, proof and review gates are off until the owner turns them on (ADR 0041, amended). A run
+   or chat an agent starts with `vidar_do`, and a task it hands to another computer, works in the approval
+   mode of the turn that started it; a helper is told to ask nothing. Demo pending: on the installed app, a
+   YOLO chat starts a run that changes a file without an approval card.
+4b. Vidar's own work under any engine (ADR 0067), ahead of the rest of step 4 at the owner's request:
+   - ✓ wake checks: a bot's periodic check and a schedule's timed fire run a command first and call a model
+     only when it prints something new (protocol 124);
+   - ✓ a board that repeats `online`, `offline` or the same fault wakes its bot once, then after an hour,
+     two, four… while it keeps coming;
+   - ✓ Vidar's own tools (boards, other agents, memory, Jira, a bot's cards) as an MCP server on the
+     loopback address, `/mcp` and `/mcp/as/<handle>`;
+   - the engine test: a device bot's analysis round and a firmware update of the test board on Vidar's
+     engine, Claude Code and omp, compared by result and by cost. An outside engine that does at least as
+     well takes the bots and new chats, and the own loop and model layer are deleted after; otherwise the
+     own engine stays and step 4 goes on.
+   Shown on the owner's running service on 2026-12-22: the watcher bot's script, set as the reviewer bot's
+   check, found nothing new and no model was called (`quietAt`), and the watcher was turned off; `/mcp`
+   listed his four boards to a plain HTTP client and gave a device bot's address its own tools. Demo
+   pending: a week of the reviewer's and the flapping board's wake counts before and after; a Claude Code or
+   omp session outside Vidar recalling a memory card and reading a board through `/mcp`.
 5. Ideas from Tern:
    - the phone stays quiet while the owner is at the computer, and approvals can be answered from the
      lock screen;

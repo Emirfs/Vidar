@@ -8,6 +8,7 @@ import { z } from "zod";
 import { FailureClass } from "./failures.ts";
 import { BotGithub } from "./github.ts";
 import { WakeTrigger } from "./runs.ts";
+import { WakeCheck } from "./wake-check.ts";
 
 /**
  * lead: takes any work, hands it on, follows up, reports · technician: field boxes and the systems they
@@ -123,6 +124,11 @@ export const Bot = z.object({
   deviceId: z.string().optional(),
   /** Its periodic check, in minutes; none when omitted. */
   intervalMinutes: z.number().int().min(1).max(10_080).optional(),
+  /**
+   * The command its periodic check runs first: the bot is woken only when it prints something new, with
+   * what it printed. Without one every periodic check wakes it.
+   */
+  check: WakeCheck.optional(),
   goal: z.string().optional(),
   goalState: GoalState.optional(),
   /** What must be true for the goal to be done (ADR 0038); none: the goal itself is the one criterion. */
@@ -227,6 +233,8 @@ export const BotView = Bot.extend({
   waitUntil: z.iso.datetime().optional(),
   lastWakeAt: z.iso.datetime().optional(),
   lastTrigger: WakeTrigger.optional(),
+  /** When its check command last found nothing new, so it was not woken. */
+  quietAt: z.iso.datetime().optional(),
   /** Wakes waiting for its turn to end. */
   pending: z.number().int().nonnegative(),
   /** The turn in progress. */

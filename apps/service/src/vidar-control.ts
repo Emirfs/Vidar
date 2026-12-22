@@ -6,6 +6,7 @@
  */
 import type { ControlKind, VidarControl } from "@vidar/harness";
 import {
+  type ApprovalMode,
   type ClientRequest,
   parseRequest,
   REQUEST_TYPES,
@@ -283,6 +284,23 @@ function groupedTypes(types: readonly string[]): string {
   return [...groups].map(([area, list]) => `${area}: ${list.join(", ")}`).join("\n");
 }
 
+/**
+ * A run or chat an agent starts works in the approval mode of the turn that started it, unless the request
+ * names its own controls: without any it would ask about every change, in YOLO too. omp takes no mode from
+ * here, and always-ask is what a conversation without controls already does.
+ */
+function inTurnMode(
+  request: Record<string, unknown>,
+  approvals: ApprovalMode | undefined,
+): Record<string, unknown> {
+  const starts =
+    request.type === "chat_create" ||
+    (request.type === "run_start" && (request.engine === "vidar" || request.engine === "claude"));
+  if (!starts || request.controls !== undefined || (approvals !== "write" && approvals !== "yolo"))
+    return request;
+  return { ...request, controls: { approvals } };
+}
+
 export interface VidarControlOptions {
   /** The conversation the agent is in: what it may not do to itself. */
   self: { kind: "chat" | "run"; id: string };
@@ -315,6 +333,11 @@ export function vidarControl({ self, state, handle }: VidarControlOptions): Vida
     if (type === "bot_set" && request.github !== undefined) return { kind: "ask" };
     // Whether a bot asks before box commands and mail changes, and when it works, is the user's call too.
     if (type === "bot_set" && (request.askFirst !== undefined || request.hours !== undefined))
+      return { kind: "ask" };
+    // A wake check is a command the service runs by itself, outside any turn and its approvals: only the
+    // user arms one.
+    if (type === "bot_set" && request.check != null) return { kind: "ask" };
+    if (type === "schedule_set" && (request.schedule as { check?: unknown } | undefined)?.check != null)
       return { kind: "ask" };
     return { kind: "change" };
   };
@@ -366,8 +389,8 @@ export function vidarControl({ self, state, handle }: VidarControlOptions): Vida
       const parsed = parseRequest({ ...request, id: "agent" });
       return "error" in parsed ? `${String(request.type)} does not fit:\n${parsed.error}` : undefined;
     },
-    async send(request) {
-      const parsed = parseRequest({ ...request, id: "agent" });
+    async send(request, _signal, approvals) {
+      const parsed = parseRequest({ ...inTurnMode(request, approvals), id: "agent" });
       if ("error" in parsed) throw new Error(parsed.error);
       const { answer, frames } = await handle(parsed.request);
       const parts = [`Done: ${parsed.request.type}.`];

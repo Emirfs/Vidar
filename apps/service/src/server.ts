@@ -17,7 +17,7 @@ import type {
   TesterAccess,
   UiAccess,
 } from "@vidar/harness";
-import { setSnapshotRoot } from "@vidar/harness";
+import { servedTools, setSnapshotRoot } from "@vidar/harness";
 import type { Llm, SecretStore } from "@vidar/llm";
 import {
   type Ack,
@@ -107,6 +107,7 @@ import { onFailure } from "./log.ts";
 import { LookPages } from "./look.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
 import { MailManager } from "./mail.ts";
+import { McpEndpoint, type McpSession } from "./mcp-server.ts";
 import { McpServers } from "./mcp-servers.ts";
 import { Memories } from "./memory.ts";
 import { recallMessage } from "./memory-recall.ts";
@@ -4152,12 +4153,95 @@ export function startService({
     options: remoteOptions ?? {},
   });
 
+  /**
+   * Vidar's own tools for agents in other engines (ADR 0067). The owner's: an agent outside Vidar gets the
+   * boards, the memory and Jira and reads the other agents; a bot (by its handle) and a run (`run:<id>`) get
+   * what their conversation in Vidar gets, and write to other agents in their own name.
+   */
+  const mcpEndpoint = new McpEndpoint({
+    version,
+    session: (as): McpSession | undefined => {
+      const memoryFor = (source: string, folder: string | undefined, recaller: string = DIRECT_RECALL) =>
+        withDesigns(
+          memories.accessFor(
+            () => OWNER_USER_ID,
+            source,
+            () => projectOfFolder(folder),
+            () => recaller,
+          ),
+          () => OWNER_USER_ID,
+        );
+      if (as === undefined)
+        return {
+          root: homeDir,
+          served: servedTools({
+            devices: deviceAccess(),
+            agents: {
+              list: () => agents.list(),
+              read: (to, last) => agents.read(to, last),
+              send: () => Promise.reject(new RequestError("An agent outside Vidar cannot write to agents.")),
+            },
+            agentsReadOnly: true,
+            memory: memoryFor("mcp", undefined),
+            ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
+          }),
+        };
+      if (as.startsWith("run:")) {
+        const runId = as.slice("run:".length);
+        const run = runs.ownerOf(runId) === OWNER_USER_ID ? db.getRun(runId) : undefined;
+        if (!run) return undefined;
+        return {
+          root: run.cwd,
+          served: servedTools({
+            devices: deviceAccess(),
+            agents: agents.accessFor({ kind: "run", id: runId }),
+            memory: memoryFor(`run:${runId}`, run.cwd),
+            ...(jira.connected ? { jira: jira.access(() => jira.keyOfRun(runId), { runId }) } : {}),
+          }),
+        };
+      }
+      const bot = bots.byHandle(as.replace(/^@/, "").toLowerCase());
+      if (!bot) return undefined;
+      const chatId = bots.view(bot.id).chatId;
+      return {
+        root: bot.workspace,
+        context: bot.deviceId
+          ? [
+              bots.context(bot.id),
+              espDevices.chatContext(bot.deviceId),
+              deviceAgents.context(bot.deviceId),
+            ].join("\n")
+          : bots.context(bot.id),
+        served: servedTools({
+          // Asking first (the bot's setting) is read at each call, as in its chat.
+          devices: { ...deviceAccess(bot.deviceId), ask: () => bots.byHandle(bot.handle)?.askFirst === true },
+          agents: agents.accessFor(
+            bot.deviceId ? { kind: "device", id: bot.deviceId } : { kind: "bot", id: bot.id },
+          ),
+          memory: memoryFor(`bot:${bot.handle}`, bot.workspace, bot.id),
+          bot: bots.access(bot.id),
+          ...(jira.connected ? { jira: jira.access(() => undefined, chatId ? { chatId } : undefined) } : {}),
+        }),
+      };
+    },
+  });
+
   const server: Server<Connection> = Bun.serve<Connection>({
     // Loopback, unauthenticated: the computer's own app. Devices reach the service through `remote`.
     hostname: "127.0.0.1",
     port,
     async fetch(request, server) {
       const { pathname } = new URL(request.url);
+      // Vidar's own tools over MCP (ADR 0067), for programs on this computer: a web page (anything that
+      // sends an Origin the app does not have) is refused, as it is for the socket below.
+      if (mcpEndpoint.handles(pathname)) {
+        const from = request.headers.get("origin");
+        if (from !== null && !LOCAL_ORIGINS.has(from))
+          return new Response("This page may not connect to Vidar.", { status: 403 });
+        // A tool call may wait minutes for a board or for another agent's answer.
+        server.timeout(request, 0);
+        return mcpEndpoint.handle(request, pathname);
+      }
       // Meta's webhook for the WhatsApp Cloud API; it reaches this loopback address through a tunnel.
       if (pathname === whatsapp.webhookPath()) return whatsapp.handleWebhook(request);
       // An artifact preview in the app's iframe: a page load carries no Origin, and the token is the key.

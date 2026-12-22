@@ -330,6 +330,14 @@ export const FIELD: Readonly<Record<string, string>> = {
     "İş: neye sahip, kendi başına ne yapar, ne zaman sormalı",
   "Also keep in mind": "Ayrıca aklında tutsun",
   "Look over its job every … minutes (empty: never)": "İşini her … dakikada bir gözden geçir (boşsa: hiç)",
+  "Before each look, run this command (empty: none)":
+    "Her gözden geçirmeden önce şu komutu çalıştır (boşsa: yok)",
+  "Vidar runs it in the bot's folder. The bot is woken only when it prints something new, with what it printed; no model is called to find that nothing changed.":
+    "Vidar komutu botun klasöründe çalıştırır. Bot yalnızca komut yeni bir şey yazdığında, yazdığıyla birlikte uyandırılır; hiçbir şeyin değişmediğini öğrenmek için model çağrılmaz.",
+  "Last found nothing new at {time}.": "En son {time} saatinde yeni bir şey bulmadı.",
+  "Nothing new when the output matches (regular expression, optional)":
+    "Çıktı şuna uyuyorsa yeni bir şey yok (düzenli ifade, isteğe bağlı)",
+  "Empty output always means nothing new.": "Boş çıktı her zaman yeni bir şey olmadığı anlamına gelir.",
   "Folder it works in": "Çalıştığı klasör",
   "No cards. On the Board, hand a card to {name} and move it to To do; it takes it from there.":
     "Görev yok. Görev panosunda bir görevi {name} botuna verip Yapılacak'a taşıyın; gerisini o halleder.",

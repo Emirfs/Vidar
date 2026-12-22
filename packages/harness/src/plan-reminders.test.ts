@@ -4,6 +4,7 @@ import {
   awaitingAnswer,
   DEFAULT_PLAN_REMINDERS,
   FIRST_PLAN,
+  FIRST_PLAN_CHECKED,
   PlanGuard,
   type PlanReminderSettings,
   sessionPlanSettings,
@@ -105,19 +106,25 @@ describe("mid-run nudge", () => {
 });
 
 describe("first plan", () => {
-  test("the first message of a conversation must start with a plan", () => {
-    const { planGuard } = guard();
-    expect(planGuard.firstPlan("Add a login page and fix the footer.", true, [])).toBe(FIRST_PLAN);
+  test("with the setting on, the first message of a conversation must start with a plan", () => {
+    const { planGuard } = guard({ firstPlan: true });
+    expect(planGuard.firstPlan("Add a login page and fix the footer.", true, [], false)).toBe(FIRST_PLAN);
+    // Surfaces and checks are asked for only while the gate that refuses a step without one is on.
+    expect(FIRST_PLAN).not.toContain("check");
+    expect(planGuard.firstPlan("Add a login page and fix the footer.", true, [], true)).toBe(
+      FIRST_PLAN_CHECKED,
+    );
   });
 
-  test("not for later messages, a plan that exists, a question, or when switched off", () => {
-    const { planGuard, set } = guard();
-    expect(planGuard.firstPlan("Add a login page.", false, [])).toBeUndefined();
-    expect(planGuard.firstPlan("Add a login page.", true, plan("pending"))).toBeUndefined();
-    expect(planGuard.firstPlan("What does this repo do?", true, [])).toBeUndefined();
-    expect(planGuard.firstPlan("Merhaba!", true, [])).toBeUndefined();
+  test("not by default, for later messages, a plan that exists, a question, or when switched off", () => {
+    expect(guard().planGuard.firstPlan("Add a login page.", true, [], false)).toBeUndefined();
+    const { planGuard, set } = guard({ firstPlan: true });
+    expect(planGuard.firstPlan("Add a login page.", false, [], false)).toBeUndefined();
+    expect(planGuard.firstPlan("Add a login page.", true, plan("pending"), false)).toBeUndefined();
+    expect(planGuard.firstPlan("What does this repo do?", true, [], false)).toBeUndefined();
+    expect(planGuard.firstPlan("Merhaba!", true, [], false)).toBeUndefined();
     set({ firstPlan: false });
-    expect(planGuard.firstPlan("Add a login page.", true, [])).toBeUndefined();
+    expect(planGuard.firstPlan("Add a login page.", true, [], false)).toBeUndefined();
   });
 });
 

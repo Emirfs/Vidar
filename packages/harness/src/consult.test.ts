@@ -62,7 +62,11 @@ test("Claude Code is not Vidar's engine with a Claude model; thinking works only
 test("a handed-over task never gets a looser approval mode than the asking turn", () => {
   expect(cappedApprovals("yolo", "write")).toBe("write");
   expect(cappedApprovals("write", "yolo")).toBe("write");
-  expect(cappedApprovals(undefined, "yolo")).toBe("always-ask");
+  // Nothing asked: the asking turn's own mode, so a task handed over in YOLO does not stop to ask.
+  expect(cappedApprovals(undefined, "yolo")).toBe("yolo");
+  expect(cappedApprovals(undefined, "write")).toBe("write");
+  expect(cappedApprovals(undefined, undefined)).toBe("always-ask");
+  expect(cappedApprovals(undefined, "plan")).toBe("always-ask");
   expect(cappedApprovals("yolo", undefined)).toBe("always-ask");
   expect(cappedApprovals("write", "plan")).toBe("always-ask");
   expect(cappedApprovals("plan", "write")).toBe("plan");

@@ -29,7 +29,7 @@ import {
   startAgent,
 } from "./engine.ts";
 import { lineHash, textTag } from "./files/text.ts";
-import { DEFAULT_GATES, type GateSettings, NO_GATES } from "./gates.ts";
+import { type GateSettings, NO_GATES } from "./gates.ts";
 import type { JiraAccess } from "./jira.ts";
 import type { McpAccess } from "./mcp.ts";
 import { STEER_TO_PLAN } from "./plan-reminders.ts";
@@ -148,6 +148,9 @@ afterEach(async () => {
   for (const handle of handles.splice(0)) await handle.stop();
   await rm(join(project, ".."), { recursive: true, force: true });
 });
+
+/** Every gate on, as an owner who turned them all on runs. */
+const ALL_GATES: GateSettings = { checks: true, readFirst: true, proof: true, review: true };
 
 /** Gates (ADR 0041) are off unless a test asks for them: most scripts here write without reading first. */
 function startRun(
@@ -285,7 +288,7 @@ describe("Vidar engine", () => {
         scriptedAnswer(toolCallBlock("write", { path: "new.txt", content: "x\n" }, { id: "w2" })),
         scriptedAnswer("Wrote it."),
       ],
-      { gates: DEFAULT_GATES },
+      { gates: ALL_GATES },
     );
     expect(await rec.next(isKind("approval"))).toMatchObject({ approvalId: "w2", tool: "write" });
     const refused = lastToolResult(requests[1]?.context.messages ?? []);
@@ -595,7 +598,7 @@ describe("Vidar engine", () => {
         scriptedAnswer("Done."),
         scriptedAnswer('{"gaps": []}'),
       ],
-      { gates: DEFAULT_GATES, controls: { approvals: "yolo", profile } },
+      { gates: ALL_GATES, controls: { approvals: "yolo", profile } },
     );
     await rec.next(isStatus("idle"));
     const review = requests.find(isReview);
@@ -627,7 +630,7 @@ describe("Vidar engine", () => {
         scriptedAnswer("Gamma is left untried."),
         scriptedAnswer('{"gaps": []}'),
       ],
-      { gates: DEFAULT_GATES },
+      { gates: ALL_GATES },
     );
     await rec.next(isStatus("idle"));
     const review = requests[3];
@@ -680,7 +683,7 @@ describe("Vidar engine", () => {
     ]);
     const rec = recorder();
     const handle = createVidarEngine(llm, () => ({
-      gates: () => DEFAULT_GATES,
+      gates: () => ALL_GATES,
       controls: { approvals: "plan" },
     })).start({ runId: "run-1", cwd: project, prompt: "Change beta", model: "faux/faux-1" }, rec.sink);
     handles.push(handle);
@@ -716,7 +719,7 @@ describe("Vidar engine", () => {
         scriptedAnswer("Done."),
         scriptedAnswer("I think it is fine."),
       ],
-      { gates: DEFAULT_GATES },
+      { gates: ALL_GATES },
     );
     await rec.next(isStatus("idle"));
     expect(rec.events.find(isKind("review"))).toEqual({
@@ -1680,7 +1683,7 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
         ),
         scriptedAnswer("Done."),
       ],
-      { gates: DEFAULT_GATES, unattended: true },
+      { gates: ALL_GATES, unattended: true },
     );
     await rec.next(isStatus("idle"));
     expect(requests).toHaveLength(3);

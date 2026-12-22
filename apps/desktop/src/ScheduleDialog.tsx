@@ -43,6 +43,8 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
   const [reserve, setReserve] = useState(
     schedule?.quotaReserve === undefined ? "" : String(schedule.quotaReserve),
   );
+  const [checkCommand, setCheckCommand] = useState(schedule?.check?.command ?? "");
+  const [checkQuiet, setCheckQuiet] = useState(schedule?.check?.quiet ?? "");
   const nameRef = useRef<HTMLInputElement>(null);
   const modelListId = useId();
 
@@ -75,6 +77,14 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
       spec: spec.trim(),
       enabled,
       ...(reserve && subscription ? { quotaReserve: Number(reserve) } : {}),
+      ...(checkCommand.trim()
+        ? {
+            check: {
+              command: checkCommand.trim(),
+              ...(checkQuiet.trim() ? { quiet: checkQuiet.trim() } : {}),
+            },
+          }
+        : {}),
       target:
         kind === "run"
           ? { kind: "run", engine, prompt: prompt.trim(), ...cwd, ...chosenModel, ...account }
@@ -354,6 +364,35 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
             onChange={(event) => setPrompt(event.target.value)}
           />
         </label>
+
+        <label className="field">
+          <span className="field-label">{t("First run this command (optional)")}</span>
+          <input
+            value={checkCommand}
+            spellCheck={false}
+            placeholder="python check.py"
+            onChange={(event) => setCheckCommand(event.target.value)}
+          />
+          <span className="field-hint">
+            {t(
+              "Vidar runs it in the folder above at each time. Nothing starts unless it prints something new; what it prints is added to the text above. Run now always starts.",
+            )}
+          </span>
+        </label>
+        {checkCommand.trim() !== "" && (
+          <label className="field">
+            <span className="field-label">
+              {t("Nothing new when the output matches (regular expression, optional)")}
+            </span>
+            <input
+              value={checkQuiet}
+              spellCheck={false}
+              placeholder="^(NONE|OK)"
+              onChange={(event) => setCheckQuiet(event.target.value)}
+            />
+            <span className="field-hint">{t("Empty output always means nothing new.")}</span>
+          </label>
+        )}
 
         <label className="check">
           <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />

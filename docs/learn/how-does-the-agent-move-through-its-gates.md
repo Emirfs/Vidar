@@ -5,8 +5,10 @@ something done only when it works. The agent still skipped these rules now and t
 a prompt is only advice. A **gate** turns a rule into a check in the loop (`packages/harness/src/engine.ts`).
 A turn that fails a gate does not go ahead; the agent gets an error that says what to do instead (ADR 0041).
 
-There are four gates. The owner turns each one on or off in Settings › Agent behaviour › Gates. They start
-on, and an agent cannot turn them off for itself.
+There are four gates. The owner turns each one on or off in Settings › Agent behaviour › Gates. Reading
+before a change starts on. Checks, proof and the completion review start off, so the plan is the agent's
+own list, as omp's is, until the owner asks for more (ADR 0041, amended). An agent cannot change a gate for
+itself.
 
 ## 1. Checks: every step says how it will be shown to work
 
