@@ -315,6 +315,11 @@ export const WORK: Readonly<Record<string, string>> = {
   "A new chat each time": "Her seferinde yeni sohbet",
   "The engine's default": "Motorun varsayılanı",
   "Quota pacing (optional)": "Kota hızlandırma (isteğe bağlı)",
+  "First run this command (optional)": "Önce şu komutu çalıştır (isteğe bağlı)",
+  "Vidar runs it in the folder above at each time. Nothing starts unless it prints something new; what it prints is added to the text above. Run now always starts.":
+    "Vidar komutu her seferinde yukarıdaki klasörde çalıştırır. Komut yeni bir şey yazmadıkça hiçbir şey başlamaz; yazdığı, yukarıdaki metne eklenir. Şimdi çalıştır her zaman başlatır.",
+  "Its check found nothing new at {time}.": "Kontrolü {time} saatinde yeni bir şey bulmadı.",
+  "Starts only when its check prints something new.": "Yalnızca kontrolü yeni bir şey yazdığında başlar.",
   "Default account selection": "Varsayılan hesap seçimi",
   "Weekly reserve (%)": "Haftalık rezerv (%)",
   "Choose a matching subscription account to use quota pacing.":

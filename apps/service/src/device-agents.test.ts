@@ -23,6 +23,8 @@ async function setup(
     clearChat?: (chatId: string) => void;
     eventGatherMs?: number;
     now?: () => number;
+    /** The bots' clock (the device agents keep their own `now`). */
+    botNow?: () => number;
     /** Collects what reaches the owner's inbox. */
     inbox?: unknown[];
   } = {},
@@ -64,6 +66,7 @@ async function setup(
     changed: () => {},
     goalStepMs: 5,
     eventGatherMs: options.eventGatherMs ?? 0,
+    ...(options.botNow ? { now: options.botNow } : {}),
   });
   bots.start();
   const agents = new DeviceAgents({
@@ -613,6 +616,66 @@ test("while the owner talks with a device bot its wakes keep the conversation", 
   store(later.db, 1, "2026-12-02T11:50:00.000Z", { text: "Why did it reboot?" });
   expect(later.agents.prepareWake(later.botId, "c1")).toContain("MEMORY.md:");
   expect(later.cleared).toEqual(["c1"]);
+});
+
+test("a board that keeps dropping off wakes its agent once, then after an hour with the count; other events still wake it", async () => {
+  let now = Date.parse("2026-12-22T08:00:00.000Z");
+  const { agents, sent, turn } = await setup({ botNow: () => now });
+  await agents.set({ deviceId: "fa-1", enabled: true });
+  const turnEnds = async () => {
+    await turn("working");
+    await turn("idle");
+  };
+
+  agents.event("fa-1", event("offline", { silentMs: 150_000 }));
+  await tick();
+  expect(sent).toHaveLength(1);
+  await turnEnds();
+
+  for (let i = 0; i < 2; i++) {
+    now += 10 * 60_000;
+    agents.event("fa-1", event("offline", { silentMs: 150_000 }));
+  }
+  await tick();
+  expect(sent).toHaveLength(1);
+
+  // A fault is told apart by its code: a new one wakes, the same one again does not.
+  agents.event("fa-1", event("fault", { fault: { code: "F10", name: "esp_crash" } }));
+  await tick();
+  expect(sent).toHaveLength(2);
+  await turnEnds();
+  agents.event("fa-1", event("fault", { fault: { code: "F10", name: "esp_crash" } }));
+  agents.event("fa-1", event("fault", { fault: { code: "F01", name: "stm_silent" } }));
+  await tick();
+  expect(sent).toHaveLength(3);
+  expect(sent[2]?.text).toContain("F01");
+  expect(sent[2]?.text).not.toContain("F10");
+  await turnEnds();
+
+  // An event that does not repeat by nature is never held.
+  agents.event("fa-1", event("firmware", { ok: true }));
+  await tick();
+  agents.event("fa-1", event("firmware", { ok: true }));
+  await tick();
+  expect(sent).toHaveLength(4);
+  await turnEnds();
+  expect(sent).toHaveLength(5);
+  await turnEnds();
+
+  // Still dropping off an hour after the first wake: one more wake, with how many were held.
+  now += 45 * 60_000;
+  agents.event("fa-1", event("offline", { silentMs: 150_000 }));
+  await tick();
+  expect(sent).toHaveLength(6);
+  expect(sent[5]?.text).toContain("offline:");
+  expect(sent[5]?.text).toContain("(2 more of this event did not wake you since the last one");
+  await turnEnds();
+
+  // The wait doubles while it keeps coming: an hour later it is still held.
+  now += 61 * 60_000;
+  agents.event("fa-1", event("offline", { silentMs: 150_000 }));
+  await tick();
+  expect(sent).toHaveLength(6);
 });
 
 test("board events close together wake a device bot once", async () => {

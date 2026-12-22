@@ -87,8 +87,31 @@ test("requests are checked against the protocol, then sent with what the window 
   const answer = await control.send(
     { type: "run_start", engine: "vidar", cwd: "/w", prompt: "Fix the build" },
     new AbortController().signal,
+    undefined,
   );
   expect(sent.at(-1)).toMatchObject({ type: "run_start", engine: "vidar", cwd: "/w" });
+  expect(sent.at(-1)).not.toHaveProperty("controls");
   expect(answer).toContain('"createdId":"r1"');
   expect(answer).toContain("run_history");
+});
+
+test("a run or chat an agent starts works in its turn's approval mode, unless the request names one", async () => {
+  const signal = new AbortController().signal;
+  const start = { type: "run_start", engine: "vidar", cwd: "/w", prompt: "Fix the build" };
+  await control.send(start, signal, "yolo");
+  expect(sent.at(-1)).toMatchObject({ type: "run_start", controls: { approvals: "yolo" } });
+  await control.send({ ...start, engine: "claude" }, signal, "write");
+  expect(sent.at(-1)).toMatchObject({ engine: "claude", controls: { approvals: "write" } });
+  await control.send({ type: "chat_create", model: "fake/echo-1", text: "Look into it" }, signal, "yolo");
+  expect(sent.at(-1)).toMatchObject({ type: "chat_create", controls: { approvals: "yolo" } });
+  // Its own choice stays, omp takes no mode from here, and an asking turn hands on nothing.
+  await control.send({ ...start, controls: { approvals: "always-ask" } }, signal, "yolo");
+  expect(sent.at(-1)).toMatchObject({ controls: { approvals: "always-ask" } });
+  await control.send({ ...start, engine: "omp" }, signal, "yolo");
+  expect(sent.at(-1)).not.toHaveProperty("controls");
+  await control.send(start, signal, "always-ask");
+  expect(sent.at(-1)).not.toHaveProperty("controls");
+  // A message to a run that exists keeps that run's own mode.
+  await control.send({ type: "run_send", runId: "r1", text: "Go on" }, signal, "yolo");
+  expect(sent.at(-1)).not.toHaveProperty("controls");
 });

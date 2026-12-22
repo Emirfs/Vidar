@@ -17,7 +17,12 @@ export interface GateSettings {
   review: boolean;
 }
 
-export const DEFAULT_GATES: GateSettings = { checks: true, readFirst: true, proof: true, review: true };
+/**
+ * What a session runs with until the owner turns a gate on. The plan is the agent's own list, as omp's todo
+ * is: no step is refused for lacking a check or proof, and no second model call reviews it (ADR 0041,
+ * amended). Reading before a change stays on.
+ */
+export const DEFAULT_GATES: GateSettings = { checks: false, readFirst: true, proof: false, review: false };
 
 /** All gates off: a consultation answers one question from another computer and plans nothing. */
 export const NO_GATES: GateSettings = { checks: false, readFirst: false, proof: false, review: false };

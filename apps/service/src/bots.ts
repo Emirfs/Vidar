@@ -43,6 +43,7 @@ import {
   type Task,
   type TaskStatus,
   type TaskView,
+  type WakeCheck,
   type WakeTrigger,
 } from "@vidar/protocol";
 import { AgentWaker } from "./agent-waker.ts";
@@ -51,6 +52,7 @@ import type { BotRow, ServiceDatabase } from "./db.ts";
 import type { NewInboxItem } from "./inbox.ts";
 import { RequestError } from "./runs.ts";
 import { readSoul } from "./soul.ts";
+import { type CheckResult, checkProblem, checkReport, type RunCheck, runWakeCheck } from "./wake-check.ts";
 
 /** The soul a bot's page shows, when it has one or a draft. */
 function soulView(folder: string): { soul?: { text?: string; draft?: string } } {
@@ -81,8 +83,27 @@ const CHECK_TEXT =
   "Look over your job: what you own, your open cards, anything you wait on. Act where something needs it; say only what is new.";
 const DEVICE_CHECK_TEXT =
   "Check the board: read its status, compare with your notebook, and act if something needs it. Say nothing new if all is well.";
+/** What a periodic check says when the bot's check command printed something. */
+const CHECK_FOUND_TEXT = "Your check command found something. Act on what it printed; say only what is new.";
 /** Events that do not wake a bot: heartbeats, and key labeling runs (they land in the home's labels/). */
 const QUIET_EVENTS = new Set(["heartbeat", "label"]);
+/**
+ * Events a board that drops off Wi-Fi or restarts in a loop sends again and again. While its bot has no goal
+ * in progress, the same one wakes it once, then again only after `EVENT_REPEAT_MS`, and after twice as long
+ * each time it is still coming (up to `EVENT_REPEAT_MAX_MS`); one that stayed away that long counts as new.
+ * The events in between stay in the device's history.
+ */
+const REPEATING_EVENTS = new Set(["online", "offline", "fault"]);
+export const EVENT_REPEAT_MS = 60 * 60_000;
+export const EVENT_REPEAT_MAX_MS = 24 * 60 * 60_000;
+
+/** One repeating event of a device bot: when it last woke the bot, when it last came, and how many were held. */
+interface Repeat {
+  wokeAt: number;
+  seenAt: number;
+  window: number;
+  held: number;
+}
 /** Board events this close together wake a device bot once (ADR 0035): a reboot sends several at once. */
 export const EVENT_GATHER_MS = 5_000;
 /** What one event keeps of its data in the wake. */
@@ -156,6 +177,8 @@ export interface BotDeps {
   goalStepMs?: number;
   /** How long board events gather before they wake a device bot (`EVENT_GATHER_MS`). */
   eventGatherMs?: number;
+  /** Runs a bot's check command (`runWakeCheck`); tests give their own. */
+  runCheck?: RunCheck;
   /** Bots working at once on their own initiative (`MAX_TURNS` in agent-waker.ts). */
   maxTurns?: number;
   /** The first wait after a failed turn (`RETRY_BASE_MS`). */
@@ -168,6 +191,14 @@ export class BotManager {
   readonly #waker: AgentWaker;
   /** Board events gathered per device bot before they wake it once. */
   readonly #events = new Map<string, { lines: string[]; timer: ReturnType<typeof setTimeout> }>();
+  /** Repeating board events per device bot, by what repeats (`REPEATING_EVENTS`). */
+  readonly #repeats = new Map<string, Map<string, Repeat>>();
+  /** Bots whose check command runs right now: the next periodic check waits for it. */
+  readonly #checking = new Set<string>();
+  /** When a bot's check command last found nothing new. */
+  readonly #quietAt = new Map<string, string>();
+  /** How a bot's check command last failed: the same failure does not wake it twice in a row. */
+  readonly #checkFailure = new Map<string, string>();
   readonly #now: () => number;
   /** The field (phase 2): open incidents a bot holds, and a picture of the field for every bot's prompt. */
   field?: { assigned(botId: string): Incident[]; context(): string };
@@ -501,13 +532,54 @@ export class BotManager {
     if (bot) this.remove(bot.id, { withDevice: true });
   }
 
-  /** A board event: wakes the device's bot (when it is on), unless the event only says the board is alive. */
+  /**
+   * Whether a repeating event (`REPEATING_EVENTS`) is held back from a bot with no goal in progress; else
+   * how many of the same were held since it last woke the bot.
+   */
+  #repeated(bot: Bot, name: string, data: unknown): { held: true } | { held: false; before: number } {
+    if (!REPEATING_EVENTS.has(name) || (bot.goalState === "active" && bot.goal))
+      return { held: false, before: 0 };
+    const fault = name === "fault" ? (data as { fault?: { code?: unknown } } | null)?.fault?.code : undefined;
+    const what = typeof fault === "string" ? `${name}:${fault}` : name;
+    const now = this.#now();
+    const repeats = this.#repeats.get(bot.id) ?? new Map<string, Repeat>();
+    this.#repeats.set(bot.id, repeats);
+    const seen = repeats.get(what);
+    if (!seen || now - seen.seenAt >= seen.window) {
+      repeats.set(what, { wokeAt: now, seenAt: now, window: EVENT_REPEAT_MS, held: 0 });
+      return { held: false, before: 0 };
+    }
+    if (now - seen.wokeAt < seen.window) {
+      seen.held += 1;
+      seen.seenAt = now;
+      return { held: true };
+    }
+    const before = seen.held;
+    repeats.set(what, {
+      wokeAt: now,
+      seenAt: now,
+      window: Math.min(seen.window * 2, EVENT_REPEAT_MAX_MS),
+      held: 0,
+    });
+    return { held: false, before };
+  }
+
+  /**
+   * A board event: wakes the device's bot (when it is on), unless the event only says the board is alive or
+   * repeats one that woke it a short while ago.
+   */
   deviceEvent(deviceId: string, name: string, data: unknown): void {
     if (QUIET_EVENTS.has(name)) return;
     const bot = this.botOfDevice(deviceId);
     if (!bot?.enabled) return;
+    const repeated = this.#repeated(bot, name, data);
+    if (repeated.held) return;
     const json = JSON.stringify(data) ?? "";
-    const line = `${name}: ${json.length > EVENT_CHARS ? `${json.slice(0, EVENT_CHARS)}…` : json}`;
+    const again =
+      repeated.before > 0
+        ? ` (${repeated.before} more of this event did not wake you since the last one; they are in the device's history)`
+        : "";
+    const line = `${name}: ${json.length > EVENT_CHARS ? `${json.slice(0, EVENT_CHARS)}…` : json}${again}`;
     const gathering = this.#events.get(bot.id);
     if (gathering) {
       gathering.lines.push(line);
@@ -617,6 +689,7 @@ export class BotManager {
     paused?: boolean;
     leadId?: string | null;
     intervalMinutes?: number | null;
+    check?: WakeCheck | null;
     mailAccounts?: string[];
     github?: BotGithub | null;
     hours?: BotHours;
@@ -627,6 +700,10 @@ export class BotManager {
   }): void {
     const row = this.#require(params.botId);
     const bot: Bot = { ...row.bot };
+    if (params.check) {
+      const problem = checkProblem(params.check);
+      if (problem) throw new RequestError(problem);
+    }
     const wasOn = bot.enabled && !bot.paused;
     if (params.handle !== undefined && params.handle !== bot.handle) {
       this.#checkHandle(params.handle, bot.id);
@@ -653,6 +730,12 @@ export class BotManager {
     else if (params.askFirst) bot.askFirst = true;
     if (params.intervalMinutes === null) delete bot.intervalMinutes;
     else if (params.intervalMinutes !== undefined) bot.intervalMinutes = params.intervalMinutes;
+    if (params.check !== undefined) {
+      if (params.check === null) delete bot.check;
+      else bot.check = params.check;
+      this.#quietAt.delete(bot.id);
+      this.#checkFailure.delete(bot.id);
+    }
     if (params.mailAccounts !== undefined) {
       if (params.mailAccounts.length > 0) bot.mailAccounts = [...new Set(params.mailAccounts)];
       else delete bot.mailAccounts;
@@ -737,6 +820,9 @@ export class BotManager {
     this.#waker.forget(botId);
     this.#rows.delete(botId);
     this.#skills.delete(botId);
+    this.#repeats.delete(botId);
+    this.#quietAt.delete(botId);
+    this.#checkFailure.delete(botId);
     this.deps.db.removeBot(botId);
     for (const other of this.#rows.values())
       if (other.bot.leadId === botId) {
@@ -761,13 +847,46 @@ export class BotManager {
       last !== undefined && bot.intervalMinutes !== undefined
         ? Math.max(60_000, last + bot.intervalMinutes * 60_000 - this.#now())
         : undefined;
-    this.#waker.every(
-      bot.id,
-      bot.intervalMinutes,
-      "interval",
-      bot.deviceId ? DEVICE_CHECK_TEXT : CHECK_TEXT,
-      first,
-    );
+    this.#waker.every(bot.id, bot.intervalMinutes, () => void this.check(bot.id), first);
+  }
+
+  /**
+   * The bot's periodic check, now. Without a check command it is woken to look over its job. With one, the
+   * service runs the command first, once nothing holds the wake back (its hours, an offline board, a spent
+   * plan window): nothing new wakes nobody, and anything else wakes the bot with what the command printed.
+   * A command that fails wakes it with the failure, once for the same failure in a row.
+   */
+  async check(botId: string): Promise<void> {
+    const bot = this.#rows.get(botId)?.bot;
+    if (!bot) return;
+    const { check } = bot;
+    if (!check) {
+      await this.#waker.wake(botId, "interval", bot.deviceId ? DEVICE_CHECK_TEXT : CHECK_TEXT);
+      return;
+    }
+    if (this.#checking.has(botId) || !(await this.#waker.passes(botId, "interval"))) return;
+    this.#checking.add(botId);
+    let result: CheckResult;
+    try {
+      result = await (this.deps.runCheck ?? runWakeCheck)(check, bot.workspace);
+    } catch (error) {
+      result = {
+        quiet: false,
+        failed: true,
+        text: `The check command could not run: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    } finally {
+      this.#checking.delete(botId);
+    }
+    const repeatedFailure = result.failed && this.#checkFailure.get(botId) === result.text;
+    if (result.failed) this.#checkFailure.set(botId, result.text);
+    else this.#checkFailure.delete(botId);
+    if (result.quiet || repeatedFailure) {
+      if (result.quiet) this.#quietAt.set(botId, new Date(this.#now()).toISOString());
+      this.deps.changed();
+      return;
+    }
+    await this.#waker.wake(botId, "interval", `${CHECK_FOUND_TEXT}\n\n${checkReport(check, result.text)}`);
   }
 
   // Triggers.
@@ -1384,6 +1503,7 @@ export class BotManager {
       ...(slowed !== undefined ? { slowedUntil: new Date(slowed).toISOString() } : {}),
       ...(waitUntil !== undefined ? { waitUntil: new Date(waitUntil).toISOString() } : {}),
       ...(last ? { lastWakeAt: last.at, lastTrigger: last.trigger } : {}),
+      ...(this.#quietAt.has(bot.id) ? { quietAt: this.#quietAt.get(bot.id) as string } : {}),
       pending: this.#waker.pending(bot.id),
       cards: this.cards(bot.id).length,
       lessons: this.deps.db.listBotLessons(bot.id),

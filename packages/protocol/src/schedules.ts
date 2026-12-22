@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { EngineId } from "./runs.ts";
 import { TaskPriority } from "./tasks.ts";
+import { WakeCheck } from "./wake-check.ts";
 
 /** What a schedule does when it fires. */
 export const ScheduleTarget = z.discriminatedUnion("kind", [
@@ -59,6 +60,11 @@ export const Schedule = z.object({
   target: ScheduleTarget,
   /** Skip a launch if the pinned account cannot retain this share of its reported weekly plan. */
   quotaReserve: z.number().int().min(1).max(99).optional(),
+  /**
+   * The command a timed fire runs first: the fire starts its run, chat or task only when it prints something
+   * new, with what it printed added to the prompt. "Run now" always starts.
+   */
+  check: WakeCheck.optional(),
   enabled: z.boolean(),
 });
 export type Schedule = z.infer<typeof Schedule>;
@@ -96,6 +102,8 @@ export const ScheduleView = z.object({
   /** Absent while the schedule is off. */
   nextFireAt: z.iso.datetime().optional(),
   lastFireAt: z.iso.datetime().optional(),
+  /** When its check command last found nothing new, so nothing started. */
+  quietAt: z.iso.datetime().optional(),
   /** Newest first, the last few. */
   fires: z.array(ScheduleFire),
 });

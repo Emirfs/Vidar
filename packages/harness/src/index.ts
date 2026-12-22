@@ -116,6 +116,7 @@ export {
   profileFolder,
   TOOL_NAMES,
 } from "./profiles.ts";
+export { type ServedAccess, type ServedTool, type ServedTools, servedTools } from "./served.ts";
 export { runShell, type ShellResult } from "./shell.ts";
 export type {
   FindingInput,

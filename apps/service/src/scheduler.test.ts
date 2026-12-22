@@ -9,6 +9,7 @@ import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { Scheduler, type ScheduleWorld } from "./scheduler.ts";
 import type { RunningService } from "./server.ts";
 import { connect, hello, startTestService } from "./testing.ts";
+import type { CheckResult } from "./wake-check.ts";
 
 let dir: string;
 let db: ServiceDatabase;
@@ -350,6 +351,110 @@ test("restarting after an old work slot advances its due time without launching 
   expect(starts).toEqual([]);
   expect(model.calls).toEqual([]);
   client.close();
+});
+
+test("a schedule with a check command starts nothing while it prints nothing new, and hands on what it prints", async () => {
+  await service.stop();
+  const launched: string[] = [];
+  const ran: string[] = [];
+  const results: CheckResult[] = [
+    { quiet: true, failed: false, text: "NONE" },
+    { quiet: false, failed: false, text: "NEW 1" },
+    { quiet: false, failed: true, text: "The check command ended with exit code 1.\ngh: not logged in" },
+    { quiet: true, failed: false, text: "NONE" },
+  ];
+  let changed = Promise.withResolvers<void>();
+  const scheduler = new Scheduler(
+    db,
+    {
+      startRun: (params) => {
+        launched.push(params.prompt);
+        return "run";
+      },
+      sendRun: () => {
+        throw Error("unexpected send");
+      },
+      releaseRun: async () => {},
+      createChat: () => "chat",
+      sendChat: async () => {},
+      startTask: () => ({ taskId: "t", runId: "r" }),
+    },
+    { changed: () => changed.resolve(), result: () => {} },
+    vidarReady,
+    async (check, cwd) => {
+      ran.push(`${check.command} in ${cwd}`);
+      return results.shift() as CheckResult;
+    },
+  );
+  const schedule: Schedule = {
+    ...nightly,
+    spec: "every 30 minutes",
+    target: {
+      kind: "run",
+      engine: "vidar",
+      model: "anthropic/claude",
+      cwd: dir,
+      prompt: "Handle the new review comments",
+    },
+    check: { command: "python check.py", quiet: "^NONE" },
+  };
+  const before = new Date(Date.now() - 3 * 3_600_000).toISOString();
+  /** The tick that reported `changed` ends within the same turn of the event loop: the next one may start. */
+  const tickEnds = () => {
+    const turn = Promise.withResolvers<void>();
+    setImmediate(turn.resolve);
+    return turn.promise;
+  };
+  /** Makes the schedule due and lets the timer's tick fire it. */
+  const due = async () => {
+    await tickEnds();
+    changed = Promise.withResolvers<void>();
+    db.saveSchedule({
+      schedule,
+      createdAt: before,
+      lastFireAt: before,
+      nextFireAt: new Date(Date.now() - 60_000).toISOString(),
+    });
+    scheduler.start();
+    await changed.promise;
+  };
+  try {
+    await expect(scheduler.set({ ...schedule, check: { command: "x", quiet: "(" } })).rejects.toThrow(
+      "not a regular expression",
+    );
+
+    // Nothing new: no run, no fire, and the last fire stays the last one.
+    await due();
+    expect(ran).toEqual([`python check.py in ${realpathSync.native(dir)}`]);
+    expect(launched).toEqual([]);
+    expect(db.listScheduleFires("s1", 10)).toEqual([]);
+    const row = db.listSchedules()[0];
+    expect(row?.lastFireAt).toBe(before);
+    expect(Date.parse(row?.nextFireAt ?? "")).toBeGreaterThan(Date.now());
+    expect(scheduler.views()[0]?.quietAt).toBeDefined();
+
+    // Something new: the run starts with what the command printed.
+    await due();
+    expect(launched).toEqual([
+      "Handle the new review comments\n\nIts check (`python check.py`) printed:\nNEW 1",
+    ]);
+    expect(db.listScheduleFires("s1", 10).map((f) => f.status)).toEqual(["started"]);
+
+    // A command that fails is a failed fire, and starts nothing.
+    await due();
+    expect(launched).toHaveLength(1);
+    expect(db.listScheduleFires("s1", 1)[0]).toMatchObject({
+      status: "failed",
+      detail: expect.stringContaining("gh: not logged in"),
+    });
+
+    // "Run now" starts even when the command finds nothing new.
+    await tickEnds();
+    expect(await scheduler.runNow("s1")).toBe("run");
+    expect(launched[1]).toBe("Handle the new review comments");
+  } finally {
+    scheduler.stop();
+  }
 });
 
 test("quota-paced work holds unknown or over-budget capacity without dispatch and resumes with fresh headroom", async () => {

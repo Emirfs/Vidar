@@ -247,6 +247,7 @@ import {
 } from "./tester.ts";
 import { TodayGet, TodayMake, TodayMessage, TodaySettingsSet } from "./today.ts";
 import { ServiceUpdate } from "./updates.ts";
+import { WakeCheck } from "./wake-check.ts";
 
 export * from "./agents.ts";
 export * from "./artifacts.ts";
@@ -295,6 +296,7 @@ export * from "./test-hosts.ts";
 export * from "./tester.ts";
 export * from "./today.ts";
 export * from "./updates.ts";
+export * from "./wake-check.ts";
 
 /**
  * The messages' version; bumped on every change to them. Each bump either keeps `MIN_CLIENT_PROTOCOL` or
@@ -306,7 +308,7 @@ export * from "./updates.ts";
  *   becomes required or changes shape, a new value in an enum an older client parses (its whole message
  *   would then fail to parse there).
  */
-export const PROTOCOL_VERSION = 123;
+export const PROTOCOL_VERSION = 124;
 
 /**
  * The oldest client protocol the service still serves: a `hello` from `MIN_CLIENT_PROTOCOL` up to
@@ -316,8 +318,9 @@ export const PROTOCOL_VERSION = 123;
  * `firstMs` on `usage`, `ms` on `tool_result`), 118 (model slots `helpers`, `summarizer` and
  * `reviewer` on the agent profile), 119 (`chat_fork`, `ChatSummary.forkedFrom`), 120
  * (`command_rules_set`, `WorkspaceState.commandRules`, `tool_result.permission`), 121
- * (`mcpServers`, `mcp_server_*`), 122 (`run_tool_cancel`, `chat_tool_cancel`, `tool_result.cancelled`) and
- * 123 (`auto` thinking in a request's `ChatControls`) only add.
+ * (`mcpServers`, `mcp_server_*`), 122 (`run_tool_cancel`, `chat_tool_cancel`, `tool_result.cancelled`),
+ * 123 (`auto` thinking in a request's `ChatControls`) and 124 (wake checks: `check` on a bot, on `bot_set`
+ * and on a schedule, `quietAt` on their views) only add.
  */
 export const MIN_CLIENT_PROTOCOL = 113;
 
@@ -723,6 +726,8 @@ export const BotSet = request("bot_set", {
   paused: z.boolean().optional(),
   leadId: z.string().nullable().optional(),
   intervalMinutes: z.number().int().min(1).max(1_440).nullable().optional(),
+  /** The command its periodic check runs first; null: every periodic check wakes it again. */
+  check: WakeCheck.nullable().optional(),
   /** The mail accounts it may use (ADR 0033); an empty list takes the mail tools away. */
   mailAccounts: z.array(z.string()).max(50).optional(),
   /** Its GitHub work (ADR 0034); null takes the GitHub tools away. */

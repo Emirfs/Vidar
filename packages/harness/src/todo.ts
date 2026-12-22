@@ -172,10 +172,11 @@ export function createTodo(onChange: (items: readonly TodoItem[]) => void, gates
       name: "todo",
       description:
         "Keep your plan for the current work. items replaces the whole list; mark changes the status of " +
-        "items by number (1 is the first). Each step names its surfaces and a check: how it will be shown to " +
-        "work. done takes proof: what showed it works; a desktop or phone step needs a picture of the page at " +
-        "that width first. untried marks a step you built but could not check, with the reason; dropped one " +
-        "you will not do now, with the reason. The user sees the plan. Returns the plan as it is now.",
+        "items by number (1 is the first). A step may name its surfaces and a check (how it will be shown to " +
+        "work), and done may carry proof (what showed it works); when the owner's gates ask for them, a " +
+        "refused change says what is missing. untried marks a step you built but could not check, with the " +
+        "reason; dropped one you will not do now, with the reason. The user sees the plan. Returns the plan " +
+        "as it is now.",
       parameters: {
         type: "object",
         properties: {

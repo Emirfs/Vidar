@@ -17,6 +17,11 @@
  * Preflight: before a fire starts anything, and before an enabled schedule is saved, `preflight` looks at
  * what the fire needs (the engine, Vidar's model and account, the folder, the chat). A fire that fails it
  * starts nothing and is recorded as failed, so three in a row turn the schedule off and Health shows it.
+ *
+ * Wake check: a schedule with a `check` runs that command before a timed fire starts anything. Nothing new
+ * starts nothing and stores no fire (the view's `quietAt` says when); anything else starts the fire with
+ * what the command printed added to the prompt; a command that fails is a failed fire. "Run now" always
+ * starts, with what the command printed when it printed something.
  */
 import { excerpt } from "@vidar/gateways";
 import {
@@ -37,6 +42,7 @@ import type { ScheduleRow, ServiceDatabase } from "./db.ts";
 import { resolveFolder } from "./projects.ts";
 import { RequestError, type RunParams } from "./runs.ts";
 import type { NewTask } from "./tasks.ts";
+import { type CheckResult, checkProblem, checkReport, type RunCheck, runWakeCheck } from "./wake-check.ts";
 
 /** How many fires each schedule shows. */
 const SHOWN_FIRES = 5;
@@ -100,6 +106,8 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 
 export class Scheduler {
   readonly #watching = new Map<string, Watch>();
+  /** When each schedule's check command last found nothing new. */
+  readonly #quietAt = new Map<string, string>();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #ticking = false;
   #stopped = false;
@@ -109,6 +117,8 @@ export class Scheduler {
     private readonly actions: ScheduleActions,
     private readonly listener: ScheduleListener,
     private readonly world: ScheduleWorld,
+    /** Runs a schedule's check command; tests give their own. */
+    private readonly runCheck: RunCheck = runWakeCheck,
   ) {}
 
   /** Fires, once each, the schedules whose time passed while the service was down, then waits for the next. */
@@ -129,6 +139,9 @@ export class Scheduler {
       createdAt: row.createdAt,
       ...(row.nextFireAt === undefined ? {} : { nextFireAt: row.nextFireAt }),
       ...(row.lastFireAt === undefined ? {} : { lastFireAt: row.lastFireAt }),
+      ...(this.#quietAt.has(row.schedule.id)
+        ? { quietAt: this.#quietAt.get(row.schedule.id) as string }
+        : {}),
       fires: this.db.listScheduleFires(row.schedule.id, SHOWN_FIRES),
     }));
   }
@@ -263,6 +276,8 @@ export class Scheduler {
       throw error;
     }
     const { target } = schedule;
+    const problem = schedule.check && checkProblem(schedule.check);
+    if (problem) throw new RequestError(problem);
     if (schedule.quotaReserve !== undefined) {
       if (target.kind !== "chat" && target.engine !== "vidar")
         throw new RequestError("Quota pacing needs Vidar Agent.");
@@ -289,6 +304,7 @@ export class Scheduler {
   }
 
   remove(scheduleId: string): void {
+    this.#quietAt.delete(scheduleId);
     this.db.removeSchedule(scheduleId);
     this.listener.changed();
     this.#arm();
@@ -379,10 +395,20 @@ export class Scheduler {
     this.#arm();
   }
 
+  /** The folder a schedule's check command runs in: its target's, an existing chat's, else home. */
+  #checkFolder(target: Schedule["target"]): string {
+    const cwd =
+      target.kind === "chat" && target.chatId !== undefined
+        ? this.db.getChat(target.chatId)?.cwd
+        : target.cwd;
+    return resolveFolder(cwd ?? "~");
+  }
+
   /** Starts what the schedule does and records the fire; never throws. */
   async #fire(row: ScheduleRow, trigger: FireTrigger, now: Date): Promise<ScheduleFire> {
     const { schedule } = row;
     const fire: ScheduleFire = { id: crypto.randomUUID(), at: now.toISOString(), trigger, status: "started" };
+    const firedBefore = row.lastFireAt;
     // The next time is stored before anything starts, so a fire that fails is not retried on every tick.
     row.lastFireAt = fire.at;
     if (trigger !== "manual") {
@@ -399,7 +425,45 @@ export class Scheduler {
       fire.detail = excerpt(problems.join(" "), DETAIL_CHARS);
       return this.#record(schedule, fire);
     }
-    const { target } = schedule;
+    // What the check command printed, for the prompt; nothing new on a timed fire starts nothing at all.
+    let found = "";
+    // While the schedule's run still works on the last fire this one is held below: the command waits too,
+    // so what it would print is not lost on a fire that starts nothing.
+    const run = schedule.target.kind === "run" ? this.db.scheduleRun(schedule.id) : undefined;
+    const working =
+      run !== undefined &&
+      schedule.target.kind === "run" &&
+      run.engine === schedule.target.engine &&
+      (isBusy(run.status) || this.#watching.has(run.id));
+    if (schedule.check && !working) {
+      let result: CheckResult;
+      try {
+        result = await this.runCheck(schedule.check, this.#checkFolder(schedule.target));
+      } catch (error) {
+        result = { quiet: false, failed: true, text: `The check command could not run: ${errorText(error)}` };
+      }
+      if (result.failed) {
+        fire.status = "failed";
+        fire.detail = excerpt(result.text, DETAIL_CHARS);
+        return this.#record(schedule, fire);
+      }
+      if (result.quiet && trigger !== "manual") {
+        // Not a fire: the last one stays the last one, and only the next time moved.
+        if (firedBefore === undefined) delete row.lastFireAt;
+        else row.lastFireAt = firedBefore;
+        this.db.saveSchedule(row);
+        this.#quietAt.set(schedule.id, fire.at);
+        this.listener.changed();
+        return { ...fire, status: "held", detail: "Its check found nothing new." };
+      }
+      if (!result.quiet) found = `\n\n${checkReport(schedule.check, result.text)}`;
+    }
+    const target =
+      found === ""
+        ? schedule.target
+        : schedule.target.kind === "task"
+          ? { ...schedule.target, description: `${schedule.target.description}${found}` }
+          : { ...schedule.target, prompt: `${schedule.target.prompt}${found}` };
     if (schedule.quotaReserve !== undefined) {
       const chat = target.kind === "chat" && target.chatId ? this.db.getChat(target.chatId) : undefined;
       const changed =

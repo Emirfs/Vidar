@@ -118,6 +118,15 @@ function ScheduleRow({ view, now }: { view: ScheduleView; now: number }) {
         <span className="schedule-prompt">
           {schedule.target.kind === "task" ? schedule.target.title : schedule.target.prompt}
         </span>
+        {schedule.check && (
+          <span className="muted">
+            {view.quietAt
+              ? t("Its check found nothing new at {time}.", {
+                  time: new Date(view.quietAt).toLocaleTimeString(locale()),
+                })
+              : t("Starts only when its check prints something new.")}
+          </span>
+        )}
       </div>
       <span className="schedule-next num">
         {schedule.enabled && view.nextFireAt ? fireTime(view.nextFireAt, now) : t("Off")}

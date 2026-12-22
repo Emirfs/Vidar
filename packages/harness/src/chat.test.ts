@@ -1271,12 +1271,17 @@ test("an answer that asks the user something ends the turn even with open steps"
   expect(requests).toHaveLength(2);
 });
 
-test("the first message of a chat asks for a plan; a question or a later message does not", async () => {
-  const first = openChat([
-    scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Add the login page", status: "done" }] })),
-    scriptedAnswer("Done."),
-    scriptedAnswer("Sure."),
-  ]);
+test("with the setting on, the first message of a chat asks for a plan; a question or a later message does not", async () => {
+  const asked = { planReminders: () => ({ enabled: true, max: 3, firstPlan: true }) };
+  const first = openChat(
+    [
+      scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Add the login page", status: "done" }] })),
+      scriptedAnswer("Done."),
+      scriptedAnswer("Sure."),
+    ],
+    [],
+    asked,
+  );
   first.handle.send("Add a login page.");
   await first.store.idle(2);
   expect(userText(first.requests[0]?.context.messages.at(-1))).toContain("You MUST call todo first");
@@ -1291,8 +1296,14 @@ test("the first message of a chat asks for a plan; a question or a later message
     undefined,
   ]);
 
-  const asking = openChat([scriptedAnswer("It is a Bun service.")]);
+  const asking = openChat([scriptedAnswer("It is a Bun service.")], [], asked);
   asking.handle.send("What does this repo do?");
   await asking.store.idle(2);
   expect(userText(asking.requests[0]?.context.messages.at(-1))).not.toContain("You MUST call todo first");
+
+  // Left as it starts, a chat asks for none: the plan is the agent's own, as in omp.
+  const plain = openChat([scriptedAnswer("Done.")]);
+  plain.handle.send("Add a login page.");
+  await plain.store.idle(2);
+  expect(userText(plain.requests[0]?.context.messages.at(-1))).not.toContain("You MUST call todo first");
 });

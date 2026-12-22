@@ -167,7 +167,7 @@ const PARALLEL_CHANGES: Record<string, true> = { edit: true, write: true };
  */
 /** What a change in plan mode gets back instead of running (ADR 0041 §3). */
 export const PLAN_MODE_REFUSAL =
-  "Plan mode: nothing changes until the user approves your plan. Read and search, write the plan with the todo tool (surfaces and a check for each step), ask what is open, and end your turn.";
+  "Plan mode: nothing changes until the user approves your plan. Read and search, write the plan with the todo tool, ask what is open, and end your turn.";
 
 /** Completion reviews per owner message at most (ADR 0041 §5), so a review cannot keep a turn going. */
 const REVIEWS_PER_MESSAGE = 2;
@@ -2772,7 +2772,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         caughtThisTurn.clear();
         cycle = { asks: [text], changed: [], pictured: [], planned: false, reviews: 0 };
         const firstMessage = !main.messages.some((message) => message.role === "user");
-        const firstPlan = consulting ? undefined : planGuard.firstPlan(text, firstMessage, todo.items());
+        const firstPlan = consulting
+          ? undefined
+          : planGuard.firstPlan(text, firstMessage, todo.items(), gates().checks);
         const reminder = surroundings({ topic: true });
         tell(reminder.told);
         if (reminder.text !== undefined) notices.unshift(reminder.text);

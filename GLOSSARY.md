@@ -45,6 +45,10 @@ _Avoid_: cron job, scheduled job, timer (as the feature's name)
 One time a schedule went off: on time, late (missed while the service was off), or by "Run now", and what it did. A held fire started nothing: its run was still on the last fire's turn, or the quota reserve said wait.
 _Avoid_: execution, trigger (a trigger is what makes it fire)
 
+**Wake check**:
+A command the service runs itself before a bot's periodic check or a schedule's timed fire (ADR 0067). Nothing printed, or output matching its "nothing new" pattern, starts nothing and calls no model; anything else wakes the bot or fires the schedule with what the command printed. A command that fails is never nothing new.
+_Avoid_: probe, pre-check, guard (preflight is the other check: whether a fire can work at all)
+
 **Preflight**:
 What a schedule's fire needs, checked before it starts anything (`Scheduler.preflight`): its engine installed and available; for Vidar's model layer a `provider/model` its accounts offer, an account of that provider, and the pinned account if any; its folder; its chat. A fire that fails it starts nothing and is recorded as failed (three in a row turn the schedule off); an enabled schedule that fails it is not saved; the schedule dialog's Check shows it (`schedule_check`).
 _Avoid_: validation (that is the timing and fields `schedule_set` refuses), dry run
@@ -596,6 +600,10 @@ _Avoid_: eval, sandbox (it is not one beyond having nothing but the tools)
 **MCP server**:
 A program or web address that offers tools over the Model Context Protocol. The owner adds his own in Settings › Agent; each is a mounted tool group `mcp_<server>` of his chats and runs (ADR 0051). Its *trust* decides approval: every tool asks (default), the tools it marks read-only run unasked, or every tool runs unasked.
 _Avoid_: plugin, extension
+
+**Vidar's MCP server**:
+Vidar's own tools (the boards, the other agents, the memory, Jira, a bot's cards) offered over MCP on the service's loopback address, for an agent in another engine (ADR 0067). `/mcp` is an agent outside Vidar; `/mcp/as/<handle>` is that bot, with its job and its own name. The calling engine asks its user before a call; Vidar shows no approval card for it.
+_Avoid_: host tools, plugin, bridge
 
 **Project server**:
 An MCP server a folder's `.mcp.json` proposes. It waits for the owner's approval, which holds for the definition as it was approved; an edited definition waits again. Opening a folder never starts one.
