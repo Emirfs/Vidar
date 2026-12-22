@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.17.0](https://github.com/Emirfs/Vidar/compare/v0.16.3...v0.17.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* wake checks, Vidar's own tools as an MCP server, and plan gates off until turned on ([#173](https://github.com/Emirfs/Vidar/issues/173))
+
+### Features
+
+* wake checks, Vidar's own tools as an MCP server, and plan gates off until turned on ([#173](https://github.com/Emirfs/Vidar/issues/173)) ([bb4e845](https://github.com/Emirfs/Vidar/commit/bb4e845de5700d963499e7b18d3e8bab7818b949))
+
 ## [0.16.3](https://github.com/Emirfs/Vidar/compare/v0.16.2...v0.16.3) (2026-12-21)
 
 
