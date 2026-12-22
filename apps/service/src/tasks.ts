@@ -127,8 +127,6 @@ export class TaskManager {
    * A Jira task keeps the title, description and column Jira gave it: those change only through Jira.
    */
   set(task: Task, scheduleId?: string, ownerUserId = OWNER_USER_ID): void {
-    if (task.engine === "vidar" && task.model === undefined)
-      throw new RequestError("Vidar's own agent needs a model.");
     const stored: Task = {
       ...task,
       labels: [...new Set(task.labels)],

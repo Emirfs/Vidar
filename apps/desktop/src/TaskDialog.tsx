@@ -3,11 +3,12 @@
  * (a folder), who does it (an engine, with a model and account for Vidar's own), and where it sits on the
  * board (column, priority, labels). "Create and start" also starts its run.
  */
-import { type EngineId, type Task, type TaskPriority, TaskStatus } from "@vidar/protocol";
+import { currentModels, type EngineId, type Task, type TaskPriority, TaskStatus } from "@vidar/protocol";
 import { useEffect, useId, useRef, useState } from "react";
 import { FolderInput, lastFolder } from "./FolderInput.tsx";
 import { t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
+import { offeredModels } from "./offeredModels.ts";
 import { useStore } from "./store.tsx";
 import { folderLabel, MachinePicker, PRIORITY_LABEL, TASK_STATUS_LABEL, useAction } from "./ui.tsx";
 
@@ -65,7 +66,9 @@ export function TaskDialog({
   const chosenModel = models.find((m) => m.ref === model.trim());
   // A second PC runs Vidar's engine with its own accounts: its models, when it says which.
   const machineModels = machineId ? machine?.info?.models : undefined;
-  const listedModels = machineId ? (machineModels ?? []) : models;
+  const listedModels = machineId
+    ? currentModels(machineModels ?? [], model.trim())
+    : offeredModels(models, model.trim());
   const modelOk = machineId
     ? machineModels
       ? machineModels.some((m) => m.ref === model.trim())

@@ -305,6 +305,10 @@ _Avoid_: hook (in UI text), policy, guardrail
 A typed judgment (yes/no, or one of named options, with a probability) the loop asks for beside its work and only records: it changes nothing until a threshold read from those records lets it act. Answered by the loop's rules, a decision model such as Jev, or a cheap chat model.
 _Avoid_: router, classifier (for this), auto-approval
 
+**Model line**:
+A provider's versions of one model, read from their ids (`model-lines.ts`): `claude-opus-5-5` is version 5.5 of the line `anthropic/claude-opus`. A line's older versions are superseded by its newest: the app's lists leave them out, and whatever starts with no model named takes the newest version of the line the owner's latest chat runs on. A model the owner named is never changed.
+_Avoid_: model family (a provider's word for something wider), latest model (which one, of which line?)
+
 **Model slot**:
 A profile setting that names the model for work the loop does beside the agent's own calls: its helpers (`helpers`), its summaries (`summarizer`) or its completion review (`reviewer`). An empty slot leaves that work on the turn's model; the agent itself never changes model for a slot.
 _Avoid_: model routing (the main agent is never routed), sub-model

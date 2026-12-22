@@ -15,6 +15,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { FolderInput } from "./FolderInput.tsx";
 import { msg, plural, t } from "./i18n.tsx";
+import { offeredModels } from "./offeredModels.ts";
 import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
@@ -97,7 +98,7 @@ function ModelRefPicker({
             hint: t("Not among your accounts' models"),
             group: t("Chosen"),
           });
-        const sorted = [...models].sort((a, b) => a.provider.localeCompare(b.provider));
+        const sorted = offeredModels(models, value).sort((a, b) => a.provider.localeCompare(b.provider));
         for (const m of sorted)
           if (matchesQuery(`${m.name} ${m.ref}`, query))
             list.push({ id: m.ref, label: m.name, hint: m.ref, group: providerName(m.provider) });

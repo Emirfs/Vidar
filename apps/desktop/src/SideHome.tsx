@@ -6,6 +6,7 @@
  * already says it. Styled under `.side-home` in `styles/shell.css`.
  */
 import type { MouseEvent } from "react";
+import { useFaultsSeen } from "./faultsSeen.ts";
 import { healthErrors } from "./HealthStrip.tsx";
 import { waitingFor } from "./Home.tsx";
 import { plural, t } from "./i18n.tsx";
@@ -27,7 +28,7 @@ export function SideHome({
 }) {
   const { workspace } = useStore();
   const update = useUpdate();
-  const waiting = waitingFor(workspace, update);
+  const waiting = waitingFor(workspace, update, useFaultsSeen());
   const notices = sideNotices(workspace, waiting);
   const problems = workspace?.health.length ?? 0;
   const errors = healthErrors(workspace);

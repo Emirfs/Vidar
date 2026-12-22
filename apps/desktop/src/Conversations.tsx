@@ -38,6 +38,7 @@ import { MarkdownText } from "./markdown.tsx";
 import { carriesView, dragViewProps, droppedView, type MenuEntry, type MenuItem, useMenu } from "./menu.tsx";
 import { type Nav, useNav } from "./nav.tsx";
 import { forgetStart, leaveStart, pendingStart, startLike, takeLeftFolder } from "./newStart.ts";
+import { startingModel } from "./offeredModels.ts";
 import { ChatPreview } from "./PreviewPane.tsx";
 import {
   AgentMessage,
@@ -1683,7 +1684,7 @@ export function NewConversation() {
   const initialModel = useMemo(() => {
     const last =
       from?.model ?? localStorage.getItem(LAST_CHAT_MODEL_KEY) ?? localStorage.getItem("vidar.lastModel");
-    return last && models.some((m) => m.ref === last) ? last : (models[0]?.ref ?? "");
+    return startingModel(models, last) ?? "";
   }, [models, from]);
 
   return (

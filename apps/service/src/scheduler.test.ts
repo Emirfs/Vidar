@@ -3,18 +3,17 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunStart } from "@vidar/engines";
-import type { AssistantMessage, CallRequest } from "@vidar/llm";
 import type { Schedule } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { Scheduler, type ScheduleWorld } from "./scheduler.ts";
 import type { RunningService } from "./server.ts";
-import { connect, hello, startTestService } from "./testing.ts";
+import { connect, type FakeModel, hello, startTestService } from "./testing.ts";
 import type { CheckResult } from "./wake-check.ts";
 
 let dir: string;
 let db: ServiceDatabase;
 let service: RunningService;
-const model: { calls: CallRequest[]; script: AssistantMessage[] } = { calls: [], script: [] };
+const model: FakeModel = { calls: [], script: [] };
 /** Every engine start of the current test, resumes included. */
 let starts: RunStart[] = [];
 
@@ -27,6 +26,7 @@ beforeEach(() => {
   model.calls = [];
   starts = [];
   model.script = [];
+  delete model.offered;
   service = serve();
 });
 
@@ -48,6 +48,7 @@ const nightly: Schedule = {
 const vidarReady: ScheduleWorld = {
   engines: async () => [{ id: "vidar", label: "Vidar", ok: true }],
   models: async () => [{ ref: "anthropic/claude" }],
+  defaultModel: async () => "anthropic/claude",
 };
 
 test("a schedule is stored with its next fire time, and specs the service cannot read are refused", async () => {
@@ -189,7 +190,28 @@ test("a chat schedule writes to its chat and keeps the answer", async () => {
   client.close();
 });
 
-test("a run schedule for Vidar's agent needs a model; one stored without starts no run and turns off after three failures", async () => {
+test("a run schedule for Vidar's agent that names no model runs on the newest version of what is offered", async () => {
+  await service.stop();
+  model.offered = ["echo-1", "echo-2"].map((id) => ({ ref: `fake/${id}`, provider: "fake", id, name: id }));
+  service = startTestService(db, dir, model, { starts, vidarEngine: true }).service;
+  const client = await connect(service.port);
+  client.send(hello);
+  const modelless: Schedule = {
+    ...nightly,
+    target: { kind: "run", engine: "vidar", prompt: "Follow the PR" },
+  };
+  expect(await client.request({ type: "schedule_set", schedule: modelless })).toMatchObject({ ok: true });
+  const fired = await client.request({ type: "schedule_run_now", scheduleId: "s1" });
+  expect(db.getRun(fired.createdId as string)).toMatchObject({
+    engine: "vidar",
+    scheduleId: "s1",
+    model: "fake/echo-2",
+    requestedModel: "fake/echo-2",
+  });
+  client.close();
+});
+
+test("with no model offered, a run schedule for Vidar's agent that names none is refused; one stored starts no run and turns off after three failures", async () => {
   await service.stop();
   service = startTestService(db, dir, model, { starts, vidarEngine: true }).service;
   const client = await connect(service.port);

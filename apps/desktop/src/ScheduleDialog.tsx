@@ -8,6 +8,7 @@ import type { EngineId, Schedule, ScheduleTarget } from "@vidar/protocol";
 import { useEffect, useId, useRef, useState } from "react";
 import { FolderInput } from "./FolderInput.tsx";
 import { t } from "./i18n.tsx";
+import { offeredModels } from "./offeredModels.ts";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 
@@ -283,7 +284,7 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
             />
             {needsModel && (
               <datalist id={modelListId}>
-                {models.map((m) => (
+                {offeredModels(models, model.trim()).map((m) => (
                   <option key={m.ref} value={m.ref}>
                     {m.name}
                   </option>

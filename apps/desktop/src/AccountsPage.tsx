@@ -3,6 +3,7 @@ import { weeklyPace } from "@vidar/protocol";
 import { useState } from "react";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
+import { offeredModels } from "./offeredModels.ts";
 import { isStale, startedOver, windowLabel } from "./quota.ts";
 import { useStore } from "./store.tsx";
 import { useAction, useNow } from "./ui.tsx";
@@ -266,8 +267,8 @@ function ProviderPanel({
   const fallback = useAction((model: string | null) =>
     request({ type: "provider_fallback_set", provider: provider.id, model }),
   );
-  const choices = models.filter((m) => m.provider !== provider.id);
   const current = provider.fallbackModel;
+  const choices = offeredModels(models, current).filter((m) => m.provider !== provider.id);
   return (
     <section className="panel" aria-labelledby={`provider-${provider.id}`}>
       <div className="panel-head">

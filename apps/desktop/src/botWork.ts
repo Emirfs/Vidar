@@ -6,7 +6,7 @@
  * The estimate is only that: from the plan, the time per finished step times the steps left; without a plan,
  * its usual turn length less what has run. A turn that runs past its usual length says so instead of a time.
  */
-import type { BotView, FailureClass, ModelView, WakeTrigger } from "@vidar/protocol";
+import type { BotView, FailureClass, WakeTrigger } from "@vidar/protocol";
 import { locale, msg, plural, t } from "./i18n.tsx";
 
 /** What woke an agent, as its thread and a bot's decision log say it: every trigger has its words. */
@@ -213,22 +213,4 @@ export function threadProgress(
     turn: { startedAt, ...(plan ? { plan } : {}) },
   } as unknown as BotView;
   return botProgress(asBot, now);
-}
-
-const LATEST = / \(latest\)$/;
-
-/**
- * The models a bot may run on, each once. A provider's "(latest)" alias and the dated snapshot of the same name
- * are one model, so the alias stays, under the plain name, and the snapshot goes. `keep` (the model chosen now)
- * stays listed whatever it is; when it is such a snapshot, the alias keeps its "(latest)" to tell them apart.
- */
-export function distinctModels(models: readonly ModelView[], keep?: string): ModelView[] {
-  const key = (model: ModelView) => `${model.provider}/${model.name.replace(LATEST, "")}`;
-  const aliases = new Set(models.filter((m) => LATEST.test(m.name)).map(key));
-  const kept = models.find((m) => m.ref === keep && !LATEST.test(m.name) && aliases.has(key(m)));
-  return models.flatMap((model) => {
-    if (LATEST.test(model.name))
-      return [kept && key(kept) === key(model) ? model : { ...model, name: model.name.replace(LATEST, "") }];
-    return aliases.has(key(model)) && model !== kept ? [] : [model];
-  });
 }

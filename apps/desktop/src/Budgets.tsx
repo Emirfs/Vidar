@@ -6,6 +6,7 @@ import type { Budget, BudgetView } from "@vidar/protocol";
 import { useState } from "react";
 import { budgetScopeLabel } from "./budgetScope.ts";
 import { locale, msg, t } from "./i18n.tsx";
+import { offeredModels } from "./offeredModels.ts";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 
@@ -149,7 +150,7 @@ function BudgetForm({ onSaved }: { onSaved: () => void }) {
           <span className="field-label">{t("Model to switch to")}</span>
           <select value={fallback} onChange={(event) => setFallback(event.target.value)}>
             <option value="">{t("Pick a model")}</option>
-            {models.map((m) => (
+            {offeredModels(models, fallback).map((m) => (
               <option key={m.ref} value={m.ref}>
                 {m.name} ({m.provider})
               </option>
